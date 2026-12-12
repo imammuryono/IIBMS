@@ -1,0 +1,277 @@
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: 250px 1fr;
+  grid-template-rows: 60px 40px 1fr;
+  grid-template-areas:
+    "menu-bar menu-bar"
+    "status-bar status-bar"
+    "sidebar main-content";
+  height: 100vh;
+}
+
+@media (max-width: 768px) {
+  .dashboard-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto auto 1fr;
+    grid-template-areas:
+      "menu-bar"
+      "status-bar"
+      "sidebar"
+      "main-content";
+    height: auto;
+    min-height: 100vh;
+  }
+
+  .sidebar {
+    position: static !important;
+    height: auto !important;
+  }
+
+  .main-content {
+    height: auto !important;
+  }
+}
+
+.menu-bar {
+  grid-area: menu-bar;
+  background: linear-gradient(90deg, #1e3a8a 0%, #2563eb 100%);
+  position: relative;
+  z-index: 40;
+}
+
+.status-bar {
+  grid-area: status-bar;
+  background: linear-gradient(90deg, #3b82f6 0%, #2563eb 100%);
+  z-index: 30;
+}
+
+.sidebar {
+  grid-area: sidebar;
+  background: #f8fafc;
+  border-right: 1px solid #e2e8f0;
+  overflow-y: auto;
+  position: relative;
+  height: calc(100vh - 100px);
+}
+
+.main-content {
+  grid-area: main-content;
+  background: #f1f5f9;
+  overflow-y: auto;
+  padding: 20px;
+  height: calc(100vh - 100px);
+}
+
+/* GIBSYSNET Top Navbar Dropdown */
+.nav-dropdown-wrapper {
+  position: relative;
+}
+
+.menu-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin-top: 6px;
+  z-index: 50;
+  min-width: 255px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.14);
+  display: none;
+  padding: 6px 0;
+}
+
+.menu-dropdown.show {
+  display: block;
+  animation: fadeIn 0.18s ease-out;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.dropdown-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 9px 14px;
+  font-size: 13px;
+  color: #334155;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.dropdown-link:hover {
+  background-color: #eff6ff;
+  color: #1d4ed8;
+}
+
+.menu-item {
+  transition: all 0.2s ease;
+  cursor: pointer;
+  border-left: 4px solid transparent;
+}
+
+.menu-item:hover {
+  background-color: #e0f2fe;
+  border-left: 4px solid #0ea5e9;
+}
+
+.menu-item.active {
+  background-color: #dbeafe;
+  border-left: 4px solid #3b82f6;
+  font-weight: 600;
+  color: #1e40af;
+}
+
+.stat-card {
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+.stat-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.08);
+}
+
+.progress-bar {
+  height: 8px;
+  border-radius: 4px;
+  background-color: #e2e8f0;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: 4px;
+  transition: width 0.5s ease;
+}
+
+.module-portal-card {
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+.module-portal-card:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 20px 25px -5px rgba(30, 58, 138, 0.14);
+}
+
+/* GIBSYSNET Partner Management Governance Grid & Form Controls */
+.health-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+@media (min-width: 1024px) {
+  .health-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+.health-card {
+  background: #ffffff;
+  border-radius: 0.75rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #2563eb;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+
+.health-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: #64748b;
+  letter-spacing: 0.025em;
+}
+
+.health-value {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #1e3a8a;
+  margin-top: 0.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.form-label {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #334155;
+  margin-bottom: 0.35rem;
+}
+
+.form-input {
+  width: 100%;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  color: #1e293b;
+  background-color: #ffffff;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.form-input:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.btn-primary {
+  background-color: #1d4ed8;
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 0.8125rem;
+  padding: 0.55rem 1rem;
+  border-radius: 0.5rem;
+  transition: background-color 0.15s ease;
+}
+
+.btn-primary:hover {
+  background-color: #1e40af;
+}
+
+.btn-secondary {
+  background-color: #ffffff;
+  color: #334155;
+  font-weight: 600;
+  font-size: 0.8125rem;
+  padding: 0.55rem 1rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.5rem;
+  transition: background-color 0.15s ease;
+}
+
+.btn-secondary:hover {
+  background-color: #f8fafc;
+}
+
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.badge-approved, .badge-active, .badge-verified, .badge-placed {
+  background-color: #dcfce7;
+  color: #166534;
+}
+.badge-submitted, .badge-pending, .badge-quoted, .badge-registered {
+  background-color: #fef9c3;
+  color: #854d0e;
+}
+.badge-rejected, .badge-void, .badge-expired, .badge-inactive {
+  background-color: #fee2e2;
+  color: #991b1b;
+}
+.badge-draft {
+  background-color: #e2e8f0;
+  color: #334155;
+}

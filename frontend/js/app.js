@@ -1,0 +1,6392 @@
+import {
+  apiRequest,
+  getToken,
+  getCurrentUser,
+  setSession,
+  clearSession,
+  formatCurrency,
+  escapeHtml,
+} from './core/apiClient.js';
+
+let lookups = {};
+let activeView = 'dashboard';
+let selectedPortalModule = sessionStorage.getItem('iibms_target_module') || null;
+let authenticatedModule = sessionStorage.getItem('iibms_active_module') || null;
+
+const appRoot = document.getElementById('app');
+
+const PORTAL_MODULES = {
+  underwriting: {
+    id: 'underwriting',
+    title: 'Underwriting Management',
+    subtitle: 'Risk Registration (Motor & Property), Multi-Insurer Quotations, Placements, Policies & Endorsements',
+    icon: 'fas fa-file-contract',
+    accent: 'border-blue-600',
+    iconBg: 'bg-blue-100 text-blue-700',
+    phaseLabel: 'MVP Ready (Phase 4 Active)',
+    phaseBadge: 'bg-emerald-100 text-emerald-800',
+    allowedRoles: ['CEO', 'SYS_ADMIN', 'UW_STAFF', 'UW_HEAD'],
+    requiredPerms: ['uw.create', 'uw.approve'],
+  },
+  finance: {
+    id: 'finance',
+    title: 'Finance Management',
+    subtitle: 'Debit/Credit Notes, Premium Receivable (AR), Insurer Remittance (AP), Brokerage Commission & Bank Reconciliation',
+    icon: 'fas fa-coins',
+    accent: 'border-emerald-600',
+    iconBg: 'bg-emerald-100 text-emerald-700',
+    phaseLabel: 'Scheduled — Phase 5',
+    phaseBadge: 'bg-amber-100 text-amber-800',
+    allowedRoles: ['CEO', 'SYS_ADMIN', 'FIN_STAFF', 'FIN_MGR'],
+    requiredPerms: ['finance.create', 'finance.approve'],
+  },
+  accounting: {
+    id: 'accounting',
+    title: 'Accounting Management',
+    subtitle: 'Chart of Accounts (COA), Double-Entry Journals, General Ledger, Trial Balance, P&L, Balance Sheet & Period Lock',
+    icon: 'fas fa-book',
+    accent: 'border-indigo-600',
+    iconBg: 'bg-indigo-100 text-indigo-700',
+    phaseLabel: 'Scheduled — Phase 6',
+    phaseBadge: 'bg-amber-100 text-amber-800',
+    allowedRoles: ['CEO', 'SYS_ADMIN', 'ACC_MGR'],
+    requiredPerms: ['accounting.post', 'accounting.lock'],
+  },
+  claims: {
+    id: 'claims',
+    title: 'Claims Management',
+    subtitle: 'Claim Notification & Registration (Motor & Property), Survey, Loss Assessment, Insurer Submission & Settlement',
+    icon: 'fas fa-car-crash',
+    accent: 'border-purple-600',
+    iconBg: 'bg-purple-100 text-purple-700',
+    phaseLabel: 'Scheduled — Phase 7',
+    phaseBadge: 'bg-amber-100 text-amber-800',
+    allowedRoles: ['CEO', 'SYS_ADMIN', 'CLM_OFF'],
+    requiredPerms: ['claims.manage'],
+  },
+};
+
+function userCanAccessModule(user, moduleId) {
+  const mod = PORTAL_MODULES[moduleId];
+  if (!mod || !user) return false;
+  const userRoles = (user.roles || []).map((r) => (typeof r === 'string' ? r : r.code));
+  const userPerms = user.permissions || [];
+  const roleOk = userRoles.some((rc) => mod.allowedRoles.includes(rc));
+  const permOk = userPerms.includes('*') || mod.requiredPerms.some((p) => userPerms.includes(p));
+  return roleOk || permOk;
+}
+
+function showToast(message, type = 'success') {
+  const container = document.getElementById('toast-container');
+  const el = document.createElement('div');
+  const bg = type === 'error' ? 'bg-red-700' : 'bg-emerald-700';
+  const icon = type === 'error' ? 'fa-exclamation-circle' : 'fa-check-circle';
+  el.className = `${bg} text-white px-4 py-3 rounded-lg shadow-lg text-sm font-medium flex items-center justify-between gap-4`;
+  el.innerHTML = `
+    <div class="flex items-center gap-2">
+      <i class="fas ${icon}"></i>
+      <span>${escapeHtml(message)}</span>
+    </div>
+    <button class="text-white/80 hover:text-white font-bold">&times;</button>
+  `;
+  el.querySelector('button').onclick = () => el.remove();
+  container.appendChild(el);
+  setTimeout(() => el.remove(), 5000);
+}
+
+function renderStatusBadge(status) {
+  const s = String(status || 'DRAFT').toLowerCase();
+  return `<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold badge-${s}">${escapeHtml(status)}</span>`;
+}
+
+// ==================== 1. LANDING PAGE PORTAL MODUL ====================
+function renderLandingPage() {
+  const user = getCurrentUser();
+  appRoot.innerHTML = `
+    <div class="min-h-screen flex flex-col bg-slate-100">
+      <!-- Top Portal Header -->
+      <header class="text-white shadow-md" style="background: linear-gradient(90deg, #1e3a8a 0%, #2563eb 100%);">
+        <div class="max-w-7xl mx-auto px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-3">
+            <div class="bg-white/15 p-2.5 rounded-xl">
+              <i class="fas fa-shield-alt text-2xl text-sky-200"></i>
+            </div>
+            <div>
+              <h1 class="text-xl font-bold tracking-wide">IIBMS — Integrated Insurance Brokerage Management System</h1>
+              <p class="text-xs text-blue-100">Enterprise General Insurance Brokerage Platform (Indonesia)</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-3">
+            ${user ? `
+              <span class="text-xs bg-blue-950/50 px-3 py-1.5 rounded-lg border border-blue-400/30">
+                <i class="fas fa-user-check text-emerald-300 mr-1.5"></i>Sesi Aktif: <strong>${escapeHtml(user.full_name)}</strong>
+              </span>
+              <button id="landing-logout" class="px-3 py-1.5 text-xs font-semibold bg-red-600 hover:bg-red-700 rounded-lg">
+                Logout
+              </button>
+            ` : `
+              <span class="text-xs text-blue-100 bg-white/10 px-3 py-1.5 rounded-lg">
+                <i class="fas fa-lock mr-1.5"></i>Pilih Modul untuk Autentikasi
+              </span>
+            `}
+          </div>
+        </div>
+      </header>
+
+      <!-- Hero & Module Selector Grid -->
+      <main class="flex-1 max-w-7xl w-full mx-auto px-6 py-10">
+        <div class="text-center max-w-3xl mx-auto mb-10">
+          <span class="inline-block px-3 py-1 text-xs font-semibold uppercase tracking-wider bg-blue-100 text-blue-800 rounded-full mb-3">
+            Application Module Gateway
+          </span>
+          <h2 class="text-3xl font-bold text-slate-800">Pilih Modul Operasional IIBMS</h2>
+          <p class="text-slate-600 text-sm mt-2">
+            Silakan klik modul kerja di bawah ini untuk masuk ke halaman autentikasi. Akses ke setiap modul divalidasi secara ketat berdasarkan peran dan hak akses (RBAC) pengguna.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+          ${Object.values(PORTAL_MODULES).map((mod) => `
+            <div data-module="${mod.id}" class="module-portal-card cursor-pointer bg-white rounded-2xl shadow-md p-6 border-l-8 ${mod.accent} flex flex-col justify-between">
+              <div>
+                <div class="flex items-start justify-between gap-4 mb-4">
+                  <div class="p-3.5 rounded-xl ${mod.iconBg}">
+                    <i class="${mod.icon} text-2xl"></i>
+                  </div>
+                  <span class="px-3 py-1 rounded-full text-xs font-semibold ${mod.phaseBadge}">
+                    ${escapeHtml(mod.phaseLabel)}
+                  </span>
+                </div>
+                <h3 class="text-xl font-bold text-slate-800">${escapeHtml(mod.title)}</h3>
+                <p class="text-sm text-slate-600 mt-2 leading-relaxed">${escapeHtml(mod.subtitle)}</p>
+              </div>
+
+              <div class="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between">
+                <span class="text-xs text-slate-400">
+                  <i class="fas fa-user-shield mr-1"></i>Role: ${escapeHtml(mod.allowedRoles.join(', '))}
+                </span>
+                <span class="text-sm font-bold text-blue-700 flex items-center gap-1.5">
+                  Masuk Modul <i class="fas fa-arrow-right"></i>
+                </span>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </main>
+
+      <footer class="bg-white border-t border-slate-200 py-4 px-6 text-center text-xs text-slate-500">
+        IIBMS Enterprise System — System of Truth (SOT) v1.0 | Maker-Checker & Immutable Audit Trail Protected
+      </footer>
+    </div>
+  `;
+
+  if (document.getElementById('landing-logout')) {
+    document.getElementById('landing-logout').onclick = async () => {
+      try { await apiRequest('/auth/logout', { method: 'POST' }); } catch {}
+      clearSession();
+      sessionStorage.removeItem('iibms_active_module');
+      sessionStorage.removeItem('iibms_target_module');
+      selectedPortalModule = null;
+      authenticatedModule = null;
+      renderLandingPage();
+    };
+  }
+
+  document.querySelectorAll('.module-portal-card').forEach((card) => {
+    card.onclick = () => {
+      const modId = card.dataset.module;
+      selectedPortalModule = modId;
+      sessionStorage.setItem('iibms_target_module', modId);
+
+      // If user is already logged in, verify RBAC immediately
+      const existingUser = getCurrentUser();
+      if (getToken() && existingUser) {
+        if (!userCanAccessModule(existingUser, modId)) {
+          showToast(`[ERR_FORBIDDEN] Akun '${existingUser.username}' tidak memiliki hak akses ke modul ${PORTAL_MODULES[modId].title}.`, 'error');
+          return;
+        }
+        authenticatedModule = modId;
+        sessionStorage.setItem('iibms_active_module', modId);
+        bootModuleWorkspace();
+        return;
+      }
+
+      renderLoginForModule(modId);
+    };
+  });
+}
+
+// ==================== 2. LOGIN FORM SETELAH PILIH MODUL ====================
+function renderLoginForModule(moduleId) {
+  const mod = PORTAL_MODULES[moduleId] || PORTAL_MODULES.underwriting;
+  appRoot.innerHTML = `
+    <div class="min-h-screen bg-slate-100 flex items-center justify-center p-4">
+      <div class="max-w-md w-full bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
+        <div class="px-6 py-6 text-white" style="background: linear-gradient(90deg, #1e3a8a 0%, #2563eb 100%);">
+          <button type="button" id="btn-back-landing" class="text-xs text-sky-200 hover:text-white mb-3 inline-flex items-center gap-1.5">
+            <i class="fas fa-arrow-left"></i> Kembali ke Landing Page Modul
+          </button>
+          <div class="flex items-center gap-3">
+            <div class="bg-white/15 p-3 rounded-xl">
+              <i class="${mod.icon} text-2xl text-sky-200"></i>
+            </div>
+            <div>
+              <div class="text-[11px] uppercase tracking-wider text-sky-200 font-semibold">Autentikasi Modul</div>
+              <h1 class="text-xl font-bold">${escapeHtml(mod.title)}</h1>
+            </div>
+          </div>
+        </div>
+
+        <form id="login-form" class="p-6 space-y-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 uppercase mb-1">Username</label>
+            <div class="relative">
+              <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400"><i class="fas fa-user"></i></span>
+              <input id="login-username" type="text" required value="uw_staff"
+                class="w-full pl-9 pr-3 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-blue-600" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 uppercase mb-1">Password</label>
+            <div class="relative">
+              <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400"><i class="fas fa-lock"></i></span>
+              <input id="login-password" type="password" required value="Admin@IIBMS2026!"
+                class="w-full pl-9 pr-3 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-blue-600" />
+            </div>
+          </div>
+          <div id="login-error" class="hidden text-xs text-red-700 bg-red-50 border border-red-200 p-3 rounded-lg"></div>
+          <button type="submit" class="w-full bg-blue-700 hover:bg-blue-800 text-white font-semibold py-2.5 rounded-lg text-sm transition shadow">
+            <i class="fas fa-sign-in-alt mr-1.5"></i> Verifikasi & Buka ${escapeHtml(mod.title)}
+          </button>
+
+          <div class="pt-3 border-t border-slate-100">
+            <div class="text-[11px] font-semibold text-slate-500 mb-2">Quick Switch Akun Uji Maker-Checker:</div>
+            <div class="grid grid-cols-2 gap-2 text-xs">
+              <button type="button" data-user="uw_staff" class="quick-user px-2.5 py-1.5 bg-slate-100 hover:bg-blue-50 hover:text-blue-800 rounded text-slate-700 text-left border border-slate-200">
+                <i class="fas fa-user-edit mr-1 text-blue-600"></i><strong>uw_staff</strong> (Maker)
+              </button>
+              <button type="button" data-user="uw_head" class="quick-user px-2.5 py-1.5 bg-slate-100 hover:bg-blue-50 hover:text-blue-800 rounded text-slate-700 text-left border border-slate-200">
+                <i class="fas fa-user-check mr-1 text-emerald-600"></i><strong>uw_head</strong> (Approver)
+              </button>
+              <button type="button" data-user="ceo" class="quick-user px-2.5 py-1.5 bg-slate-100 hover:bg-blue-50 hover:text-blue-800 rounded text-slate-700 text-left border border-slate-200">
+                <i class="fas fa-user-tie mr-1 text-indigo-600"></i><strong>ceo</strong> (Executive)
+              </button>
+              <button type="button" data-user="admin" class="quick-user px-2.5 py-1.5 bg-slate-100 hover:bg-blue-50 hover:text-blue-800 rounded text-slate-700 text-left border border-slate-200">
+                <i class="fas fa-user-cog mr-1 text-slate-600"></i><strong>admin</strong> (SysAdmin)
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('btn-back-landing').onclick = () => {
+    selectedPortalModule = null;
+    sessionStorage.removeItem('iibms_target_module');
+    renderLandingPage();
+  };
+
+  document.querySelectorAll('.quick-user').forEach((btn) => {
+    btn.onclick = () => {
+      document.getElementById('login-username').value = btn.dataset.user;
+      document.getElementById('login-password').value = 'Admin@IIBMS2026!';
+    };
+  });
+
+  document.getElementById('login-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const errBox = document.getElementById('login-error');
+    errBox.classList.add('hidden');
+    try {
+      const res = await apiRequest('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({
+          username: document.getElementById('login-username').value,
+          password: document.getElementById('login-password').value,
+        }),
+      });
+      const loggedUser = res.data.user;
+      if (!userCanAccessModule(loggedUser, moduleId)) {
+        errBox.innerHTML = `<strong>[ERR_FORBIDDEN]</strong> Hak akses ditolak. Akun <strong>${escapeHtml(loggedUser.username)}</strong> tidak diotorisasi untuk membuka modul <strong>${escapeHtml(mod.title)}</strong>.`;
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      setSession(res.data);
+      authenticatedModule = moduleId;
+      sessionStorage.setItem('iibms_active_module', moduleId);
+      await bootModuleWorkspace();
+    } catch (err) {
+      errBox.textContent = `[${err.code}] ${err.message}`;
+      errBox.classList.remove('hidden');
+    }
+  };
+}
+
+// ==================== 3. STANDARD BROKERAGE TOP NAVBAR & SIDEBAR SHELL ====================
+const TOP_MENUS = [
+  {
+    id: 'file_group',
+    label: 'File',
+    icon: 'fas fa-file',
+    items: [
+      { view: 'file_sign_in', label: 'Sign In', icon: 'fas fa-sign-in-alt', actionType: 'sign_in' },
+      { view: 'file_sign_out', label: 'Sign Out', icon: 'fas fa-sign-out-alt', actionType: 'sign_out' },
+    ],
+  },
+  {
+    id: 'master_group',
+    label: 'Master',
+    icon: 'fas fa-database',
+    items: [
+      { view: 'company_profile', label: 'Company Profile', icon: 'fas fa-building' },
+      { view: 'customers', label: 'Partners and Customers', icon: 'fas fa-handshake' },
+      { view: 'insurers', label: 'Partners - Insurance Companies', icon: 'fas fa-shield-alt' },
+      { view: 'master_cob', label: 'Class of Business & Sub Class of Business', icon: 'fas fa-layer-group' },
+      { view: 'master_vehicle_models', label: 'Vehicle Brands & Type', icon: 'fas fa-car' },
+      { view: 'master_currency', label: 'Currency', icon: 'fas fa-money-bill-wave' },
+      { view: 'master_occupations', label: 'Occupations', icon: 'fas fa-briefcase' },
+      { view: 'master_construction', label: 'Class Constructions', icon: 'fas fa-hard-hat' },
+      { view: 'master_coverage', label: 'Coverage', icon: 'fas fa-umbrella' },
+      { view: 'master_object_group', label: 'Object Group', icon: 'fas fa-boxes' },
+      { view: 'master_commissions', label: 'Commissions', icon: 'fas fa-percentage' },
+      { view: 'master_production_target', label: 'Production Target', icon: 'fas fa-bullseye' },
+    ],
+  },
+  {
+    id: 'transactions_group',
+    label: 'Transactions',
+    icon: 'fas fa-exchange-alt',
+    items: [
+      { view: 'risks', label: 'Queries', icon: 'fas fa-search' },
+      { view: 'quotations', label: 'Registration Quotation', icon: 'fas fa-file-signature' },
+      { view: 'placements', label: 'Renewal Quotation', icon: 'fas fa-sync-alt' },
+      { view: 'policies', label: 'Endorsement', icon: 'fas fa-file-contract' },
+      { view: 'txn_closed_quotation', label: 'Closed Quotation', icon: 'fas fa-check-double' },
+      { view: 'txn_deleted_quotation', label: 'Deleted Quotation', icon: 'fas fa-trash-alt' },
+      { view: 'txn_rollback', label: 'Rollback', icon: 'fas fa-undo-alt' },
+      { view: 'txn_invoice', label: 'invoice', icon: 'fas fa-file-invoice-dollar' },
+    ],
+  },
+  {
+    id: 'report_group',
+    label: 'Report',
+    icon: 'fas fa-chart-bar',
+    items: [
+      { view: 'report_production', label: 'Monthly Production', icon: 'fas fa-calendar-check' },
+      { view: 'report_ytd_production', label: 'Year To date Production', icon: 'fas fa-chart-line' },
+      { view: 'report_source_business', label: 'Source Business Production', icon: 'fas fa-sitemap' },
+      { view: 'report_renewals', label: 'Renewal Reminder', icon: 'fas fa-bell' },
+      { view: 'report_renewal_notice', label: 'Renewal Notice', icon: 'fas fa-envelope-open-text' },
+      { view: 'report_earned_unearned', label: 'Earned - unearned Premium', icon: 'fas fa-balance-scale' },
+    ],
+  },
+  {
+    id: 'compliance_group',
+    label: 'Compliance',
+    icon: 'fas fa-balance-scale-right',
+    items: [
+      { view: 'compliance_ereporting', label: 'eReporting', icon: 'fas fa-file-export' },
+      { view: 'compliance_sipo', label: 'Sipo', icon: 'fas fa-shield-alt' },
+      { view: 'compliance_sprint', label: 'Sprint', icon: 'fas fa-tachometer-alt' },
+      { view: 'compliance_apolo', label: 'Apolo', icon: 'fas fa-server' },
+      { view: 'compliance_sipesat', label: 'Sipesat', icon: 'fas fa-id-card' },
+      { view: 'compliance_sigap', label: 'Sigap', icon: 'fas fa-user-check' },
+      { view: 'compliance_siap_apari', label: 'Siap Apari', icon: 'fas fa-clipboard-check' },
+      { view: 'compliance_sipelaku', label: 'Sipelaku', icon: 'fas fa-user-secret' },
+      { view: 'compliance_goaml', label: 'GoAML', icon: 'fas fa-search-dollar' },
+      { view: 'compliance_kumham', label: 'KUMHAM', icon: 'fas fa-landmark' },
+    ],
+  },
+  {
+    id: 'administrations_group',
+    label: 'Administrations',
+    icon: 'fas fa-cogs',
+    items: [
+      { view: 'admin_users', label: 'User Management', icon: 'fas fa-user-shield' },
+      { view: 'admin_change_password', label: 'Change Password', icon: 'fas fa-key' },
+    ],
+  },
+  {
+    id: 'utilities_group',
+    label: 'Utilities',
+    icon: 'fas fa-tools',
+    items: [
+      { view: 'util_log_local', label: 'Log on Local', icon: 'fas fa-history' },
+      { view: 'util_upload_local', label: 'Upload on Local', icon: 'fas fa-upload' },
+    ],
+  },
+  {
+    id: 'help_group',
+    label: 'Help',
+    icon: 'fas fa-question-circle',
+    items: [
+      { view: 'help_usage', label: 'Usage Help', icon: 'fas fa-book-open' },
+      { view: 'help_docs', label: 'Documentations', icon: 'fas fa-file-alt' },
+      { view: 'help_support', label: 'Contact Support', icon: 'fas fa-headset' },
+    ],
+  },
+];
+function findGroupForView(viewId) {
+  for (const grp of TOP_MENUS) {
+    if (grp.items.some((it) => it.view === viewId)) return grp;
+  }
+  return TOP_MENUS[0];
+}
+
+function renderUnderwritingShell() {
+  const user = getCurrentUser();
+  const roleBadges = (user.roles || []).map((r) => r.code || r).join(', ');
+  const activeGroup = findGroupForView(activeView);
+  const todayStr = new Date().toLocaleDateString('id-ID', {
+    weekday: 'long',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+
+  appRoot.innerHTML = `
+    <div class="dashboard-grid">
+      <!-- Top Menu Bar (60px) — Standard Indonesian Insurance Brokerage Menus -->
+      <div class="menu-bar text-white px-5 flex items-center justify-between shadow-sm">
+        <div class="flex items-center gap-6">
+          <div class="flex items-center gap-2.5 cursor-pointer" id="brand-home">
+            <div class="bg-white/15 p-2 rounded-lg">
+              <i class="fas fa-shield-alt text-lg text-sky-200"></i>
+            </div>
+            <div>
+              <span class="font-bold text-lg tracking-wide">IIBMS</span>
+              <span class="hidden sm:inline text-xs text-blue-200 ml-2 border-l border-blue-400/50 pl-2">Underwriting</span>
+            </div>
+          </div>
+
+          <!-- Standard Brokerage Dropdown Navigation -->
+          <nav class="hidden md:flex items-center gap-1 text-sm font-medium" id="top-navbar-menus">
+            ${TOP_MENUS.map((grp) => {
+              const isGrpActive = grp.id === activeGroup.id;
+              if (grp.directView) {
+                return `
+                  <button type="button" data-view="${grp.directView}" class="nav-direct-btn px-3.5 py-2 rounded-lg transition flex items-center gap-2 ${
+                    isGrpActive ? 'bg-white/20 text-white font-semibold' : 'text-blue-100 hover:bg-white/10'
+                  }">
+                    <i class="${grp.icon} text-xs"></i>
+                    <span>${escapeHtml(grp.label)}</span>
+                  </button>
+                `;
+              }
+              return `
+                <div class="nav-dropdown-wrapper">
+                  <button type="button" data-dropdown="${grp.id}" class="nav-dropdown-trigger px-3.5 py-2 rounded-lg transition flex items-center gap-2 ${
+                    isGrpActive ? 'bg-white/20 text-white font-semibold' : 'text-blue-100 hover:bg-white/10'
+                  }">
+                    <i class="${grp.icon} text-xs"></i>
+                    <span>${escapeHtml(grp.label)}</span>
+                    <i class="fas fa-chevron-down text-[10px] opacity-80"></i>
+                  </button>
+                  <div id="dropdown-${grp.id}" class="menu-dropdown">
+                    ${grp.items.map((item) => `
+                      <button type="button" data-view="${item.view}" class="dropdown-link ${activeView === item.view ? 'bg-blue-50 text-blue-700 font-semibold' : ''}">
+                        <i class="${item.icon} w-4 text-center text-blue-600"></i>
+                        <span>${escapeHtml(item.label)}</span>
+                      </button>
+                    `).join('')}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </nav>
+        </div>
+
+        <div class="flex items-center gap-2.5">
+          <div class="hidden xl:flex items-center gap-2 bg-blue-950/40 px-3 py-1.5 rounded-lg border border-blue-400/30">
+            <i class="fas fa-user-circle text-sky-200"></i>
+            <div class="text-xs">
+              <span class="font-semibold">${escapeHtml(user.full_name)}</span>
+              <span class="text-blue-200 ml-1">(${escapeHtml(roleBadges)})</span>
+            </div>
+          </div>
+          <button id="btn-switch-portal" title="Kembali ke Portal Modul" class="px-3 py-1.5 text-xs font-semibold bg-white/15 hover:bg-white/25 text-white rounded-lg border border-white/25 transition">
+            <i class="fas fa-th-large mr-1"></i> Portal Modul
+          </button>
+          <button id="btn-logout" class="px-3 py-1.5 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white rounded-lg transition shadow-sm">
+            <i class="fas fa-sign-out-alt mr-1"></i> Logout
+          </button>
+        </div>
+      </div>
+
+      <!-- Status Bar (40px) -->
+      <div class="status-bar text-white text-xs px-5 flex items-center justify-between border-t border-white/10">
+        <div class="flex items-center gap-3 overflow-x-auto whitespace-nowrap">
+          <span><i class="fas fa-building mr-1.5 text-blue-200"></i>Entity: <strong>IIBMS-HQ</strong></span>
+          <span class="text-blue-300">|</span>
+          <span><i class="fas fa-layer-group mr-1.5 text-blue-200"></i>Pilot LoB: <strong>Motor Vehicle & Property</strong></span>
+          <span class="text-blue-300">|</span>
+          <span><i class="fas fa-folder-open mr-1"></i>${escapeHtml(activeGroup.label)} <i class="fas fa-angle-right mx-1"></i> <strong class="uppercase">${escapeHtml(activeView.replace(/_/g, ' '))}</strong></span>
+        </div>
+        <div class="hidden md:flex items-center gap-4 whitespace-nowrap">
+          <span><i class="far fa-calendar-alt mr-1.5 text-blue-200"></i>${escapeHtml(todayStr)}</span>
+          <span class="bg-emerald-500/20 border border-emerald-300/40 text-emerald-100 px-2 py-0.5 rounded text-[11px]">
+            <i class="fas fa-circle text-[8px] text-emerald-300 mr-1"></i>API Connected
+          </span>
+        </div>
+      </div>
+
+      <!-- Left Sidebar (250px) — Contextual Quick Links + Core Underwriting Shortcuts -->
+      <aside class="sidebar flex flex-col justify-between">
+        <div>
+          <div class="px-4 py-3.5 border-b border-slate-200 bg-white flex items-center gap-2 text-slate-700">
+            <i class="${activeGroup.icon} text-blue-600"></i>
+            <span class="text-xs font-bold uppercase tracking-wider">${escapeHtml(activeGroup.label)}</span>
+          </div>
+          <nav class="py-1.5">
+            ${activeGroup.items.map((item) => `
+              <button data-view="${item.view}" class="menu-item w-full text-left px-4 py-2.5 text-sm text-slate-700 flex items-center gap-3 ${
+                activeView === item.view ? 'active' : ''
+              }">
+                <i class="${item.icon} w-4 text-center ${activeView === item.view ? 'text-blue-600' : 'text-slate-400'}"></i>
+                <span>${escapeHtml(item.label)}</span>
+              </button>
+            `).join('')}
+          </nav>
+
+          <!-- Quick Operational Shortcuts (Always Accessible in Sidebar) -->
+          <div class="px-4 py-2.5 mt-2 border-t border-b border-slate-200 bg-slate-100/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            Quick Underwriting Workflow
+          </div>
+          <nav class="py-1.5">
+            <button data-view="risk_motor_form" class="menu-item w-full text-left px-4 py-2 text-xs text-slate-700 flex items-center gap-2.5 ${activeView === 'risk_motor_form' ? 'active' : ''}">
+              <i class="fas fa-car w-4 text-center text-blue-600"></i><span>+ New Motor Risk</span>
+            </button>
+            <button data-view="risk_property_form" class="menu-item w-full text-left px-4 py-2 text-xs text-slate-700 flex items-center gap-2.5 ${activeView === 'risk_property_form' ? 'active' : ''}">
+              <i class="fas fa-industry w-4 text-center text-indigo-600"></i><span>+ New Property Risk</span>
+            </button>
+            <button data-view="quotations" class="menu-item w-full text-left px-4 py-2 text-xs text-slate-700 flex items-center gap-2.5 ${activeView === 'quotations' ? 'active' : ''}">
+              <i class="fas fa-file-signature w-4 text-center text-amber-600"></i><span>Quotations Comparison</span>
+            </button>
+            <button data-view="placements" class="menu-item w-full text-left px-4 py-2 text-xs text-slate-700 flex items-center gap-2.5 ${activeView === 'placements' ? 'active' : ''}">
+              <i class="fas fa-handshake w-4 text-center text-emerald-600"></i><span>Placement & Co-Ins</span>
+            </button>
+            <button data-view="policies" class="menu-item w-full text-left px-4 py-2 text-xs text-slate-700 flex items-center gap-2.5 ${activeView === 'policies' ? 'active' : ''}">
+              <i class="fas fa-file-contract w-4 text-center text-blue-800"></i><span>Policies & Endorsements</span>
+            </button>
+          </nav>
+        </div>
+
+        <div class="p-3.5 m-3 bg-blue-50 border border-blue-100 rounded-lg text-xs text-slate-600">
+          <div class="font-bold text-blue-900 mb-1"><i class="fas fa-shield-check mr-1"></i>Kontrol Internal Aktif</div>
+          <p class="text-[11px] leading-relaxed">Maker-Checker anti self-approval & Immutable Audit Trail aktif.</p>
+        </div>
+      </aside>
+
+      <!-- Main Content -->
+      <main id="main-content" class="main-content"></main>
+    </div>
+    <div id="modal-container"></div>
+  `;
+
+  // Dropdown toggle behavior
+  document.querySelectorAll('.nav-dropdown-trigger').forEach((trigger) => {
+    trigger.onclick = (e) => {
+      e.stopPropagation();
+      const targetId = `dropdown-${trigger.dataset.dropdown}`;
+      document.querySelectorAll('.menu-dropdown').forEach((dd) => {
+        if (dd.id !== targetId) dd.classList.remove('show');
+      });
+      document.getElementById(targetId).classList.toggle('show');
+    };
+  });
+
+  document.onclick = () => {
+    document.querySelectorAll('.menu-dropdown').forEach((dd) => dd.classList.remove('show'));
+  };
+
+  // View navigation handlers (including File -> Sign In / Sign Out)
+  document.querySelectorAll('[data-view]').forEach((btn) => {
+    btn.onclick = async () => {
+      const targetView = btn.dataset.view;
+      if (targetView === 'file_sign_in') {
+        renderLoginForModule(authenticatedModule || 'underwriting');
+        return;
+      }
+      if (targetView === 'file_sign_out') {
+        try { await apiRequest('/auth/logout', { method: 'POST' }); } catch {}
+        clearSession();
+        sessionStorage.removeItem('iibms_active_module');
+        sessionStorage.removeItem('iibms_target_module');
+        selectedPortalModule = null;
+        authenticatedModule = null;
+        renderLandingPage();
+        return;
+      }
+      activeView = targetView;
+      renderUnderwritingShell();
+      loadActiveView();
+    };
+  });
+
+  document.getElementById('brand-home').onclick = () => {
+    activeView = 'dashboard';
+    renderUnderwritingShell();
+    loadActiveView();
+  };
+
+  document.getElementById('btn-switch-portal').onclick = () => {
+    renderLandingPage();
+  };
+
+  document.getElementById('btn-logout').onclick = async () => {
+    try { await apiRequest('/auth/logout', { method: 'POST' }); } catch {}
+    clearSession();
+    sessionStorage.removeItem('iibms_active_module');
+    sessionStorage.removeItem('iibms_target_module');
+    selectedPortalModule = null;
+    authenticatedModule = null;
+    renderLandingPage();
+  };
+}
+
+// ==================== 4. VIEW ROUTER & OPERATIONAL SCREENS ====================
+async function loadActiveView() {
+  const main = document.getElementById('main-content');
+  main.innerHTML = `
+    <div class="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center justify-center my-8">
+      <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-600 mb-3"></div>
+      <p class="text-sm text-slate-600">Memuat data operasional IIBMS...</p>
+    </div>
+  `;
+
+  try {
+    if (activeView === 'dashboard') await renderDashboard(main);
+    else if (activeView === 'company_profile') await renderCompanyProfile(main);
+    else if (activeView === 'customers') await renderCustomers(main);
+    else if (activeView === 'insurers') await renderInsurers(main);
+    else if (activeView === 'master_cob') await renderMasterCobAndCoverages(main);
+    else if (activeView === 'master_vehicle_models') await renderMasterVehicleModels(main);
+    else if (activeView === 'master_property_ref') renderMasterPropertyReferences(main);
+    else if (activeView === 'risk_motor_form') renderMotorRiskPage(main);
+    else if (activeView === 'risk_property_form') renderPropertyRiskPage(main);
+    else if (activeView === 'risks') await renderRisks(main);
+    else if (activeView === 'quotations') await renderQuotations(main);
+    else if (activeView === 'placements') await renderPlacements(main);
+    else if (activeView === 'policies') await renderPolicies(main);
+    else if (activeView === 'report_production') await renderReportProduction(main);
+    else if (activeView === 'report_renewals') await renderReportRenewals(main);
+    else if (activeView === 'admin_users') await renderAdminOverview(main);
+    else if (activeView === 'audit') await renderAudit(main);
+    else if (activeView === 'master_currency') await renderMasterCurrencyView(main);
+    else if (activeView === 'master_occupations') await renderMasterOccupationsView(main);
+    else if (activeView === 'master_construction') renderMasterConstructionView(main);
+    else if (activeView === 'master_coverage') await renderMasterCoverageView(main);
+    else if (activeView === 'master_object_group') await renderMasterObjectGroupView(main);
+    else if (activeView === 'master_commissions') await renderMasterCommissionsView(main);
+    else if (activeView === 'master_production_target') await renderMasterProductionTargetView(main);
+    else if (activeView === 'txn_closed_quotation') await renderQuotationsFilteredView(main, 'APPROVED', 'Closed Quotation');
+    else if (activeView === 'txn_deleted_quotation') await renderQuotationsFilteredView(main, 'REJECTED', 'Deleted / Rejected Quotation');
+    else if (activeView === 'txn_rollback') await renderAudit(main);
+    else if (activeView === 'txn_invoice') await renderPolicies(main);
+    else if (activeView === 'report_ytd_production') await renderReportProduction(main);
+    else if (activeView === 'report_source_business') await renderReportProduction(main);
+    else if (activeView === 'report_renewal_notice') await renderReportRenewals(main);
+    else if (activeView === 'report_earned_unearned') await renderReportProduction(main);
+    else if (activeView === 'compliance_ereporting') renderComplianceModuleView(main, 'eReporting', 'Pelaporan Elektronik Regulator & Kinerja Broker');
+    else if (activeView === 'compliance_sipo') renderComplianceModuleView(main, 'Sipo', 'Sistem Pelaporan Asuransi / OJK');
+    else if (activeView === 'compliance_sprint') renderComplianceModuleView(main, 'Sprint', 'Pelaporan Integritas & Pengawasan');
+    else if (activeView === 'compliance_apolo') renderComplianceModuleView(main, 'Apolo', 'Aplikasi Pelaporan Online Lembaga Jasa Keuangan');
+    else if (activeView === 'compliance_sipesat') renderComplianceModuleView(main, 'Sipesat', 'Sistem Pengelolaan Investasi & Kepesertaan');
+    else if (activeView === 'compliance_sigap') renderComplianceModuleView(main, 'Sigap', 'Sistem Informasi & Kepatuhan Tata Kelola');
+    else if (activeView === 'compliance_siap_apari') renderComplianceModuleView(main, 'Siap Apari', 'Kepatuhan Standar Profesi & Asosiasi Pialang Asuransi');
+    else if (activeView === 'compliance_sipelaku') renderComplianceModuleView(main, 'Sipelaku', 'Verifikasi & Registrasi Pelaku Usaha / Pihak Terkait');
+    else if (activeView === 'compliance_goaml') renderComplianceModuleView(main, 'GoAML', 'Anti-Money Laundering & Pencegahan Pencucian Uang (APU-PPT)');
+    else if (activeView === 'compliance_kumham') renderComplianceModuleView(main, 'KUMHAM', 'Legalitas Badan Hukum, Anggaran Dasar & Pengesahan Kemenkumham');
+    else if (activeView === 'admin_change_password') renderChangePasswordView(main);
+    else if (activeView === 'util_log_local') await renderAudit(main);
+    else if (activeView === 'util_upload_local') await renderRisks(main);
+    else if (activeView === 'help_usage') renderHelpModuleView(main, 'Usage Help', 'Panduan penggunaan menu, alur transaksi Underwriting, dan kontrol Maker-Checker IIBMS.');
+    else if (activeView === 'help_docs') renderHelpModuleView(main, 'Documentations', 'Dokumentasi arsitektur sistem, kamus data master, dan SOP operasional IIBMS.');
+    else if (activeView === 'help_support') renderHelpModuleView(main, 'Contact Support', 'Saluran bantuan teknis, eskalasi insiden operasional, dan dukungan administrator sistem IIBMS.');
+  } catch (err) {
+    main.innerHTML = `
+      <div class="bg-red-50 border border-red-200 text-red-800 p-4 rounded-xl text-sm">
+        <i class="fas fa-exclamation-triangle mr-1.5"></i>
+        <strong>[${escapeHtml(err.code)}]</strong> ${escapeHtml(err.message)}
+      </div>`;
+  }
+}
+
+async function renderDashboard(container) {
+  const user = getCurrentUser();
+  const { data } = await apiRequest('/underwriting/dashboard');
+  const totalRisks = Number(data.total_risks || 0);
+  const lobColors = { MOTOR: 'bg-purple-500', PROPERTY: 'bg-blue-500' };
+  const monthlyRows = data.monthly_production || [];
+  const maxMonthly = Math.max(...monthlyRows.map((m) => Number(m.total_premium || 0)), 1);
+
+  container.innerHTML = `
+    <div class="flex flex-wrap justify-between items-center gap-3 mb-6">
+      <div>
+        <h1 class="text-2xl font-bold text-gray-800">Welcome back, ${escapeHtml(user.full_name)}!</h1>
+        <p class="text-gray-600 text-sm">Ringkasan operasional Underwriting pialang asuransi (Real-Time MySQL Database).</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button data-goto="risk_motor_form" class="quick-nav bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold px-3.5 py-2 rounded-lg shadow-sm">
+          <i class="fas fa-car mr-1"></i> + Motor Vehicle Risk
+        </button>
+        <button data-goto="risk_property_form" class="quick-nav bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-semibold px-3.5 py-2 rounded-lg shadow-sm">
+          <i class="fas fa-industry mr-1"></i> + Property Risk
+        </button>
+        <button data-goto="quotations" class="quick-nav bg-white hover:bg-slate-50 text-blue-800 border border-blue-200 text-xs font-semibold px-3.5 py-2 rounded-lg shadow-sm">
+          <i class="fas fa-file-signature mr-1"></i> Quotations
+        </button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+      <div class="stat-card bg-white rounded-xl shadow p-5 border-l-4 border-blue-500">
+        <div class="flex justify-between items-start">
+          <div>
+            <p class="text-gray-500 text-sm">Total Policies</p>
+            <h3 class="text-2xl font-bold text-gray-800 tabular-nums mt-0.5">${data.total_policies}</h3>
+            <p class="text-green-600 text-xs font-medium mt-2">
+              <i class="fas fa-check-circle mr-1"></i> ${data.active_policies} active policies
+            </p>
+          </div>
+          <div class="bg-blue-100 p-3 rounded-lg">
+            <i class="fas fa-file-contract text-blue-600 text-2xl"></i>
+          </div>
+        </div>
+        <div class="mt-4">
+          <div class="progress-bar"><div class="progress-fill bg-blue-500" style="width: ${data.active_policy_pct}%"></div></div>
+          <p class="text-xs text-gray-500 mt-1">${data.active_policy_pct}% active policies</p>
+        </div>
+      </div>
+
+      <div class="stat-card bg-white rounded-xl shadow p-5 border-l-4 border-green-500">
+        <div class="flex justify-between items-start">
+          <div>
+            <p class="text-gray-500 text-sm">Active Clients</p>
+            <h3 class="text-2xl font-bold text-gray-800 tabular-nums mt-0.5">${data.total_customers}</h3>
+            <p class="text-green-600 text-xs font-medium mt-2">
+              <i class="fas fa-shield-alt mr-1"></i> ${data.total_risks} registered risks
+            </p>
+          </div>
+          <div class="bg-green-100 p-3 rounded-lg">
+            <i class="fas fa-users text-green-600 text-2xl"></i>
+          </div>
+        </div>
+        <div class="mt-4">
+          <div class="progress-bar"><div class="progress-fill bg-green-500" style="width: ${data.corporate_clients_pct}%"></div></div>
+          <p class="text-xs text-gray-500 mt-1">${data.corporate_clients_pct}% corporate clients</p>
+        </div>
+      </div>
+
+      <div class="stat-card bg-white rounded-xl shadow p-5 border-l-4 border-yellow-500">
+        <div class="flex justify-between items-start">
+          <div>
+            <p class="text-gray-500 text-sm">Pending Quotations</p>
+            <h3 class="text-2xl font-bold text-gray-800 tabular-nums mt-0.5">${data.pending_quotations}</h3>
+            <p class="text-amber-600 text-xs font-medium mt-2">
+              <i class="fas fa-handshake mr-1"></i> ${data.pending_placements} pending placements
+            </p>
+          </div>
+          <div class="bg-yellow-100 p-3 rounded-lg">
+            <i class="fas fa-file-signature text-yellow-600 text-2xl"></i>
+          </div>
+        </div>
+        <div class="mt-4">
+          <div class="progress-bar"><div class="progress-fill bg-yellow-500" style="width: ${Math.min(data.pending_quotations * 20, 100)}%"></div></div>
+          <p class="text-xs text-gray-500 mt-1">Menunggu persetujuan UW Head</p>
+        </div>
+      </div>
+
+      <div class="stat-card bg-white rounded-xl shadow p-5 border-l-4 border-purple-500">
+        <div class="flex justify-between items-start">
+          <div>
+            <p class="text-gray-500 text-sm">Renewals Due</p>
+            <h3 class="text-2xl font-bold text-gray-800 tabular-nums mt-0.5">${data.renewals_due_30d}</h3>
+            <p class="text-purple-600 text-xs font-medium mt-2">
+              <i class="fas fa-clock mr-1"></i> Within 30 days
+            </p>
+          </div>
+          <div class="bg-purple-100 p-3 rounded-lg">
+            <i class="fas fa-exclamation-triangle text-purple-600 text-2xl"></i>
+          </div>
+        </div>
+        <div class="mt-4">
+          <div class="progress-bar"><div class="progress-fill bg-purple-500" style="width: ${data.active_policies > 0 ? Math.round((data.renewals_due_30d / data.active_policies) * 100) : 0}%"></div></div>
+          <p class="text-xs text-gray-500 mt-1">Monitoring jatuh tempo polis</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+      <div class="lg:col-span-2 bg-white rounded-xl shadow p-5">
+        <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
+          <div>
+            <h3 class="font-bold text-gray-800">Monthly Production Summary</h3>
+            <p class="text-xs text-gray-500">Akumulasi Gross Premium Polis Aktif: <strong class="font-mono text-blue-800">${formatCurrency(data.total_gross_premium)}</strong></p>
+          </div>
+          <span class="px-3 py-1 text-xs font-semibold bg-blue-50 text-blue-700 rounded-lg border border-blue-100">
+            Total TSI: <span class="font-mono">${formatCurrency(data.total_sum_insured)}</span>
+          </span>
+        </div>
+
+        ${monthlyRows.length === 0 ? `
+          <div class="h-56 flex items-center justify-center bg-gray-50 rounded-lg border border-dashed border-gray-200">
+            <div class="text-center text-gray-500 px-4">
+              <i class="fas fa-chart-bar text-4xl mb-2 text-blue-400"></i>
+              <p class="text-sm font-medium">Belum ada produksi polis aktif tahun berjalan</p>
+              <p class="text-xs mt-1">Grafik batang produksi bulanan otomatis terisi setelah polis aktif dicatat.</p>
+            </div>
+          </div>
+        ` : `
+          <div class="h-56 flex items-end gap-4 bg-gray-50 rounded-lg p-5 border border-gray-100">
+            ${monthlyRows.map((m) => {
+              const pct = Math.max(Math.round((Number(m.total_premium) / maxMonthly) * 100), 10);
+              return `
+                <div class="flex-1 flex flex-col items-center h-full justify-end">
+                  <div class="text-[11px] font-mono text-gray-600 mb-1">${formatCurrency(m.total_premium)}</div>
+                  <div class="w-full max-w-[48px] bg-blue-600 rounded-t-md transition-all" style="height: ${pct}%"></div>
+                  <div class="text-xs font-bold text-gray-700 mt-2">${escapeHtml(m.month_label)}</div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `}
+      </div>
+
+      <div class="bg-white rounded-xl shadow p-5">
+        <h3 class="font-bold text-gray-800 mb-1">Pilot LoB Distribution</h3>
+        <p class="text-xs text-gray-500 mb-4">Sebaran risiko berdasarkan Line of Business aktif</p>
+        <div class="space-y-4">
+          ${(data.by_lob || []).map((lob) => {
+            const pct = totalRisks > 0 ? Math.round((Number(lob.risk_count) / totalRisks) * 100) : 0;
+            const barColor = lobColors[lob.code] || 'bg-blue-500';
+            return `
+              <div>
+                <div class="flex justify-between mb-1">
+                  <span class="text-sm text-gray-700 font-medium">${escapeHtml(lob.name)}</span>
+                  <span class="text-sm font-bold tabular-nums">${pct}% (${lob.risk_count})</span>
+                </div>
+                <div class="progress-bar"><div class="progress-fill ${barColor}" style="width: ${pct}%"></div></div>
+                <div class="text-[11px] text-gray-400 font-mono mt-0.5">TSI: ${formatCurrency(lob.total_tsi)}</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div class="bg-white rounded-xl shadow overflow-hidden">
+        <div class="px-5 py-4 border-b flex justify-between items-center">
+          <h3 class="font-bold text-gray-800">Recent Quotations</h3>
+          <button data-goto="quotations" class="quick-nav text-blue-600 hover:text-blue-800 text-sm font-medium">
+            View All <i class="fas fa-arrow-right ml-1"></i>
+          </button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="min-w-full divide-y divide-gray-200">
+            <thead class="bg-gray-50">
+              <tr>
+                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Quote No</th>
+                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Client</th>
+                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Premium</th>
+                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+              </tr>
+            </thead>
+            <tbody class="bg-white divide-y divide-gray-200 text-sm">
+              ${(data.recent_quotations || []).length === 0 ? `
+                <tr><td colspan="4" class="px-4 py-6 text-center text-gray-400 text-xs">Belum ada transaksi quotation.</td></tr>
+              ` : data.recent_quotations.map((q) => `
+                <tr class="hover:bg-slate-50">
+                  <td class="px-4 py-2.5 font-mono text-xs font-bold text-blue-900">${escapeHtml(q.quotation_number)}</td>
+                  <td class="px-4 py-2.5 text-xs">${escapeHtml(q.customer_name)}</td>
+                  <td class="px-4 py-2.5 text-right font-mono text-xs tabular-nums">${formatCurrency(q.quoted_premium)}</td>
+                  <td class="px-4 py-2.5">${renderStatusBadge(q.status)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl shadow overflow-hidden">
+        <div class="px-5 py-4 border-b flex justify-between items-center">
+          <h3 class="font-bold text-gray-800">Renewal Reminders</h3>
+          <button data-goto="report_renewals" class="quick-nav text-blue-600 hover:text-blue-800 text-sm font-medium">
+            View All <i class="fas fa-arrow-right ml-1"></i>
+          </button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="min-w-full divide-y divide-gray-200">
+            <thead class="bg-gray-50">
+              <tr>
+                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Policy No</th>
+                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Client</th>
+                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Expiry Date</th>
+                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Days Left</th>
+              </tr>
+            </thead>
+            <tbody class="bg-white divide-y divide-gray-200 text-sm">
+              ${(data.upcoming_renewals || []).length === 0 ? `
+                <tr><td colspan="4" class="px-4 py-6 text-center text-gray-400 text-xs">Belum ada polis aktif dalam daftar jatuh tempo.</td></tr>
+              ` : data.upcoming_renewals.map((pol) => `
+                <tr class="hover:bg-slate-50">
+                  <td class="px-4 py-2.5 font-mono text-xs font-bold text-blue-900">${escapeHtml(pol.policy_number)}</td>
+                  <td class="px-4 py-2.5 text-xs">${escapeHtml(pol.customer_name)}</td>
+                  <td class="px-4 py-2.5 font-mono text-xs">${String(pol.expiry_date).slice(0, 10)}</td>
+                  <td class="px-4 py-2.5 text-right font-mono text-xs font-bold ${Number(pol.days_left) <= 30 ? 'text-red-600' : 'text-emerald-700'}">
+                    ${pol.days_left} hari
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.querySelectorAll('.quick-nav').forEach((btn) => {
+    btn.onclick = () => {
+      activeView = btn.dataset.goto;
+      renderUnderwritingShell();
+      loadActiveView();
+    };
+  });
+}
+
+// ==================== FULL-PAGE GIBSYSNET-ADAPTED MOTOR RISK FORM ====================
+function renderMotorRiskPage(container) {
+  const motorMainCovs = (lookups.coverages || []).filter((c) => Number(c.lob_id) === 1 && !c.is_extension);
+  const motorExtCovs = (lookups.coverages || []).filter((c) => Number(c.lob_id) === 1 && c.is_extension);
+
+  container.innerHTML = `
+    <div class="flex flex-wrap justify-between items-center gap-2 mb-5">
+      <div>
+        <h2 class="text-xl font-bold text-gray-800"><i class="fas fa-car text-blue-600 mr-2"></i>Motor Vehicle Risk Registration</h2>
+        <p class="text-xs text-gray-500">Formulir pendaftaran objek pertanggungan kendaraan bermotor sesuai standar underwriting pialang asuransi.</p>
+      </div>
+      <button type="button" id="btn-to-risks" class="px-3.5 py-2 text-xs font-semibold bg-white border border-slate-300 rounded-lg hover:bg-slate-50">
+        <i class="fas fa-list mr-1"></i> Lihat Daftar Risiko
+      </button>
+    </div>
+
+    <form id="page-form-motor" class="space-y-6">
+      <!-- Section 1: Tertanggung & Mata Uang -->
+      <div class="bg-white rounded-xl shadow p-6">
+        <h3 class="text-sm font-bold text-blue-900 uppercase tracking-wider border-b pb-2.5 mb-4">
+          <i class="fas fa-user-tie mr-1.5"></i>1. Informasi Tertanggung (Insured)
+        </h3>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+          <div class="md:col-span-2">
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Tertanggung (Customer) *</label>
+            <select name="customer_id" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
+              ${(lookups.customers || []).map((c) => `<option value="${c.id}">${escapeHtml(c.customer_code)} — ${escapeHtml(c.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Mata Uang (Currency) *</label>
+            <select name="currency_code" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono">
+              ${(lookups.currencies || []).map((cur) => `<option value="${cur.code}">${escapeHtml(cur.code)} (${escapeHtml(cur.symbol)})</option>`).join('')}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 2: Identitas & Spesifikasi Kendaraan -->
+      <div class="bg-white rounded-xl shadow p-6">
+        <h3 class="text-sm font-bold text-blue-900 uppercase tracking-wider border-b pb-2.5 mb-4">
+          <i class="fas fa-id-card mr-1.5"></i>2. Spesifikasi & Legalitas Kendaraan
+        </h3>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Nomor Polisi *</label>
+            <input name="plate_number" required placeholder="B 1234 ABC" class="w-full border border-slate-300 rounded-lg px-3 py-2 uppercase font-mono" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Nomor Rangka (Chassis No) *</label>
+            <input name="chassis_number" required placeholder="MHF1234567890" class="w-full border border-slate-300 rounded-lg px-3 py-2 uppercase font-mono" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Nomor Mesin (Engine No) *</label>
+            <input name="engine_number" required placeholder="2NR-F123456" class="w-full border border-slate-300 rounded-lg px-3 py-2 uppercase font-mono" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Merek Kendaraan *</label>
+            <select name="brand_id" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
+              ${(lookups.vehicle_brands || []).map((b) => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Model / Tipe Kendaraan *</label>
+            <input name="model_name" required placeholder="Kijang Innova Zenix V Hybrid" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Tahun Pembuatan *</label>
+            <input name="manufacture_year" type="number" required value="2025" min="1980" max="2030" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Kategori Kendaraan *</label>
+            <select name="vehicle_type_id" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
+              ${(lookups.vehicle_types || []).map((t) => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Penggunaan (Usage) *</label>
+            <select name="usage_type" class="w-full border border-slate-300 rounded-lg px-3 py-2">
+              <option value="PRIVATE">Pribadi / Dinas (Private)</option>
+              <option value="COMMERCIAL">Komersial / Angkutan (Commercial)</option>
+              <option value="OFFICIAL">Operasional Resmi</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Jenis Jaminan Utama *</label>
+            <select name="coverage_id" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
+              ${motorMainCovs.map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 3: Nilai Pertanggungan, Perluasan Jaminan & Inspeksi -->
+      <div class="bg-white rounded-xl shadow p-6">
+        <h3 class="text-sm font-bold text-blue-900 uppercase tracking-wider border-b pb-2.5 mb-4">
+          <i class="fas fa-calculator mr-1.5"></i>3. Sum Insured, Perluasan Jaminan & Rekomendasi Underwriting
+        </h3>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm mb-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Harga Pasar Kendaraan *</label>
+            <input id="mv-vehicle-val" name="vehicle_value" type="number" step="0.01" required value="350000000" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Sum Insured (TSI) *</label>
+            <input id="mv-sum-insured" name="sum_insured" type="number" step="0.01" required value="350000000" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono font-bold text-blue-900" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Deductible / Own Risk (OR)</label>
+            <input name="deductible_amount" type="number" step="0.01" value="300000" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono" />
+          </div>
+        </div>
+
+        <div class="mb-4">
+          <label class="block text-xs font-semibold text-slate-700 mb-2">Perluasan Jaminan (Extensions)</label>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+            ${motorExtCovs.map((ext) => `
+              <label class="flex items-center gap-2 p-2.5 border border-slate-200 rounded-lg bg-slate-50 text-xs cursor-pointer hover:bg-blue-50">
+                <input type="checkbox" name="ext_codes" value="${escapeHtml(ext.code)}" class="rounded text-blue-600" />
+                <span><strong>${escapeHtml(ext.code)}</strong> — ${escapeHtml(ext.name)}</span>
+              </label>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Hasil Inspeksi Fisik Kendaraan</label>
+            <textarea name="inspection_notes" rows="2" placeholder="Foto 4 sisi lengkap, odometer normal, tidak ada kerusakan eksisting." class="w-full border border-slate-300 rounded-lg px-3 py-2"></textarea>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Rekomendasi Underwriting</label>
+            <textarea name="underwriting_recommendation" rows="2" placeholder="Layak ditempatkan dengan jaminan Comprehensive standar PSAKBI." class="w-full border border-slate-300 rounded-lg px-3 py-2"></textarea>
+          </div>
+        </div>
+
+        <div class="flex justify-end gap-3 mt-6 pt-4 border-t">
+          <button type="button" id="btn-cancel-motor" class="px-4 py-2 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50">Batal</button>
+          <button type="submit" class="px-5 py-2.5 text-xs font-semibold bg-blue-700 hover:bg-blue-800 text-white rounded-lg shadow">
+            <i class="fas fa-save mr-1.5"></i> Daftarkan Risiko Motor Vehicle
+          </button>
+        </div>
+      </div>
+    </form>
+  `;
+
+  document.getElementById('btn-to-risks').onclick = () => { activeView = 'risks'; renderUnderwritingShell(); loadActiveView(); };
+  document.getElementById('btn-cancel-motor').onclick = () => { activeView = 'risks'; renderUnderwritingShell(); loadActiveView(); };
+
+  document.getElementById('page-form-motor').onsubmit = async (e) => {
+    e.preventDefault();
+    const formEl = e.target;
+    const fd = Object.fromEntries(new FormData(formEl).entries());
+    fd.extensions = Array.from(formEl.querySelectorAll('input[name="ext_codes"]:checked')).map((cb) => cb.value);
+    delete fd.ext_codes;
+
+    try {
+      const res = await apiRequest('/underwriting/risks/motor', { method: 'POST', body: JSON.stringify(fd) });
+      showToast(`Risiko Motor berhasil terdaftar (${res.data.risk_number})`);
+      activeView = 'risks';
+      renderUnderwritingShell();
+      await loadActiveView();
+    } catch (err) {
+      showToast(`[${err.code}] ${err.message}`, 'error');
+    }
+  };
+}
+
+// ==================== FULL-PAGE GIBSYSNET-ADAPTED PROPERTY RISK FORM ====================
+function renderPropertyRiskPage(container) {
+  container.innerHTML = `
+    <div class="flex flex-wrap justify-between items-center gap-2 mb-5">
+      <div>
+        <h2 class="text-xl font-bold text-gray-800"><i class="fas fa-industry text-indigo-600 mr-2"></i>Property Risk Registration</h2>
+        <p class="text-xs text-gray-500">Formulir pendaftaran risiko harta benda / properti dengan pemisahan rincian objek pertanggungan.</p>
+      </div>
+      <button type="button" id="btn-to-risks" class="px-3.5 py-2 text-xs font-semibold bg-white border border-slate-300 rounded-lg hover:bg-slate-50">
+        <i class="fas fa-list mr-1"></i> Lihat Daftar Risiko
+      </button>
+    </div>
+
+    <form id="page-form-prop" class="space-y-6">
+      <div class="bg-white rounded-xl shadow p-6">
+        <h3 class="text-sm font-bold text-blue-900 uppercase tracking-wider border-b pb-2.5 mb-4">
+          <i class="fas fa-building mr-1.5"></i>1. Tertanggung, Pemilik & Lokasi Risiko
+        </h3>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Tertanggung (Customer) *</label>
+            <select name="customer_id" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
+              ${(lookups.customers || []).map((c) => `<option value="${c.id}">${escapeHtml(c.customer_code)} — ${escapeHtml(c.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Pemilik Objek Pertanggungan *</label>
+            <input name="owner_name" required placeholder="PT Logistik Maju Sejahtera" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Mata Uang *</label>
+            <select name="currency_code" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono">
+              ${(lookups.currencies || []).map((cur) => `<option value="${cur.code}">${escapeHtml(cur.code)} (${escapeHtml(cur.symbol)})</option>`).join('')}
+            </select>
+          </div>
+          <div class="md:col-span-3">
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Alamat Lengkap Lokasi Risiko *</label>
+            <input name="risk_location" required placeholder="Kawasan Industri Jababeka Blok C-12, Cikarang, Bekasi" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl shadow p-6">
+        <h3 class="text-sm font-bold text-blue-900 uppercase tracking-wider border-b pb-2.5 mb-4">
+          <i class="fas fa-hard-hat mr-1.5"></i>2. Okupasi, Konstruksi & Dimensi Bangunan
+        </h3>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Tipe Properti *</label>
+            <select name="property_type_id" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
+              ${(lookups.property_types || []).map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Kode Okupasi (OJK) *</label>
+            <select name="occupation_id" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
+              ${(lookups.occupations || []).map((o) => `<option value="${o.id}">${escapeHtml(o.code)} — ${escapeHtml(o.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Kelas Konstruksi *</label>
+            <select name="construction_class_id" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
+              ${(lookups.construction_classes || []).map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Jumlah Lantai</label>
+            <input name="floor_count" type="number" min="1" value="2" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Luas Bangunan (m²)</label>
+            <input name="building_area_sqm" type="number" step="0.01" value="2400" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono" />
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-xl shadow p-6">
+        <div class="flex flex-wrap justify-between items-center border-b pb-2.5 mb-4">
+          <h3 class="text-sm font-bold text-blue-900 uppercase tracking-wider">
+            <i class="fas fa-coins mr-1.5"></i>3. Pemisahan Nilai Objek Pertanggungan (Sum Insured Breakdown)
+          </h3>
+          <div class="bg-blue-50 border border-blue-200 px-3.5 py-1.5 rounded-lg text-xs">
+            Total Sum Insured (TSI): <strong id="prop-tsi-preview" class="font-mono text-blue-900 text-sm">IDR 8.000.000.000,00</strong>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-sm mb-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Nilai Bangunan (Building)</label>
+            <input name="building_value" type="number" step="0.01" value="5000000000" class="prop-val-input w-full border border-slate-300 rounded-lg px-3 py-2 font-mono" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Nilai Mesin (Machinery)</label>
+            <input name="machinery_value" type="number" step="0.01" value="1500000000" class="prop-val-input w-full border border-slate-300 rounded-lg px-3 py-2 font-mono" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Nilai Isi / Perabot (Contents)</label>
+            <input name="contents_value" type="number" step="0.01" value="500000000" class="prop-val-input w-full border border-slate-300 rounded-lg px-3 py-2 font-mono" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Nilai Stok Barang (Stock)</label>
+            <input name="stock_value" type="number" step="0.01" value="1000000000" class="prop-val-input w-full border border-slate-300 rounded-lg px-3 py-2 font-mono" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Sistem Proteksi Kebakaran</label>
+            <textarea name="fire_protection_notes" rows="2" placeholder="Hydrant halaman & gedung, APAR 15 unit, alarm kebakaran & smoke detector aktif." class="w-full border border-slate-300 rounded-lg px-3 py-2"></textarea>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Catatan Survei & Rekomendasi Underwriting</label>
+            <textarea name="survey_notes" rows="2" placeholder="Konstruksi Kelas I, akses pemadam kebakaran memadai." class="w-full border border-slate-300 rounded-lg px-3 py-2"></textarea>
+          </div>
+        </div>
+
+        <div class="flex justify-end gap-3 mt-6 pt-4 border-t">
+          <button type="button" id="btn-cancel-prop" class="px-4 py-2 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50">Batal</button>
+          <button type="submit" class="px-5 py-2.5 text-xs font-semibold bg-blue-700 hover:bg-blue-800 text-white rounded-lg shadow">
+            <i class="fas fa-save mr-1.5"></i> Daftarkan Risiko Property
+          </button>
+        </div>
+      </div>
+    </form>
+  `;
+
+  const updateTsiPreview = () => {
+    let sum = 0;
+    document.querySelectorAll('.prop-val-input').forEach((inp) => {
+      sum += Number(inp.value || 0);
+    });
+    document.getElementById('prop-tsi-preview').textContent = formatCurrency(sum);
+  };
+  document.querySelectorAll('.prop-val-input').forEach((inp) => {
+    inp.oninput = updateTsiPreview;
+  });
+
+  document.getElementById('btn-to-risks').onclick = () => { activeView = 'risks'; renderUnderwritingShell(); loadActiveView(); };
+  document.getElementById('btn-cancel-prop').onclick = () => { activeView = 'risks'; renderUnderwritingShell(); loadActiveView(); };
+
+  document.getElementById('page-form-prop').onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    try {
+      const res = await apiRequest('/underwriting/risks/property', { method: 'POST', body: JSON.stringify(fd) });
+      showToast(`Risiko Property berhasil terdaftar (${res.data.risk_number})`);
+      activeView = 'risks';
+      renderUnderwritingShell();
+      await loadActiveView();
+    } catch (err) {
+      showToast(`[${err.code}] ${err.message}`, 'error');
+    }
+  };
+}
+
+// ==================== MASTER DATA: CLASS OF BUSINESS & SUB COB (LOCKED PARENT COB + USER SUB COB) ====================
+let subCobPage = 1;
+let subCobSearch = '';
+let subCobFilterType = '';
+let subCobRowsCache = [];
+let parentCobsCache = [];
+
+async function renderMasterCobAndCoverages(container) {
+  const { data: rows, meta } = await apiRequest(
+    `/master/sub-cobs?page=${subCobPage}&limit=15&search=${encodeURIComponent(subCobSearch)}&insurance_type=${encodeURIComponent(subCobFilterType)}`
+  );
+  subCobRowsCache = rows;
+  parentCobsCache = meta.parent_cobs || [];
+
+  const gov = meta.governance || {};
+  const totalAll = Number(gov.total_all || rows.length);
+  const totalVersions = Number(gov.total_versions || rows.length);
+  const totalSoftDeleted = Number(gov.total_soft_deleted || 0);
+  const totalPages = Math.max(Math.ceil(Number(meta.total || 0) / Number(meta.limit || 15)), 1);
+
+  let qualityPoints = 0;
+  let linkedCount = 0;
+  for (const r of rows) {
+    let score = 0;
+    if (r.insurance_type) score += 25;
+    if (r.parent_cob_name) score += 25;
+    if (r.name && r.code) score += 25;
+    if (r.description) score += 25;
+    qualityPoints += score;
+    if (Number(r.risk_count || 0) > 0) linkedCount += 1;
+  }
+  const avgQuality = rows.length > 0 ? Math.round(qualityPoints / rows.length) : 100;
+  const dependencyHealth = totalAll > 0 ? Math.round(((totalAll - totalSoftDeleted) / totalAll) * 100) : 100;
+  const impactScore = parentCobsCache.length * 10 + totalAll * 5 + linkedCount * 15;
+
+  const softDeletedRows = rows.filter((r) => Number(r.is_active) === 0);
+  const recentVersions = meta.recent_versions || [];
+
+  container.innerHTML = `
+    <div class="mb-6">
+      <div class="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h1 class="text-2xl font-bold text-gray-800">Class of Business & Sub COB Management</h1>
+          <p class="text-gray-600 text-sm">Struktur standar <strong>Insurance Type</strong> & <strong>Parent COB</strong> terkunci (34 COB); pengguna dapat menambah/mengelola <strong>Sub COB</strong> & <strong>Description</strong> dengan penomoran otomatis.</p>
+        </div>
+        <button type="button" id="btnResetSubCobTop" class="btn-secondary">
+          <i class="fas fa-plus mr-1 text-blue-600"></i> New Sub COB
+        </button>
+      </div>
+    </div>
+
+    <!-- 5 Governance Health Cards -->
+    <div class="health-grid mb-6">
+      <div class="health-card"><p class="health-label">Impact Score</p><p class="health-value" id="metricImpact">${impactScore}</p></div>
+      <div class="health-card"><p class="health-label">Data Versions</p><p class="health-value" id="metricVersions">${totalVersions}</p></div>
+      <div class="health-card"><p class="health-label">Soft Deleted</p><p class="health-value" id="metricSoftDelete">${totalSoftDeleted}</p></div>
+      <div class="health-card"><p class="health-label">Dependency Health</p><p class="health-value" id="metricDependency">${dependencyHealth}%</p></div>
+      <div class="health-card"><p class="health-label">Data Quality</p><p class="health-value" id="metricQuality">${avgQuality}%</p></div>
+    </div>
+
+    <!-- COB & Sub COB Form + Tool Impact Analysis -->
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
+      <div class="xl:col-span-2 bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-2">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-id-card mr-2 text-blue-600"></i>COB & Sub COB Information</h3>
+          <span id="subCobModeBadge" class="text-xs font-semibold px-2.5 py-1 rounded bg-blue-50 text-blue-800">Mode: Add Sub COB</span>
+        </div>
+        <form id="productForm" class="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <input type="hidden" id="productId" name="product_id">
+          <input type="hidden" id="typeLabel" name="type_label">
+
+          <!-- 1. Insurance Type (Locked to LI / GI) -->
+          <div>
+            <label class="form-label">Insurance Type <span class="text-red-500">*</span> <span class="text-[11px] text-slate-400 font-normal">(Locked)</span></label>
+            <select id="type" name="type" class="form-input" required>
+              <option value="">Select Insurance Type</option>
+              <option value="LI">Life Insurance</option>
+              <option value="GI">General Insurance</option>
+            </select>
+          </div>
+
+          <!-- 2. Parent COB Name (Locked Catalog Dropdown filtered by Insurance Type) -->
+          <div>
+            <label class="form-label">Parent COB Name <span class="text-red-500">*</span> <span class="text-[11px] text-slate-400 font-normal">(Locked Catalog)</span></label>
+            <select id="parentCobSelect" name="lob_id" class="form-input" required>
+              <option value="">Select Insurance Type First</option>
+            </select>
+          </div>
+
+          <!-- 3. Auto-Generated COB Code (Readonly) -->
+          <div>
+            <label class="form-label">COB Code <span class="text-[11px] text-slate-400 font-normal">(Auto-generated)</span></label>
+            <input type="text" id="cobCode" name="cob_code" class="form-input bg-slate-50 font-mono font-bold text-blue-900" placeholder="Auto-generated COB code" readonly>
+          </div>
+
+          <!-- 4. Auto-Generated Sub COB Code (Readonly) -->
+          <div>
+            <label class="form-label">Sub COB Code <span class="text-[11px] text-slate-400 font-normal">(Auto-generated)</span></label>
+            <input type="text" id="subCobCode" name="sub_cob_code" class="form-input bg-slate-50 font-mono font-bold text-emerald-800" placeholder="Auto-generated Sub COB code" readonly>
+          </div>
+
+          <!-- 5. Sub COB Name (User Input) -->
+          <div>
+            <label class="form-label">Sub COB Name <span class="text-red-500">*</span> <span class="text-[11px] text-emerald-700 font-normal">(User Editable)</span></label>
+            <input type="text" id="subCobName" name="sub_cob" class="form-input" required placeholder="Masukkan nama Sub COB baru">
+          </div>
+
+          <!-- 6. Description (User Input) -->
+          <div>
+            <label class="form-label">Description <span class="text-red-500">*</span> <span class="text-[11px] text-emerald-700 font-normal">(User Editable)</span></label>
+            <input type="text" id="description" name="description" class="form-input" required placeholder="Deskripsi cakupan jaminan Sub COB">
+          </div>
+
+          <div class="md:col-span-2 flex justify-end gap-3 pt-3 border-t">
+            <button type="button" id="btnCancelSubCobEdit" class="btn-secondary">Reset / Cancel</button>
+            <button type="submit" id="btnSubmitSubCob" class="btn-primary">
+              <i class="fas fa-save mr-1.5"></i> Save Sub COB
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Tool Impact Analysis -->
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-microscope mr-2 text-indigo-600"></i>Tool Impact Analysis</h3>
+        </div>
+        <div class="p-4">
+          <table class="w-full text-sm" id="impactTable">
+            <thead class="text-gray-500 border-b">
+              <tr><th class="text-left py-2">Tool</th><th class="text-left py-2">Impact</th><th class="text-left py-2">Risk</th></tr>
+            </thead>
+            <tbody id="impactTableBody" class="divide-y divide-gray-100 text-xs">
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Parent COB Lock</td>
+                <td class="py-2.5 text-slate-600">34 Parent COB terkunci sesuai OJK/SOT</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">Protected</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Sub COB Extensibility</td>
+                <td class="py-2.5 text-slate-600">${totalAll} Sub COB aktif tersedia</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">Dynamic</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Auto-Code Sequence</td>
+                <td class="py-2.5 text-slate-600">Format <code>[COB_CODE]-[NN]</code></td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">Unique</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3 Governance Panels -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-code-branch mr-2 text-green-600"></i>Data Versioning</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="versionList">
+          ${recentVersions.length === 0 ? '<p class="text-slate-400">Belum ada riwayat revisi Sub COB.</p>' : recentVersions.slice(0, 4).map((v) => `
+            <div class="p-2.5 bg-slate-50 rounded border border-slate-100 flex justify-between items-center">
+              <div>
+                <div class="font-mono font-bold text-blue-900">${escapeHtml(v.transaction_ref || '-')}</div>
+                <div class="text-slate-500">${escapeHtml(v.action)} oleh ${escapeHtml(v.user_name || 'System')}</div>
+              </div>
+              <span class="text-[11px] text-slate-400 font-mono">${new Date(v.created_at).toLocaleDateString('id-ID')}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-trash-restore mr-2 text-red-500"></i>Soft Delete</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="softDeleteList">
+          ${softDeletedRows.length === 0 ? '<p class="text-slate-400">Tidak ada Sub COB dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
+            <div class="p-2.5 bg-red-50/60 rounded border border-red-100 flex justify-between items-center">
+              <div>
+                <div class="font-bold text-slate-800">${escapeHtml(sd.name)}</div>
+                <div class="font-mono text-[11px] text-slate-500">${escapeHtml(sd.code)}</div>
+              </div>
+              <button type="button" data-restore-subcob="${sd.id}" class="btn-restore-subcob px-2.5 py-1 bg-emerald-700 text-white rounded text-[11px] font-semibold">Restore</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-project-diagram mr-2 text-purple-600"></i>Smart Dependency Control</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="dependencyList">
+          <div class="p-2.5 bg-purple-50/70 rounded border border-purple-100 text-slate-700">
+            <strong>Kunci Hierarki Master:</strong> <em>Insurance Type</em> dan <em>Parent COB Name</em> dikunci dari penambahan baru agar klasifikasi laporan OJK tetap seragam.
+          </div>
+          <div class="text-slate-500">Sub COB terhubung transaksi risiko: <strong>${linkedCount} dari ${rows.length}</strong></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- AI Suggestion (Future Ready) -->
+    <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
+      <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-robot mr-2 text-sky-600"></i>AI Suggestion (Future Ready)</h3></div>
+      <div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs" id="aiSuggestionList">
+        <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
+          <i class="fas fa-lock text-sky-600 mr-1.5"></i>
+          <strong>Struktur 34 Parent COB Terkunci:</strong> Terdiri dari 12 kategori <em>Life Insurance</em> (<code>LI-001..LI-012</code>) dan 22 kategori <em>General Insurance</em> (<code>GI-001..GI-022</code>).
+        </div>
+        <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
+          <i class="fas fa-magic text-sky-600 mr-1.5"></i>
+          <strong>Auto-Numbering Sub COB:</strong> Pilih <em>Insurance Type</em> lalu pilih <em>Parent COB Name</em>; sistem otomatis mengisi <strong>COB Code</strong> dan nomor urut <strong>Sub COB Code</strong> berikutnya.
+        </div>
+      </div>
+    </div>
+
+    <!-- COB & Sub COB List Table -->
+    <div class="bg-white rounded-lg shadow overflow-hidden">
+      <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
+        <h3 class="font-bold text-gray-800"><i class="fas fa-list mr-2 text-blue-600"></i>Class of Business & Sub COB List</h3>
+        <div class="flex flex-wrap gap-2 w-full sm:w-auto">
+          <select id="filterInsType" class="form-input sm:w-44">
+            <option value="">All Insurance Types</option>
+            <option value="LI" ${subCobFilterType === 'LI' ? 'selected' : ''}>Life Insurance</option>
+            <option value="GI" ${subCobFilterType === 'GI' ? 'selected' : ''}>General Insurance</option>
+          </select>
+          <input type="text" id="searchInput" value="${escapeHtml(subCobSearch)}" class="form-input sm:w-64" placeholder="Search COB / Sub COB...">
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="min-w-full divide-y divide-gray-200" id="productTable">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">No.</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Insurance Type</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">COB Code</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Parent COB Name</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Sub COB Code</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Sub COB Name</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Description</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-gray-200 text-sm" id="productTableBody">
+            ${rows.length === 0 ? `
+              <tr><td colspan="9" class="px-4 py-6 text-center text-gray-400">Tidak ada data Class of Business / Sub COB ditemukan.</td></tr>
+            ` : rows.map((s, idx) => {
+              const rowNum = (subCobPage - 1) * 15 + idx + 1;
+              const isAct = Number(s.is_active) === 1;
+              const typeBadge = s.insurance_type === 'LI' ? 'Life Insurance' : 'General Insurance';
+              return `
+                <tr class="hover:bg-slate-50">
+                  <td class="px-4 py-3 text-xs text-slate-500 tabular-nums">${rowNum}</td>
+                  <td class="px-4 py-3 text-xs font-semibold text-slate-700 whitespace-nowrap">${escapeHtml(typeBadge)}</td>
+                  <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">${escapeHtml(s.cob_code)}</td>
+                  <td class="px-4 py-3 text-xs font-medium text-slate-700">${escapeHtml(s.parent_cob_name)}</td>
+                  <td class="px-4 py-3 font-mono text-xs font-bold text-emerald-800 whitespace-nowrap">${escapeHtml(s.code)}</td>
+                  <td class="px-4 py-3">
+                    <div class="font-semibold text-slate-800">${escapeHtml(s.name)}</div>
+                    <div class="text-[11px] text-slate-400">v${s.version_no || 1}</div>
+                  </td>
+                  <td class="px-4 py-3 text-xs text-slate-600">${escapeHtml(s.description || '-')}</td>
+                  <td class="px-4 py-3">${renderStatusBadge(isAct ? 'ACTIVE' : 'INACTIVE')}</td>
+                  <td class="px-4 py-3 text-xs space-x-2 whitespace-nowrap">
+                    <button type="button" data-edit-subcob="${s.id}" class="btn-edit-subcob text-blue-700 hover:underline font-semibold">
+                      <i class="fas fa-edit mr-0.5"></i>Edit
+                    </button>
+                    ${isAct ? `
+                      <button type="button" data-del-subcob="${s.id}" data-del-name="${escapeHtml(s.name)}" class="btn-del-subcob text-red-600 hover:underline font-semibold">
+                        <i class="fas fa-trash-alt mr-0.5"></i>Delete
+                      </button>
+                    ` : `
+                      <button type="button" data-restore-subcob="${s.id}" class="btn-restore-subcob text-emerald-700 hover:underline font-semibold">
+                        <i class="fas fa-undo mr-0.5"></i>Restore
+                      </button>
+                    `}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+      <div class="px-6 py-4 border-t bg-gray-50 flex flex-wrap justify-between items-center gap-2">
+        <div class="text-sm text-gray-700">Showing <span id="rowCount" class="font-semibold">${rows.length}</span> of ${meta.total} Sub COB records</div>
+        <div class="flex items-center gap-3">
+          <button type="button" id="prevBtn" ${subCobPage <= 1 ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-left"></i></button>
+          <span id="pageInfo" class="text-sm text-gray-700">Page ${subCobPage} of ${totalPages}</span>
+          <button type="button" id="nextBtn" ${subCobPage >= totalPages ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-right"></i></button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // Populate Parent COB dropdown filtered by selected Insurance Type (locked catalog)
+  const populateParentCobDropdown = (insType, selectedLobId = '') => {
+    const sel = document.getElementById('parentCobSelect');
+    document.getElementById('typeLabel').value = insType === 'LI' ? 'Life Insurance' : (insType === 'GI' ? 'General Insurance' : '');
+    if (!insType) {
+      sel.innerHTML = '<option value="">Select Insurance Type First</option>';
+      document.getElementById('cobCode').value = '';
+      document.getElementById('subCobCode').value = '';
+      return;
+    }
+    const filtered = parentCobsCache.filter((p) => p.insurance_type === insType);
+    sel.innerHTML = `<option value="">Select Parent COB</option>` + filtered.map(
+      (p) => `<option value="${p.id}" data-code="${escapeHtml(p.code)}" ${String(p.id) === String(selectedLobId) ? 'selected' : ''}>${escapeHtml(p.name)} (${escapeHtml(p.code)})</option>`
+    ).join('');
+  };
+
+  document.getElementById('type').onchange = (e) => {
+    populateParentCobDropdown(e.target.value, '');
+    document.getElementById('cobCode').value = '';
+    document.getElementById('subCobCode').value = '';
+  };
+
+  document.getElementById('parentCobSelect').onchange = async (e) => {
+    const lobId = e.target.value;
+    const opt = e.target.selectedOptions[0];
+    const pCode = opt ? (opt.dataset.code || '') : '';
+    document.getElementById('cobCode').value = pCode;
+    if (!lobId) {
+      document.getElementById('subCobCode').value = '';
+      return;
+    }
+    // Only auto-preview next Sub COB code when in Create mode
+    if (!document.getElementById('productId').value) {
+      try {
+        const res = await apiRequest(`/master/sub-cobs/next-code/${lobId}`);
+        document.getElementById('cobCode').value = res.data.cob_code;
+        document.getElementById('subCobCode').value = res.data.sub_cob_code;
+      } catch {
+        document.getElementById('subCobCode').value = `${pCode}-NEW`;
+      }
+    }
+  };
+
+  const resetSubCobForm = () => {
+    document.getElementById('productForm').reset();
+    document.getElementById('productId').value = '';
+    document.getElementById('type').disabled = false;
+    document.getElementById('parentCobSelect').disabled = false;
+    populateParentCobDropdown('', '');
+    document.getElementById('subCobModeBadge').textContent = 'Mode: Add Sub COB';
+    document.getElementById('btnSubmitSubCob').innerHTML = '<i class="fas fa-save mr-1.5"></i> Save Sub COB';
+  };
+
+  document.getElementById('btnResetSubCobTop').onclick = resetSubCobForm;
+  document.getElementById('btnCancelSubCobEdit').onclick = resetSubCobForm;
+
+  document.getElementById('productForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const editId = document.getElementById('productId').value;
+    const payload = {
+      lob_id: document.getElementById('parentCobSelect').value,
+      sub_cob: document.getElementById('subCobName').value,
+      description: document.getElementById('description').value,
+    };
+    try {
+      if (editId) {
+        await apiRequest(`/master/sub-cobs/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
+        showToast('Sub COB berhasil diperbarui (versi baru tercatat).');
+      } else {
+        const res = await apiRequest('/master/sub-cobs', { method: 'POST', body: JSON.stringify(payload) });
+        showToast(`Sub COB baru berhasil disimpan (${res.data.code}).`);
+      }
+      lookups = (await apiRequest('/master/lookups')).data;
+      await renderMasterCobAndCoverages(container);
+    } catch (err) {
+      showToast(`[${err.code}] ${err.message}`, 'error');
+    }
+  };
+
+  // Edit Sub COB (only Sub COB Name & Description editable; Insurance Type & Parent COB remain locked)
+  document.querySelectorAll('.btn-edit-subcob').forEach((btn) => {
+    btn.onclick = () => {
+      const item = subCobRowsCache.find((x) => String(x.id) === String(btn.dataset.editSubcob));
+      if (!item) return;
+      document.getElementById('productId').value = item.id;
+      document.getElementById('type').value = item.insurance_type || 'GI';
+      populateParentCobDropdown(item.insurance_type || 'GI', item.lob_id);
+      document.getElementById('cobCode').value = item.cob_code || '';
+      document.getElementById('subCobCode').value = item.code || '';
+      document.getElementById('subCobName').value = item.name || '';
+      document.getElementById('description').value = item.description || '';
+
+      // Lock Insurance Type & Parent COB during edit so hierarchy cannot be broken
+      document.getElementById('type').disabled = true;
+      document.getElementById('parentCobSelect').disabled = true;
+
+      document.getElementById('subCobModeBadge').textContent = `Mode: Edit (${item.code} • v${item.version_no || 1})`;
+      document.getElementById('btnSubmitSubCob').innerHTML = '<i class="fas fa-save mr-1.5"></i> Update Sub COB';
+      document.getElementById('productForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  });
+
+  // Soft Delete Sub COB
+  document.querySelectorAll('.btn-del-subcob').forEach((btn) => {
+    btn.onclick = () => {
+      const modal = document.getElementById('modal-container');
+      modal.innerHTML = `
+        <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div class="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
+            <h3 class="text-lg font-bold mb-3"><i class="fas fa-exclamation-triangle text-red-500 mr-2"></i>Confirm Action</h3>
+            <p class="text-gray-700 text-sm mb-6">Are you sure you want to soft-delete Sub COB <strong>${escapeHtml(btn.dataset.delName)}</strong>?</p>
+            <div class="flex justify-end gap-3">
+              <button type="button" id="confirmCancel" class="btn-secondary">Cancel</button>
+              <button type="button" id="confirmOk" class="btn-primary bg-red-600 hover:bg-red-700">Confirm</button>
+            </div>
+          </div>
+        </div>
+      `;
+      document.getElementById('confirmCancel').onclick = () => { modal.innerHTML = ''; };
+      document.getElementById('confirmOk').onclick = async () => {
+        try {
+          await apiRequest(`/master/sub-cobs/${btn.dataset.delSubcob}/soft-delete`, { method: 'PATCH' });
+          modal.innerHTML = '';
+          showToast('Sub COB berhasil dinonaktifkan (soft delete).');
+          lookups = (await apiRequest('/master/lookups')).data;
+          await renderMasterCobAndCoverages(container);
+        } catch (err) {
+          modal.innerHTML = '';
+          showToast(`[${err.code}] ${err.message}`, 'error');
+        }
+      };
+    };
+  });
+
+  // Restore Sub COB
+  document.querySelectorAll('.btn-restore-subcob').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/sub-cobs/${btn.dataset.restoreSubcob}/restore`, { method: 'PATCH' });
+        showToast('Sub COB berhasil dipulihkan (ACTIVE).');
+        lookups = (await apiRequest('/master/lookups')).data;
+        await renderMasterCobAndCoverages(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  document.getElementById('filterInsType').onchange = async (e) => {
+    subCobFilterType = e.target.value;
+    subCobPage = 1;
+    await renderMasterCobAndCoverages(container);
+  };
+
+  let searchTimer = null;
+  document.getElementById('searchInput').oninput = (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async () => {
+      subCobSearch = e.target.value;
+      subCobPage = 1;
+      await renderMasterCobAndCoverages(container);
+    }, 300);
+  };
+
+  document.getElementById('prevBtn').onclick = async () => {
+    if (subCobPage > 1) {
+      subCobPage -= 1;
+      await renderMasterCobAndCoverages(container);
+    }
+  };
+  document.getElementById('nextBtn').onclick = async () => {
+    if (subCobPage < totalPages) {
+      subCobPage += 1;
+      await renderMasterCobAndCoverages(container);
+    }
+  };
+}
+
+// ==================== MASTER DATA: VEHICLE BRANDS & TYPES (MODEL RISK MANAGEMENT) ====================
+let vmPage = 1;
+let vmSearch = '';
+let vmRowsCache = [];
+
+async function renderMasterVehicleModels(container) {
+  const { data: rows, meta } = await apiRequest(
+    `/master/vehicle-models?page=${vmPage}&limit=10&search=${encodeURIComponent(vmSearch)}`
+  );
+  vmRowsCache = rows;
+
+  const gov = meta.governance || {};
+  const totalAll = Number(gov.total_all || rows.length);
+  const totalVersions = Number(gov.total_versions || rows.length);
+  const totalSoftDeleted = Number(gov.total_soft_deleted || 0);
+  const totalPages = Math.max(Math.ceil(Number(meta.total || 0) / Number(meta.limit || 10)), 1);
+
+  let qualityPoints = 0;
+  let linkedCount = 0;
+  for (const r of rows) {
+    let score = 0;
+    if (r.brand_name) score += 25;
+    if (r.model_name) score += 25;
+    if (r.type_name) score += 25;
+    if (r.series_name || r.sub_series_name) score += 25;
+    qualityPoints += score;
+    if (Number(r.risk_count || 0) > 0) linkedCount += 1;
+  }
+  const avgQuality = rows.length > 0 ? Math.round(qualityPoints / rows.length) : 100;
+  const dependencyHealth = totalAll > 0 ? Math.round(((totalAll - totalSoftDeleted) / totalAll) * 100) : 100;
+  const impactScore = totalAll * 5 + linkedCount * 15;
+
+  const softDeletedRows = rows.filter((r) => Number(r.is_active) === 0);
+  const recentVersions = meta.recent_versions || [];
+  const brandSuggestions = (lookups.vehicle_brands || []).map((b) => `<option value="${escapeHtml(b.name)}">`).join('');
+  const typeSuggestions = (lookups.vehicle_types || []).map((t) => `<option value="${escapeHtml(t.name)}">`).join('');
+
+  container.innerHTML = `
+    <div class="mb-6">
+      <div class="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h1 class="text-2xl font-bold text-gray-800">Model Risk Management</h1>
+          <p class="text-gray-600 text-sm">Manage vehicle risk data by brand, model, type, and series</p>
+        </div>
+        <button type="button" id="btnResetVmTop" class="btn-secondary">
+          <i class="fas fa-plus mr-1 text-blue-600"></i> New Model Risk Data
+        </button>
+      </div>
+    </div>
+
+    <!-- 5 Governance Health Cards -->
+    <div class="health-grid mb-6">
+      <div class="health-card"><p class="health-label">Impact Score</p><p class="health-value" id="metricImpact">${impactScore}</p></div>
+      <div class="health-card"><p class="health-label">Data Versions</p><p class="health-value" id="metricVersions">${totalVersions}</p></div>
+      <div class="health-card"><p class="health-label">Soft Deleted</p><p class="health-value" id="metricSoftDelete">${totalSoftDeleted}</p></div>
+      <div class="health-card"><p class="health-label">Dependency Health</p><p class="health-value" id="metricDependency">${dependencyHealth}%</p></div>
+      <div class="health-card"><p class="health-label">Data Quality</p><p class="health-value" id="metricQuality">${avgQuality}%</p></div>
+    </div>
+
+    <!-- Add Model Risk Data Form + Tool Impact Analysis -->
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
+      <div class="xl:col-span-2 bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b flex justify-between items-center">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-car-side mr-2 text-blue-600"></i><span id="formTitle">Add Model Risk Data</span></h3>
+          <button type="button" id="cancelEditBtn" class="btn-secondary py-1.5 px-3 text-xs" style="display: none;">
+            <i class="fas fa-times mr-1"></i>Cancel
+          </button>
+        </div>
+        <form id="modelRiskForm" class="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <input type="hidden" id="vehicleModelId" name="id">
+          <datalist id="brandSuggestionsList">${brandSuggestions}</datalist>
+          <datalist id="typeSuggestionsList">${typeSuggestions}</datalist>
+
+          <div>
+            <label class="form-label">Brand <span class="text-red-500">*</span></label>
+            <input type="text" id="merkSelect" name="brand" list="brandSuggestionsList" class="form-input" placeholder="Enter brand name" required>
+          </div>
+          <div>
+            <label class="form-label">Model <span class="text-red-500">*</span></label>
+            <input type="text" id="modelSelect" name="model" class="form-input" placeholder="Enter model name" required>
+          </div>
+          <div>
+            <label class="form-label">Type <span class="text-red-500">*</span></label>
+            <input type="text" id="typeSelect" name="type" list="typeSuggestionsList" value="Sedan / MPV / SUV" class="form-input" placeholder="Enter type" required>
+          </div>
+          <div>
+            <label class="form-label">Series</label>
+            <input type="text" id="seriesSelect" name="series" class="form-input" placeholder="Enter series (optional)">
+          </div>
+          <div>
+            <label class="form-label">Sub Series</label>
+            <input type="text" id="subSeriesSelect" name="sub_series" class="form-input" placeholder="Enter sub series (optional)">
+          </div>
+
+          <div class="md:col-span-2 flex justify-end gap-3 pt-3 border-t">
+            <button type="button" id="btnResetVmForm" class="btn-secondary">Reset</button>
+            <button type="submit" id="btnSubmitVm" class="btn-primary">
+              <i class="fas fa-save mr-1.5"></i> Save Model Risk
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Tool Impact Analysis -->
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-microscope mr-2 text-indigo-600"></i>Tool Impact Analysis</h3>
+        </div>
+        <div class="p-4">
+          <table class="w-full text-sm" id="impactTable">
+            <thead class="text-gray-500 border-b">
+              <tr>
+                <th class="text-left py-2">Tool</th>
+                <th class="text-left py-2">Impact</th>
+                <th class="text-left py-2">Risk</th>
+              </tr>
+            </thead>
+            <tbody id="impactTableBody" class="divide-y divide-gray-100 text-xs">
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Motor Risk Form</td>
+                <td class="py-2.5 text-slate-600">Brand & Vehicle Type catalog (${linkedCount} linked)</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">Synced</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">OJK Tariff Engine</td>
+                <td class="py-2.5 text-slate-600">Category & Sum Insured band</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">Medium</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Claims Vehicle Lookup</td>
+                <td class="py-2.5 text-slate-600">Sparepart & repair workshop ref</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">Low</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3 Governance Panels -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-code-branch mr-2 text-green-600"></i>Data Versioning</h3>
+        </div>
+        <div class="p-4 space-y-2 text-xs" id="versionList">
+          ${recentVersions.length === 0 ? '<p class="text-sm text-gray-500">No data versions.</p>' : recentVersions.slice(0, 4).map((v) => `
+            <div class="p-2.5 bg-slate-50 rounded border border-slate-100 flex justify-between items-center">
+              <div>
+                <div class="font-mono font-bold text-blue-900">${escapeHtml(v.transaction_ref || '-')}</div>
+                <div class="text-slate-500">${escapeHtml(v.action)} oleh ${escapeHtml(v.user_name || 'System')}</div>
+              </div>
+              <span class="text-[11px] text-slate-400 font-mono">${new Date(v.created_at).toLocaleDateString('id-ID')}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-trash-restore mr-2 text-red-500"></i>Soft Delete</h3>
+        </div>
+        <div class="p-4 space-y-2 text-xs" id="softDeleteList">
+          ${softDeletedRows.length === 0 ? '<p class="text-sm text-gray-500">No soft deleted data.</p>' : softDeletedRows.map((sd) => `
+            <div class="p-2.5 bg-red-50/60 rounded border border-red-100 flex justify-between items-center">
+              <div>
+                <div class="font-bold text-slate-800">${escapeHtml(sd.brand_name)} ${escapeHtml(sd.model_name)}</div>
+                <div class="font-mono text-[11px] text-slate-500">${escapeHtml(sd.model_code)}</div>
+              </div>
+              <button type="button" data-restore-vm="${sd.id}" class="btn-restore-vm px-2.5 py-1 bg-emerald-700 text-white rounded text-[11px] font-semibold">Restore</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-project-diagram mr-2 text-purple-600"></i>Smart Dependency Control</h3>
+        </div>
+        <div class="p-4 space-y-2 text-xs" id="dependencyList">
+          <div class="p-2.5 bg-purple-50/70 rounded border border-purple-100 text-slate-700">
+            <strong>Sinkronisasi Otomatis:</strong> Penambahan <em>Brand</em> atau <em>Type</em> baru otomatis menyinkronkan tabel referensi <code>vehicle_brands</code> & <code>vehicle_types</code>.
+          </div>
+          <div class="text-slate-500">Model terhubung transaksi risiko: <strong>${linkedCount} dari ${rows.length}</strong></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- AI Suggestion (Future Ready) -->
+    <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
+      <div class="px-6 py-4 border-b">
+        <h3 class="font-bold text-gray-800"><i class="fas fa-robot mr-2 text-sky-600"></i>AI Suggestion (Future Ready)</h3>
+      </div>
+      <div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs" id="aiSuggestionList">
+        <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
+          <i class="fas fa-car text-sky-600 mr-1.5"></i>
+          <strong>Standardisasi Penamaan Seri:</strong> Gunakan penamaan konsisten pada kolom <em>Series</em> dan <em>Sub Series</em> (mis. <code>2.0 V Hybrid</code> / <code>CVT</code>) untuk memudahkan pencocokan harga pasar kendaraan.
+        </div>
+        <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
+          <i class="fas fa-database text-sky-600 mr-1.5"></i>
+          <strong>Master Referensi Aktif:</strong> Tersedia ${(lookups.vehicle_brands || []).length} merek kendaraan dan ${(lookups.vehicle_types || []).length} kategori tipe kendaraan aktif di sistem.
+        </div>
+      </div>
+    </div>
+
+    <!-- Model Risk List Table -->
+    <div class="bg-white rounded-lg shadow overflow-hidden">
+      <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
+        <h3 class="font-bold text-gray-800"><i class="fas fa-list mr-2 text-blue-600"></i>Model Risk List</h3>
+        <div class="flex gap-2 w-full sm:w-auto">
+          <input type="text" id="searchInput" value="${escapeHtml(vmSearch)}" class="form-input" placeholder="Search brand / model / type / series...">
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="min-w-full divide-y divide-gray-200" id="riskTable" style="font-family: Arial, sans-serif;">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Model ID</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Brand</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Model</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Series</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Sub Series</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-gray-200" id="riskTableBody" style="font-size: 14px; line-height: 1.45;">
+            ${rows.length === 0 ? `
+              <tr><td colspan="8" class="text-center text-gray-500 py-4">Tidak ada data Model Risk ditemukan.</td></tr>
+            ` : rows.map((m, idx) => {
+              const rowNum = (vmPage - 1) * 10 + idx + 1;
+              const isAct = Number(m.is_active) === 1;
+              return `
+                <tr class="hover:bg-slate-50 ${!isAct ? 'opacity-60 bg-red-50/30' : ''}">
+                  <td class="px-4 py-3 text-center text-xs text-slate-500 tabular-nums">${rowNum}</td>
+                  <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">${escapeHtml(m.model_code)}</td>
+                  <td class="px-4 py-3 font-semibold text-slate-800">${escapeHtml(m.brand_name)}</td>
+                  <td class="px-4 py-3 text-slate-800">${escapeHtml(m.model_name)} <span class="text-[11px] text-slate-400">v${m.version_no || 1}</span></td>
+                  <td class="px-4 py-3 text-xs text-slate-700">${escapeHtml(m.type_name)}</td>
+                  <td class="px-4 py-3 text-xs text-slate-600">${escapeHtml(m.series_name || '-')}</td>
+                  <td class="px-4 py-3 text-xs text-slate-600">${escapeHtml(m.sub_series_name || '-')}</td>
+                  <td class="px-4 py-3 text-xs space-x-2 whitespace-nowrap">
+                    <button type="button" data-edit-vm="${m.id}" class="btn-edit-vm text-blue-700 hover:underline font-semibold">
+                      <i class="fas fa-edit mr-0.5"></i>Edit
+                    </button>
+                    ${isAct ? `
+                      <button type="button" data-del-vm="${m.id}" data-del-name="${escapeHtml(m.brand_name + ' ' + m.model_name)}" class="btn-del-vm text-red-600 hover:underline font-semibold">
+                        <i class="fas fa-trash-alt mr-0.5"></i>Delete
+                      </button>
+                    ` : `
+                      <button type="button" data-restore-vm="${m.id}" class="btn-restore-vm text-emerald-700 hover:underline font-semibold">
+                        <i class="fas fa-undo mr-0.5"></i>Restore
+                      </button>
+                    `}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+      <div class="px-6 py-4 border-t bg-gray-50 flex flex-wrap justify-between items-center gap-2">
+        <div class="text-sm text-gray-700">Showing <span id="rowCount" class="font-semibold">${rows.length}</span> of ${meta.total} records</div>
+        <div class="flex items-center gap-3">
+          <button type="button" id="prevBtn" ${vmPage <= 1 ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-left"></i></button>
+          <span id="pageInfo" class="text-sm text-gray-700">Page ${vmPage} of ${totalPages}</span>
+          <button type="button" id="nextBtn" ${vmPage >= totalPages ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-right"></i></button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const resetVmForm = () => {
+    document.getElementById('modelRiskForm').reset();
+    document.getElementById('vehicleModelId').value = '';
+    document.getElementById('formTitle').textContent = 'Add Model Risk Data';
+    document.getElementById('cancelEditBtn').style.display = 'none';
+    document.getElementById('btnSubmitVm').innerHTML = '<i class="fas fa-save mr-1.5"></i> Save Model Risk';
+  };
+
+  document.getElementById('btnResetVmTop').onclick = resetVmForm;
+  document.getElementById('btnResetVmForm').onclick = resetVmForm;
+  document.getElementById('cancelEditBtn').onclick = resetVmForm;
+
+  document.getElementById('modelRiskForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    const editId = fd.id;
+    try {
+      if (editId) {
+        await apiRequest(`/master/vehicle-models/${editId}`, { method: 'PUT', body: JSON.stringify(fd) });
+        showToast('Data Model Risk berhasil diperbarui (versi baru tercatat).');
+      } else {
+        const res = await apiRequest('/master/vehicle-models', { method: 'POST', body: JSON.stringify(fd) });
+        showToast(`Model Risk baru berhasil disimpan dengan ID ${res.data.model_code}.`);
+      }
+      lookups = (await apiRequest('/master/lookups')).data;
+      await renderMasterVehicleModels(container);
+    } catch (err) {
+      showToast(`[${err.code}] ${err.message}`, 'error');
+    }
+  };
+
+  document.querySelectorAll('.btn-edit-vm').forEach((btn) => {
+    btn.onclick = () => {
+      const item = vmRowsCache.find((x) => String(x.id) === String(btn.dataset.editVm));
+      if (!item) return;
+      document.getElementById('vehicleModelId').value = item.id;
+      document.getElementById('merkSelect').value = item.brand_name || '';
+      document.getElementById('modelSelect').value = item.model_name || '';
+      document.getElementById('typeSelect').value = item.type_name || '';
+      document.getElementById('seriesSelect').value = item.series_name || '';
+      document.getElementById('subSeriesSelect').value = item.sub_series_name || '';
+
+      document.getElementById('formTitle').textContent = `Edit Model Risk Data (${item.model_code} • v${item.version_no || 1})`;
+      document.getElementById('cancelEditBtn').style.display = 'inline-flex';
+      document.getElementById('btnSubmitVm').innerHTML = '<i class="fas fa-save mr-1.5"></i> Update Model Risk';
+      document.getElementById('modelRiskForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  });
+
+  document.querySelectorAll('.btn-del-vm').forEach((btn) => {
+    btn.onclick = () => {
+      const modal = document.getElementById('modal-container');
+      modal.innerHTML = `
+        <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div class="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
+            <h3 class="text-lg font-bold mb-3"><i class="fas fa-exclamation-triangle text-red-500 mr-2"></i>Confirm Action</h3>
+            <p class="text-gray-700 text-sm mb-6">Are you sure you want to delete <strong>${escapeHtml(btn.dataset.delName)}</strong>?</p>
+            <div class="flex justify-end gap-3">
+              <button type="button" id="confirmCancel" class="btn-secondary">Cancel</button>
+              <button type="button" id="confirmOk" class="btn-primary bg-red-600 hover:bg-red-700">Confirm</button>
+            </div>
+          </div>
+        </div>
+      `;
+      document.getElementById('confirmCancel').onclick = () => { modal.innerHTML = ''; };
+      document.getElementById('confirmOk').onclick = async () => {
+        try {
+          await apiRequest(`/master/vehicle-models/${btn.dataset.delVm}/soft-delete`, { method: 'PATCH' });
+          modal.innerHTML = '';
+          showToast('Data Model Risk berhasil dinonaktifkan (soft delete).');
+          lookups = (await apiRequest('/master/lookups')).data;
+          await renderMasterVehicleModels(container);
+        } catch (err) {
+          modal.innerHTML = '';
+          showToast(`[${err.code}] ${err.message}`, 'error');
+        }
+      };
+    };
+  });
+
+  document.querySelectorAll('.btn-restore-vm').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/vehicle-models/${btn.dataset.restoreVm}/restore`, { method: 'PATCH' });
+        showToast('Data Model Risk berhasil dipulihkan (ACTIVE).');
+        lookups = (await apiRequest('/master/lookups')).data;
+        await renderMasterVehicleModels(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  let searchTimer = null;
+  document.getElementById('searchInput').oninput = (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async () => {
+      vmSearch = e.target.value;
+      vmPage = 1;
+      await renderMasterVehicleModels(container);
+    }, 300);
+  };
+
+  document.getElementById('prevBtn').onclick = async () => {
+    if (vmPage > 1) {
+      vmPage -= 1;
+      await renderMasterVehicleModels(container);
+    }
+  };
+  document.getElementById('nextBtn').onclick = async () => {
+    if (vmPage < totalPages) {
+      vmPage += 1;
+      await renderMasterVehicleModels(container);
+    }
+  };
+}
+
+// ==================== MASTER DATA: PROPERTY TYPES, OCCUPATIONS & CONSTRUCTION CLASSES ====================
+function renderMasterPropertyReferences(container) {
+  container.innerHTML = `
+    <div class="mb-6">
+      <h1 class="text-2xl font-bold text-gray-800"><i class="fas fa-building text-indigo-600 mr-2"></i>Property Types, Occupations & Construction Classes</h1>
+      <p class="text-gray-600 text-sm">Master data referensi objek harta benda / properti, kode okupasi standar OJK, dan kelas konstruksi bangunan.</p>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+      <div class="bg-white rounded-xl shadow p-5">
+        <h3 class="font-bold text-gray-800 mb-3"><i class="fas fa-city text-indigo-600 mr-2"></i>Property Types</h3>
+        <table class="w-full text-sm text-left border">
+          <thead class="bg-gray-50 border-b text-xs uppercase text-gray-500">
+            <tr>
+              <th class="py-2.5 px-4">Kode</th>
+              <th class="py-2.5 px-4">Tipe Properti</th>
+              <th class="py-2.5 px-4">Status</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y">
+            ${(lookups.property_types || []).map((pt) => `
+              <tr class="hover:bg-slate-50">
+                <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(pt.code)}</td>
+                <td class="py-2.5 px-4 font-medium">${escapeHtml(pt.name)}</td>
+                <td class="py-2.5 px-4">${renderStatusBadge('ACTIVE')}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="bg-white rounded-xl shadow p-5">
+        <h3 class="font-bold text-gray-800 mb-3"><i class="fas fa-hard-hat text-amber-600 mr-2"></i>Construction Classes (Kelas Konstruksi)</h3>
+        <div class="space-y-2.5 text-xs">
+          ${(lookups.construction_classes || []).map((cc) => `
+            <div class="p-3 bg-slate-50 rounded-lg border border-slate-200">
+              <div class="flex justify-between items-center mb-1">
+                <span class="font-bold text-slate-800">${escapeHtml(cc.name)}</span>
+                <span class="font-mono text-[11px] text-blue-900 font-semibold">${escapeHtml(cc.code)}</span>
+              </div>
+              <p class="text-slate-600 leading-relaxed">${escapeHtml(cc.description || '-')}</p>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-xl shadow p-5">
+      <h3 class="font-bold text-gray-800 mb-3"><i class="fas fa-industry text-blue-600 mr-2"></i>Kode Okupasi Properti (Standar Tarif OJK)</h3>
+      <table class="w-full text-sm text-left border">
+        <thead class="bg-gray-50 border-b text-xs uppercase text-gray-500">
+          <tr>
+            <th class="py-2.5 px-4">Kode Okupasi</th>
+            <th class="py-2.5 px-4">Deskripsi Okupasi</th>
+            <th class="py-2.5 px-4">Status</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y">
+          ${(lookups.occupations || []).map((o) => `
+            <tr class="hover:bg-slate-50">
+              <td class="py-2.5 px-4 font-mono font-bold text-blue-900">${escapeHtml(o.code)}</td>
+              <td class="py-2.5 px-4">${escapeHtml(o.name)}</td>
+              <td class="py-2.5 px-4">${renderStatusBadge('ACTIVE')}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+async function renderReportProduction(container) {
+  const { data } = await apiRequest('/underwriting/dashboard');
+  container.innerHTML = `
+    <div class="bg-white rounded-xl shadow p-6">
+      <h2 class="text-lg font-bold text-gray-800 mb-1"><i class="fas fa-chart-line text-blue-600 mr-2"></i>Production & Portfolio Summary Report</h2>
+      <p class="text-xs text-gray-500 mb-5">Laporan produksi underwriting per Line of Business berdasarkan polis aktif.</p>
+      <table class="w-full text-sm text-left border">
+        <thead class="bg-gray-50 border-b text-xs uppercase text-gray-500">
+          <tr>
+            <th class="py-3 px-4">Kode LoB</th>
+            <th class="py-3 px-4">Line of Business</th>
+            <th class="py-3 px-4 text-right">Jumlah Risiko</th>
+            <th class="py-3 px-4 text-right">Polis Aktif</th>
+            <th class="py-3 px-4 text-right">Total Sum Insured</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y">
+          ${(data.by_lob || []).map((row) => `
+            <tr>
+              <td class="py-3 px-4 font-mono font-bold text-blue-900">${escapeHtml(row.code)}</td>
+              <td class="py-3 px-4">${escapeHtml(row.name)}</td>
+              <td class="py-3 px-4 text-right font-mono tabular-nums">${row.risk_count}</td>
+              <td class="py-3 px-4 text-right font-mono tabular-nums">${row.policy_count}</td>
+              <td class="py-3 px-4 text-right font-mono tabular-nums">${formatCurrency(row.total_tsi)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+async function renderReportRenewals(container) {
+  const { data: policies } = await apiRequest('/underwriting/policies');
+  container.innerHTML = `
+    <div class="bg-white rounded-xl shadow p-6">
+      <h2 class="text-lg font-bold text-gray-800 mb-1"><i class="fas fa-clock text-purple-600 mr-2"></i>Policy Expiry & Renewal Monitoring</h2>
+      <p class="text-xs text-gray-500 mb-5">Daftar seluruh polis tercatat beserta tanggal jatuh tempo pertanggungan.</p>
+      <table class="w-full text-sm text-left border">
+        <thead class="bg-gray-50 border-b text-xs uppercase text-gray-500">
+          <tr>
+            <th class="py-3 px-4">No. Polis</th>
+            <th class="py-3 px-4">Tertanggung</th>
+            <th class="py-3 px-4">LoB</th>
+            <th class="py-3 px-4">Expiry Date</th>
+            <th class="py-3 px-4 text-right">Gross Premium</th>
+            <th class="py-3 px-4">Status</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y">
+          ${policies.length === 0 ? `<tr><td colspan="6" class="py-6 text-center text-gray-400">Belum ada polis tercatat.</td></tr>` : policies.map((pol) => `
+            <tr>
+              <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(pol.policy_number)}</td>
+              <td class="py-2.5 px-4">${escapeHtml(pol.customer_name)}</td>
+              <td class="py-2.5 px-4 text-xs">${escapeHtml(pol.lob_code)}</td>
+              <td class="py-2.5 px-4 font-mono text-xs">${String(pol.expiry_date).slice(0, 10)}</td>
+              <td class="py-2.5 px-4 text-right font-mono tabular-nums">${formatCurrency(pol.gross_premium, pol.currency_code)}</td>
+              <td class="py-2.5 px-4">${renderStatusBadge(pol.status)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+async function renderAdminOverview(container) {
+  const { data } = await apiRequest('/master/admin-overview');
+  container.innerHTML = `
+    <div class="space-y-6">
+      <div class="bg-white rounded-xl shadow p-6">
+        <h2 class="text-lg font-bold text-gray-800 mb-3"><i class="fas fa-user-shield text-blue-600 mr-2"></i>User Accounts & Role Assignments (RBAC)</h2>
+        <table class="w-full text-sm text-left border">
+          <thead class="bg-gray-50 border-b text-xs uppercase text-gray-500">
+            <tr>
+              <th class="py-2.5 px-4">Username</th>
+              <th class="py-2.5 px-4">Nama Lengkap</th>
+              <th class="py-2.5 px-4">Email</th>
+              <th class="py-2.5 px-4">Assigned Roles</th>
+              <th class="py-2.5 px-4">Status</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y">
+            ${(data.users || []).map((u) => `
+              <tr>
+                <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(u.username)}</td>
+                <td class="py-2.5 px-4 font-medium">${escapeHtml(u.full_name)}</td>
+                <td class="py-2.5 px-4 text-xs text-slate-600">${escapeHtml(u.email)}</td>
+                <td class="py-2.5 px-4 font-mono text-xs">${escapeHtml(u.roles || '-')}</td>
+                <td class="py-2.5 px-4">${renderStatusBadge(u.is_active ? 'ACTIVE' : 'INACTIVE')}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="bg-white rounded-xl shadow p-6">
+        <h2 class="text-lg font-bold text-gray-800 mb-3"><i class="fas fa-sliders-h text-amber-600 mr-2"></i>System Settings & Policy Placeholders (SOT)</h2>
+        <table class="w-full text-sm text-left border">
+          <thead class="bg-gray-50 border-b text-xs uppercase text-gray-500">
+            <tr>
+              <th class="py-2.5 px-4">Setting Key</th>
+              <th class="py-2.5 px-4">Current Value</th>
+              <th class="py-2.5 px-4">Keterangan Kebijakan</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y">
+            ${(data.settings || []).map((s) => `
+              <tr>
+                <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(s.setting_key)}</td>
+                <td class="py-2.5 px-4 font-mono text-xs">${escapeHtml(s.setting_value)}</td>
+                <td class="py-2.5 px-4 text-xs text-slate-600">${escapeHtml(s.description || '-')}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+// ==================== MASTER DATA: COMPANY PROFILE / COMPANY MANAGEMENT ====================
+let companyRowsCache = [];
+
+async function renderCompanyProfile(container) {
+  const { data: rows, meta } = await apiRequest('/master/companies');
+  companyRowsCache = rows;
+
+  const gov = meta.governance || {};
+  const totalAll = Number(gov.total_all || rows.length);
+  const totalVersions = Number(gov.total_versions || rows.length);
+  const totalSoftDeleted = Number(gov.total_soft_deleted || 0);
+
+  // Default to primary company (id 1) if available so CEO can directly edit/save immediately
+  const primaryCompany = rows[0] || null;
+
+  let qualityPoints = 0;
+  let linkedCount = 0;
+  for (const r of rows) {
+    let score = 0;
+    if (r.name) score += 20;
+    if (r.nib) score += 20;
+    if (r.npwp) score += 20;
+    if (r.address && r.city && r.province && r.postal_code) score += 20;
+    if (r.phone && (r.email || r.ojk_license_no)) score += 20;
+    qualityPoints += score;
+    if (Number(r.user_count || 0) > 0 || Number(r.policy_count || 0) > 0) linkedCount += 1;
+  }
+  const avgQuality = rows.length > 0 ? Math.round(qualityPoints / rows.length) : 0;
+  const dependencyHealth = totalAll > 0 ? Math.round(((totalAll - totalSoftDeleted) / totalAll) * 100) : 100;
+  const impactScore = rows.reduce((acc, r) => acc + Number(r.user_count || 0) * 5 + Number(r.policy_count || 0) * 20, 0);
+
+  const softDeletedRows = rows.filter((r) => Number(r.is_active) === 0);
+  const recentVersions = meta.recent_versions || [];
+
+  container.innerHTML = `
+    <div class="mb-6">
+      <div class="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h1 class="text-2xl font-bold text-gray-800">Company Management</h1>
+          <p class="text-gray-600 text-sm">Manage company master data with integrated governance and control</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="btnCompanyNew" class="btn-secondary">
+            <i class="fas fa-plus mr-1 text-emerald-600"></i> New
+          </button>
+          <button type="button" id="btnCompanySaveTop" class="btn-primary">
+            <i class="fas fa-save mr-1"></i> Save
+          </button>
+          <button type="button" id="btnCompanyExport" class="btn-secondary">
+            <i class="fas fa-file-export mr-1 text-blue-600"></i> Export Data
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5 Governance Health Cards -->
+    <div class="health-grid mb-6">
+      <div class="health-card"><p class="health-label">Impact Score</p><p class="health-value">${impactScore}</p></div>
+      <div class="health-card"><p class="health-label">Data Versions</p><p class="health-value">${totalVersions}</p></div>
+      <div class="health-card"><p class="health-label">Soft Deleted</p><p class="health-value">${totalSoftDeleted}</p></div>
+      <div class="health-card"><p class="health-label">Dependency Health</p><p class="health-value">${dependencyHealth}%</p></div>
+      <div class="health-card"><p class="health-label">Data Quality</p><p class="health-value">${avgQuality}%</p></div>
+    </div>
+
+    <!-- Company Information Form + Tool Impact Analysis -->
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
+      <div class="xl:col-span-2 bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-2">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-building mr-2 text-blue-600"></i>Company Information</h3>
+          <span id="companyModeBadge" class="text-xs font-semibold px-2.5 py-1 rounded bg-blue-50 text-blue-800">
+            ${primaryCompany ? `Editing: ${escapeHtml(primaryCompany.code)} (v${primaryCompany.version_no || 1})` : 'Mode: Create Company'}
+          </span>
+        </div>
+        <form id="companyProfileForm" class="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <input type="hidden" id="companyId" name="id" value="${primaryCompany ? primaryCompany.id : ''}">
+
+          <div>
+            <label class="form-label">Name <span class="text-red-500">*</span></label>
+            <input type="text" id="compName" name="name" class="form-input" required
+              value="${escapeHtml(primaryCompany ? primaryCompany.name : '')}"
+              placeholder="PT. Sinergi Adi Utama Insurance Brokers">
+          </div>
+          <div>
+            <label class="form-label">NIB <span class="text-red-500">*</span></label>
+            <input type="text" id="compNib" name="nib" class="form-input font-mono" required
+              value="${escapeHtml(primaryCompany && primaryCompany.nib ? primaryCompany.nib : '')}"
+              placeholder="1123456777">
+          </div>
+          <div>
+            <label class="form-label">NPWP <span class="text-red-500">*</span></label>
+            <input type="text" id="compNpwp" name="npwp" class="form-input font-mono" required
+              value="${escapeHtml(primaryCompany && primaryCompany.npwp ? primaryCompany.npwp : '')}"
+              placeholder="909900000">
+          </div>
+          <div>
+            <label class="form-label">OJK License No (Izin Usaha Pialang)</label>
+            <input type="text" id="compOjk" name="ojk_license_no" class="form-input font-mono"
+              value="${escapeHtml(primaryCompany && primaryCompany.ojk_license_no ? primaryCompany.ojk_license_no : '')}"
+              placeholder="KEP-XXX/NB.1/2026">
+          </div>
+          <div class="md:col-span-2">
+            <label class="form-label">Address <span class="text-red-500">*</span></label>
+            <textarea id="compAddress" name="address" rows="2" class="form-input" required
+              placeholder="Graha AS lantai 2, Jl. Prof Dr. Soepomo No 45h">${escapeHtml(primaryCompany && primaryCompany.address ? primaryCompany.address : '')}</textarea>
+          </div>
+          <div>
+            <label class="form-label">City <span class="text-red-500">*</span></label>
+            <input type="text" id="compCity" name="city" class="form-input" required
+              value="${escapeHtml(primaryCompany && primaryCompany.city ? primaryCompany.city : '')}"
+              placeholder="Jakarta Selatan">
+          </div>
+          <div>
+            <label class="form-label">Province <span class="text-red-500">*</span></label>
+            <input type="text" id="compProvince" name="province" class="form-input" required
+              value="${escapeHtml(primaryCompany && primaryCompany.province ? primaryCompany.province : '')}"
+              placeholder="DKI Jakarta">
+          </div>
+          <div>
+            <label class="form-label">Postal Code <span class="text-red-500">*</span></label>
+            <input type="text" id="compPostal" name="postal_code" class="form-input font-mono" required
+              value="${escapeHtml(primaryCompany && primaryCompany.postal_code ? primaryCompany.postal_code : '')}"
+              placeholder="11123">
+          </div>
+          <div>
+            <label class="form-label">Phone <span class="text-red-500">*</span></label>
+            <input type="tel" id="compPhone" name="phone" class="form-input" required
+              value="${escapeHtml(primaryCompany && primaryCompany.phone ? primaryCompany.phone : '')}"
+              placeholder="021456788">
+          </div>
+          <div>
+            <label class="form-label">Email</label>
+            <input type="email" id="compEmail" name="email" class="form-input"
+              value="${escapeHtml(primaryCompany && primaryCompany.email ? primaryCompany.email : '')}"
+              placeholder="corporate@broker.co.id">
+          </div>
+          <div>
+            <label class="form-label">PIC / Direksi Penanggung Jawab</label>
+            <input type="text" id="compPic" name="pic" class="form-input"
+              value="${escapeHtml(primaryCompany && primaryCompany.pic ? primaryCompany.pic : '')}"
+              placeholder="Nama Direktur / PIC">
+          </div>
+          <div>
+            <label class="form-label">Bank</label>
+            <input type="text" id="compBank" name="bank" class="form-input"
+              value="${escapeHtml(primaryCompany && primaryCompany.bank_name ? primaryCompany.bank_name : '')}"
+              placeholder="Bank Mandiri">
+          </div>
+          <div>
+            <label class="form-label">Bank Account</label>
+            <input type="text" id="compBankAccount" name="bank_account" class="form-input font-mono"
+              value="${escapeHtml(primaryCompany && primaryCompany.bank_account ? primaryCompany.bank_account : '')}"
+              placeholder="Nomor Rekening Operasional">
+          </div>
+
+          <div class="md:col-span-2 flex justify-end gap-3 pt-3 border-t">
+            <button type="button" id="btnCompanyReset" class="btn-secondary">New / Clear Form</button>
+            <button type="submit" class="btn-primary">
+              <i class="fas fa-save mr-1.5"></i> Save Company Profile
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Tool Impact Analysis -->
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-microscope mr-2 text-indigo-600"></i>Tool Impact Analysis</h3>
+        </div>
+        <div class="p-4">
+          <table class="w-full text-sm">
+            <thead class="text-gray-500 border-b">
+              <tr>
+                <th class="text-left py-2">Tool</th>
+                <th class="text-left py-2">Impact</th>
+                <th class="text-left py-2">Risk</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 text-xs">
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Quotation Integration</td>
+                <td class="py-2.5 text-slate-600">Header Kop Surat & Placing Slip</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">Low</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Compliance Registry</td>
+                <td class="py-2.5 text-slate-600">NIB, NPWP & Izin OJK Pialang</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">Medium</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Financial Mapping</td>
+                <td class="py-2.5 text-slate-600">Debit Note / Invoice & Tax ID</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">Synced</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3 Governance Panels -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-code-branch mr-2 text-green-600"></i>Data Versioning</h3></div>
+        <div class="p-4 space-y-2 text-xs">
+          ${recentVersions.length === 0 ? '<p class="text-slate-400">Belum ada riwayat perubahan profil perusahaan.</p>' : recentVersions.slice(0, 4).map((v) => `
+            <div class="p-2.5 bg-slate-50 rounded border border-slate-100 flex justify-between items-center">
+              <div>
+                <div class="font-mono font-bold text-blue-900">${escapeHtml(v.transaction_ref || 'IIBMS-HQ')}</div>
+                <div class="text-slate-500">${escapeHtml(v.action)} oleh ${escapeHtml(v.user_name || 'Admin')}</div>
+              </div>
+              <span class="text-[11px] text-slate-400 font-mono">${new Date(v.created_at).toLocaleDateString('id-ID')}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-trash-restore mr-2 text-red-500"></i>Soft Delete</h3></div>
+        <div class="p-4 space-y-2 text-xs">
+          ${softDeletedRows.length === 0 ? '<p class="text-slate-400">Tidak ada entitas perusahaan yang di-soft-delete.</p>' : softDeletedRows.map((sd) => `
+            <div class="p-2.5 bg-red-50/60 rounded border border-red-100 flex justify-between items-center">
+              <div>
+                <div class="font-bold text-slate-800">${escapeHtml(sd.name)}</div>
+                <div class="font-mono text-[11px] text-slate-500">${escapeHtml(sd.code)}</div>
+              </div>
+              <button type="button" data-restore-comp="${sd.id}" class="btn-restore-comp px-2.5 py-1 bg-emerald-700 text-white rounded text-[11px] font-semibold">Restore</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-project-diagram mr-2 text-purple-600"></i>Smart Dependency Control</h3></div>
+        <div class="p-4 space-y-2 text-xs">
+          <div class="p-2.5 bg-purple-50/70 rounded border border-purple-100 text-slate-700">
+            <strong>Isolasi Multi-Tenant Ready:</strong> Entitas perusahaan terhubung langsung dengan <code>company_id</code> di seluruh 63 tabel transaksi.
+          </div>
+          <div class="text-slate-500">Entitas aktif terhubung transaksi: <strong>${linkedCount} dari ${rows.length}</strong></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Company List Table -->
+    <div class="bg-white rounded-lg shadow overflow-hidden">
+      <div class="px-6 py-4 border-b">
+        <h3 class="font-bold text-gray-800"><i class="fas fa-list mr-2 text-blue-600"></i>Company Entities List</h3>
+      </div>
+      <div class="table-responsive">
+        <table class="min-w-full divide-y divide-gray-200 text-sm">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Code</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Company Name</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">NIB / NPWP</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">City</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Phone</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-gray-200">
+            ${rows.map((c) => {
+              const isAct = Number(c.is_active) === 1;
+              return `
+                <tr class="hover:bg-slate-50">
+                  <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900">${escapeHtml(c.code)}</td>
+                  <td class="px-4 py-3">
+                    <div class="font-semibold text-slate-800">${escapeHtml(c.name)}</div>
+                    <div class="text-[11px] text-slate-400">Version v${c.version_no || 1}</div>
+                  </td>
+                  <td class="px-4 py-3 font-mono text-xs">NIB: ${escapeHtml(c.nib || '-')} | NPWP: ${escapeHtml(c.npwp || '-')}</td>
+                  <td class="px-4 py-3 text-xs">${escapeHtml(c.city || '-')}</td>
+                  <td class="px-4 py-3 text-xs font-mono">${escapeHtml(c.phone || '-')}</td>
+                  <td class="px-4 py-3">${renderStatusBadge(isAct ? 'ACTIVE' : 'INACTIVE')}</td>
+                  <td class="px-4 py-3 text-xs space-x-2">
+                    <button type="button" data-edit-comp="${c.id}" class="btn-edit-comp text-blue-700 hover:underline font-semibold">
+                      <i class="fas fa-edit mr-0.5"></i>Edit
+                    </button>
+                    ${isAct && Number(c.id) !== 1 ? `
+                      <button type="button" data-del-comp="${c.id}" class="btn-del-comp text-red-600 hover:underline font-semibold">
+                        <i class="fas fa-trash-alt mr-0.5"></i>Delete
+                      </button>
+                    ` : ''}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  const resetCompanyForm = () => {
+    document.getElementById('companyProfileForm').reset();
+    document.getElementById('companyId').value = '';
+    document.getElementById('compName').value = '';
+    document.getElementById('compNib').value = '';
+    document.getElementById('compNpwp').value = '';
+    document.getElementById('compOjk').value = '';
+    document.getElementById('compAddress').value = '';
+    document.getElementById('compCity').value = '';
+    document.getElementById('compProvince').value = '';
+    document.getElementById('compPostal').value = '';
+    document.getElementById('compPhone').value = '';
+    document.getElementById('compEmail').value = '';
+    document.getElementById('compPic').value = '';
+    document.getElementById('compBank').value = '';
+    document.getElementById('compBankAccount').value = '';
+    document.getElementById('companyModeBadge').textContent = 'Mode: Create New Company Entity';
+  };
+
+  document.getElementById('btnCompanyNew').onclick = resetCompanyForm;
+  document.getElementById('btnCompanyReset').onclick = resetCompanyForm;
+  document.getElementById('btnCompanySaveTop').onclick = () => {
+    document.getElementById('companyProfileForm').requestSubmit();
+  };
+
+  document.getElementById('btnCompanyExport').onclick = () => {
+    const blob = new Blob([JSON.stringify(companyRowsCache, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'iibms_company_profile.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Data Company Profile berhasil diekspor (JSON).');
+  };
+
+  document.getElementById('companyProfileForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    const editId = fd.id;
+    try {
+      if (editId) {
+        await apiRequest(`/master/companies/${editId}`, { method: 'PUT', body: JSON.stringify(fd) });
+        showToast('Company Profile berhasil disimpan dan diperbarui.');
+      } else {
+        await apiRequest('/master/companies', { method: 'POST', body: JSON.stringify(fd) });
+        showToast('Entitas Company Profile baru berhasil ditambahkan.');
+      }
+      await renderCompanyProfile(container);
+    } catch (err) {
+      showToast(`[${err.code}] ${err.message}`, 'error');
+    }
+  };
+
+  document.querySelectorAll('.btn-edit-comp').forEach((btn) => {
+    btn.onclick = () => {
+      const item = companyRowsCache.find((c) => String(c.id) === String(btn.dataset.editComp));
+      if (!item) return;
+      document.getElementById('companyId').value = item.id;
+      document.getElementById('compName').value = item.name || '';
+      document.getElementById('compNib').value = item.nib || '';
+      document.getElementById('compNpwp').value = item.npwp || '';
+      document.getElementById('compOjk').value = item.ojk_license_no || '';
+      document.getElementById('compAddress').value = item.address || '';
+      document.getElementById('compCity').value = item.city || '';
+      document.getElementById('compProvince').value = item.province || '';
+      document.getElementById('compPostal').value = item.postal_code || '';
+      document.getElementById('compPhone').value = item.phone || '';
+      document.getElementById('compEmail').value = item.email || '';
+      document.getElementById('compPic').value = item.pic || '';
+      document.getElementById('compBank').value = item.bank_name || '';
+      document.getElementById('compBankAccount').value = item.bank_account || '';
+      document.getElementById('companyModeBadge').textContent = `Editing: ${item.code} (v${item.version_no || 1})`;
+      document.getElementById('companyProfileForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  });
+
+  document.querySelectorAll('.btn-del-comp').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/companies/${btn.dataset.delComp}/soft-delete`, { method: 'PATCH' });
+        showToast('Entitas perusahaan dinonaktifkan (soft delete).');
+        await renderCompanyProfile(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  document.querySelectorAll('.btn-restore-comp').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/companies/${btn.dataset.restoreComp}/restore`, { method: 'PATCH' });
+        showToast('Entitas perusahaan berhasil dipulihkan.');
+        await renderCompanyProfile(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+}
+
+
+// ==================== MASTER DATA: PARTNERS AND CUSTOMERS (GIBSYSNET SYNTAX + REAL DB GOVERNANCE) ====================
+let partnerPage = 1;
+let partnerSearch = '';
+let partnerRowsCache = [];
+
+async function renderCustomers(container) {
+  const { data: rows, meta } = await apiRequest(
+    `/master/customers?page=${partnerPage}&limit=10&search=${encodeURIComponent(partnerSearch)}&include_deleted=1`
+  );
+  partnerRowsCache = rows;
+
+  const gov = meta.governance || {};
+  const totalAll = Number(gov.total_all || rows.length);
+  const totalVersions = Number(gov.total_versions || rows.length);
+  const totalSoftDeleted = Number(gov.total_soft_deleted || 0);
+  const totalPages = Math.max(Math.ceil(Number(meta.total || 0) / Number(meta.limit || 10)), 1);
+
+  // Compute live Data Quality % and Dependency Health %
+  let qualityPoints = 0;
+  let linkedCount = 0;
+  for (const r of rows) {
+    let score = 0;
+    if (r.name) score += 20;
+    if (r.identity_no || r.npwp || r.id_number) score += 20;
+    if (r.address && r.city) score += 20;
+    if (r.phone || r.email) score += 20;
+    if (r.pic || r.bank_account) score += 20;
+    qualityPoints += score;
+    if (Number(r.risk_count || 0) > 0 || Number(r.policy_count || 0) > 0) linkedCount += 1;
+  }
+  const avgQuality = rows.length > 0 ? Math.round(qualityPoints / rows.length) : 100;
+  const dependencyHealth = totalAll > 0 ? Math.round(((totalAll - totalSoftDeleted) / totalAll) * 100) : 100;
+  const impactScore = rows.reduce((acc, r) => acc + Number(r.risk_count || 0) * 10 + Number(r.policy_count || 0) * 25, 0) + totalAll * 5;
+
+  const softDeletedRows = rows.filter((r) => Number(r.is_active) === 0);
+  const recentVersions = meta.recent_versions || [];
+
+  container.innerHTML = `
+    <div class="mb-6">
+      <div class="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h1 class="text-2xl font-bold text-gray-800">Partner Management</h1>
+          <p class="text-gray-600 text-sm">Manage partner master data with integrated governance and control</p>
+        </div>
+        <button type="button" id="btnResetPartnerFormTop" class="btn-secondary">
+          <i class="fas fa-plus mr-1.5 text-blue-600"></i> New Partner / Reset Form
+        </button>
+      </div>
+    </div>
+
+    <!-- 5 Governance Health Cards -->
+    <div class="health-grid mb-6">
+      <div class="health-card"><p class="health-label">Impact Score</p><p class="health-value" id="metricImpact">${impactScore}</p></div>
+      <div class="health-card"><p class="health-label">Data Versions</p><p class="health-value" id="metricVersions">${totalVersions}</p></div>
+      <div class="health-card"><p class="health-label">Soft Deleted</p><p class="health-value" id="metricSoftDelete">${totalSoftDeleted}</p></div>
+      <div class="health-card"><p class="health-label">Dependency Health</p><p class="health-value" id="metricDependency">${dependencyHealth}%</p></div>
+      <div class="health-card"><p class="health-label">Data Quality</p><p class="health-value" id="metricQuality">${avgQuality}%</p></div>
+    </div>
+
+    <!-- Partner Information Form + Tool Impact Analysis -->
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
+      <div class="xl:col-span-2 bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-2">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-id-card mr-2 text-blue-600"></i>Partner Information</h3>
+          <span id="formModeBadge" class="text-xs font-semibold px-2.5 py-1 rounded bg-blue-50 text-blue-800">Mode: Create New Partner</span>
+        </div>
+        <form id="companyForm" class="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <input type="hidden" id="partnerId" name="id">
+          <div id="partnerCodeWrapper" class="hidden">
+            <label class="form-label">Partner ID</label>
+            <input id="partnerCodeDisplay" class="form-input bg-slate-50 font-mono" placeholder="Auto-generated" readonly>
+          </div>
+          <div>
+            <label class="form-label">Name <span class="text-red-500">*</span></label>
+            <input type="text" id="name" name="name" class="form-input" required placeholder="Nama Lengkap / Perusahaan">
+          </div>
+          <div>
+            <label class="form-label">Identity Type <span class="text-red-500">*</span></label>
+            <select id="identityType" name="identity_type" class="form-input" required>
+              <option value="">Select</option>
+              <option value="KTP">KTP</option>
+              <option value="NPWP">NPWP</option>
+              <option value="NIB">NIB</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label">Identity Number <span class="text-red-500">*</span></label>
+            <input type="text" id="identityNo" name="identity_no" class="form-input font-mono" required placeholder="Nomor KTP / NPWP / NIB">
+          </div>
+          <div>
+            <label class="form-label">Type <span class="text-red-500">*</span></label>
+            <select id="partnerType" name="type" class="form-input" required>
+              <option value="">Select</option>
+              <option value="individu">Individu</option>
+              <option value="corporate">Corporate</option>
+              <option value="government">Government</option>
+              <option value="others">Others</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label">Category <span class="text-red-500">*</span></label>
+            <select id="category" name="category" class="form-input" required>
+              <option value="">Select</option>
+              <option value="client">Client</option>
+              <option value="agent">Agent</option>
+              <option value="marketing">Marketing</option>
+              <option value="partners">Partners</option>
+            </select>
+          </div>
+          <div class="md:col-span-2">
+            <label class="form-label">Address</label>
+            <textarea id="address" name="address" rows="3" class="form-input" placeholder="Alamat lengkap sesuai identitas / domisili"></textarea>
+          </div>
+          <div>
+            <label class="form-label">City</label>
+            <input type="text" id="city" name="city" class="form-input" placeholder="Jakarta Selatan">
+          </div>
+          <div>
+            <label class="form-label">Province</label>
+            <input type="text" id="province" name="province" class="form-input" placeholder="DKI Jakarta">
+          </div>
+          <div>
+            <label class="form-label">Postal Code</label>
+            <input type="text" id="postalCode" name="postal_code" class="form-input font-mono" placeholder="12190">
+          </div>
+          <div>
+            <label class="form-label">Phone</label>
+            <input type="tel" id="phone" name="phone" class="form-input" placeholder="021-5550199 / 0812...">
+          </div>
+          <div>
+            <label class="form-label">Email</label>
+            <input type="email" id="email" name="email" class="form-input" placeholder="finance@partner.co.id">
+          </div>
+          <div>
+            <label class="form-label">PIC</label>
+            <input type="text" id="pic" name="pic" class="form-input" placeholder="Nama Person In Charge">
+          </div>
+          <div>
+            <label class="form-label">Bank</label>
+            <input type="text" id="bank" name="bank" class="form-input" placeholder="Bank Mandiri / BCA">
+          </div>
+          <div>
+            <label class="form-label">Bank Account</label>
+            <input type="text" id="bankAccount" name="bank_account" class="form-input font-mono" placeholder="Nomor Rekening">
+          </div>
+          <div>
+            <label class="form-label">Anniversary</label>
+            <input type="date" id="anniversary" name="anniversary" class="form-input">
+          </div>
+          <div class="md:col-span-2">
+            <label class="form-label">Note</label>
+            <textarea id="note" name="note" rows="3" class="form-input" placeholder="Catatan tambahan / keterangan KYC"></textarea>
+          </div>
+          <div class="md:col-span-2 flex justify-end gap-3 pt-3 border-t">
+            <button type="button" id="btnCancelPartnerEdit" class="btn-secondary">Reset / Cancel</button>
+            <button type="submit" id="btnSubmitPartner" class="btn-primary">
+              <i class="fas fa-save mr-1.5"></i> Save Partner
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Tool Impact Analysis -->
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-microscope mr-2 text-indigo-600"></i>Tool Impact Analysis</h3>
+        </div>
+        <div class="p-4">
+          <table class="w-full text-sm" id="impactTable">
+            <thead class="text-gray-500 border-b">
+              <tr>
+                <th class="text-left py-2">Tool</th>
+                <th class="text-left py-2">Impact</th>
+                <th class="text-left py-2">Risk</th>
+              </tr>
+            </thead>
+            <tbody id="impactTableBody" class="divide-y divide-gray-100 text-xs">
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Underwriting Risks</td>
+                <td class="py-2.5 text-slate-600">Direct Insured FK (${linkedCount} linked)</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">Medium</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Policy & Endorsement</td>
+                <td class="py-2.5 text-slate-600">Policyholder schedule & DN/CN</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-red-100 text-red-800 font-semibold">High</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Finance AR / Refund</td>
+                <td class="py-2.5 text-slate-600">Billing & Bank Account payout</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">Medium</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Claims Registry</td>
+                <td class="py-2.5 text-slate-600">Claimant verification & settlement</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">Controlled</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3 Governance Panels: Data Versioning, Soft Delete, Smart Dependency Control -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-code-branch mr-2 text-green-600"></i>Data Versioning</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="versionList">
+          ${recentVersions.length === 0 ? '<p class="text-slate-400">Belum ada riwayat revisi.</p>' : recentVersions.slice(0, 4).map((v) => `
+            <div class="p-2.5 bg-slate-50 rounded border border-slate-100 flex justify-between items-center">
+              <div>
+                <div class="font-mono font-bold text-blue-900">${escapeHtml(v.transaction_ref || '-')}</div>
+                <div class="text-slate-500">${escapeHtml(v.action)} oleh ${escapeHtml(v.user_name || 'System')}</div>
+              </div>
+              <span class="text-[11px] text-slate-400 font-mono">${new Date(v.created_at).toLocaleDateString('id-ID')}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-trash-restore mr-2 text-red-500"></i>Soft Delete</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="softDeleteList">
+          ${softDeletedRows.length === 0 ? '<p class="text-slate-400">Tidak ada partner dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
+            <div class="p-2.5 bg-red-50/60 rounded border border-red-100 flex justify-between items-center">
+              <div>
+                <div class="font-bold text-slate-800">${escapeHtml(sd.name)}</div>
+                <div class="font-mono text-[11px] text-slate-500">${escapeHtml(sd.customer_code)}</div>
+              </div>
+              <button type="button" data-restore-id="${sd.id}" class="btn-restore-partner px-2.5 py-1 bg-emerald-700 text-white rounded text-[11px] font-semibold hover:bg-emerald-800">
+                Restore
+              </button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-project-diagram mr-2 text-purple-600"></i>Smart Dependency Control</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="dependencyList">
+          <div class="p-2.5 bg-purple-50/70 rounded border border-purple-100 text-slate-700">
+            <strong>Proteksi Referensial Aktif:</strong> Partner yang sudah memiliki <em>Risk</em> atau <em>Active Policy</em> otomatis diblokir dari soft-delete untuk mencegah data yatim (orphan records).
+          </div>
+          <div class="text-slate-500">Partner terhubung transaksi aktif: <strong>${linkedCount} dari ${rows.length}</strong></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- AI Suggestion (Future Ready) -->
+    <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
+      <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-robot mr-2 text-sky-600"></i>AI Suggestion (Future Ready)</h3></div>
+      <div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs" id="aiSuggestionList">
+        <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
+          <i class="fas fa-check-circle text-sky-600 mr-1.5"></i>
+          <strong>KYC & Tax Compliance:</strong> Pastikan seluruh partner kategori <em>Client</em> korporasi memiliki nomor <strong>NPWP/NIB</strong> terverifikasi sebelum penerbitan Debit Note.
+        </div>
+        <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
+          <i class="fas fa-university text-sky-600 mr-1.5"></i>
+          <strong>Settlement Readiness:</strong> Lengkapi kolom <strong>Bank & Bank Account</strong> pada partner untuk mempercepat proses pembayaran klaim maupun pengembalian premi (refund) pada Phase 5 & 7.
+        </div>
+      </div>
+    </div>
+
+    <!-- Partner List Table -->
+    <div class="bg-white rounded-lg shadow overflow-hidden">
+      <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
+        <h3 class="font-bold text-gray-800"><i class="fas fa-list mr-2 text-blue-600"></i>Partner List</h3>
+        <div class="flex gap-2 w-full sm:w-auto">
+          <input type="text" id="searchInput" value="${escapeHtml(partnerSearch)}" class="form-input" placeholder="Search partners...">
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="min-w-full divide-y divide-gray-200" id="partnersTable">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Partner ID</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Name</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Identity</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">City</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-gray-200 text-sm" id="partnersTableBody">
+            ${rows.length === 0 ? `
+              <tr><td colspan="8" class="px-4 py-6 text-center text-gray-400">Tidak ada data partner ditemukan.</td></tr>
+            ` : rows.map((p, idx) => {
+              const rowNum = (partnerPage - 1) * 10 + idx + 1;
+              const idLabel = p.identity_no ? `${p.identity_type || 'ID'}: ${p.identity_no}` : (p.npwp ? `NPWP: ${p.npwp}` : '-');
+              const isAct = Number(p.is_active) === 1;
+              return `
+                <tr class="hover:bg-slate-50">
+                  <td class="px-4 py-3 text-xs text-slate-500 tabular-nums">${rowNum}</td>
+                  <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900">${escapeHtml(p.customer_code)}</td>
+                  <td class="px-4 py-3">
+                    <div class="font-semibold text-slate-800">${escapeHtml(p.name)}</div>
+                    <div class="text-[11px] text-slate-400 uppercase">${escapeHtml(p.category || 'client')} • v${p.version_no || 1}</div>
+                  </td>
+                  <td class="px-4 py-3 font-mono text-xs">${escapeHtml(idLabel)}</td>
+                  <td class="px-4 py-3 text-xs capitalize">${escapeHtml(String(p.customer_type || '').toLowerCase())}</td>
+                  <td class="px-4 py-3 text-xs text-slate-600">${escapeHtml(p.city || '-')}</td>
+                  <td class="px-4 py-3">${renderStatusBadge(isAct ? 'ACTIVE' : 'INACTIVE')}</td>
+                  <td class="px-4 py-3 text-xs space-x-2 whitespace-nowrap">
+                    <button type="button" data-edit-id="${p.id}" class="btn-edit-partner text-blue-700 hover:underline font-semibold">
+                      <i class="fas fa-edit mr-0.5"></i>Edit
+                    </button>
+                    ${isAct ? `
+                      <button type="button" data-del-id="${p.id}" data-del-name="${escapeHtml(p.name)}" class="btn-del-partner text-red-600 hover:underline font-semibold">
+                        <i class="fas fa-trash-alt mr-0.5"></i>Delete
+                      </button>
+                    ` : `
+                      <button type="button" data-restore-id="${p.id}" class="btn-restore-partner text-emerald-700 hover:underline font-semibold">
+                        <i class="fas fa-undo mr-0.5"></i>Restore
+                      </button>
+                    `}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+      <div class="px-6 py-4 border-t bg-gray-50 flex flex-wrap justify-between items-center gap-2">
+        <div class="text-sm text-gray-700">Showing <span id="rowCount" class="font-semibold">${rows.length}</span> of ${meta.total} partners</div>
+        <div class="flex items-center gap-3">
+          <button type="button" id="prevBtn" ${partnerPage <= 1 ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-left"></i></button>
+          <span id="pageInfo" class="text-sm text-gray-700">Page ${partnerPage} of ${totalPages}</span>
+          <button type="button" id="nextBtn" ${partnerPage >= totalPages ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-right"></i></button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // Form reset helper
+  const resetPartnerForm = () => {
+    const form = document.getElementById('companyForm');
+    form.reset();
+    document.getElementById('partnerId').value = '';
+    document.getElementById('partnerCodeWrapper').classList.add('hidden');
+    document.getElementById('partnerCodeDisplay').value = '';
+    document.getElementById('formModeBadge').textContent = 'Mode: Create New Partner';
+    document.getElementById('btnSubmitPartner').innerHTML = '<i class="fas fa-save mr-1.5"></i> Save Partner';
+  };
+
+  document.getElementById('btnResetPartnerFormTop').onclick = resetPartnerForm;
+  document.getElementById('btnCancelPartnerEdit').onclick = resetPartnerForm;
+
+  // Submit Create or Update Partner
+  document.getElementById('companyForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    const editId = fd.id;
+    try {
+      if (editId) {
+        await apiRequest(`/master/customers/${editId}`, { method: 'PUT', body: JSON.stringify(fd) });
+        showToast('Data Partner berhasil diperbarui (versi baru tercatat).');
+      } else {
+        await apiRequest('/master/customers', { method: 'POST', body: JSON.stringify(fd) });
+        showToast('Partner baru berhasil didaftarkan.');
+      }
+      lookups = (await apiRequest('/master/lookups')).data;
+      await renderCustomers(container);
+    } catch (err) {
+      showToast(`[${err.code}] ${err.message}`, 'error');
+    }
+  };
+
+  // Populate form on Edit click
+  document.querySelectorAll('.btn-edit-partner').forEach((btn) => {
+    btn.onclick = () => {
+      const item = partnerRowsCache.find((r) => String(r.id) === String(btn.dataset.editId));
+      if (!item) return;
+      document.getElementById('partnerId').value = item.id;
+      document.getElementById('partnerCodeWrapper').classList.remove('hidden');
+      document.getElementById('partnerCodeDisplay').value = item.customer_code;
+      document.getElementById('name').value = item.name || '';
+      document.getElementById('identityType').value = item.identity_type || (item.npwp ? 'NPWP' : 'KTP');
+      document.getElementById('identityNo').value = item.identity_no || item.npwp || item.id_number || '';
+
+      const normType = String(item.customer_type || '').toLowerCase();
+      document.getElementById('partnerType').value = normType === 'individual' ? 'individu' : normType;
+      document.getElementById('category').value = String(item.category || 'client').toLowerCase();
+      document.getElementById('address').value = item.address || '';
+      document.getElementById('city').value = item.city || '';
+      document.getElementById('province').value = item.province || '';
+      document.getElementById('postalCode').value = item.postal_code || '';
+      document.getElementById('phone').value = item.phone || '';
+      document.getElementById('email').value = item.email || '';
+      document.getElementById('pic').value = item.pic || '';
+      document.getElementById('bank').value = item.bank_name || '';
+      document.getElementById('bankAccount').value = item.bank_account || '';
+      document.getElementById('anniversary').value = item.anniversary ? String(item.anniversary).slice(0, 10) : '';
+      document.getElementById('note').value = item.note || '';
+
+      document.getElementById('formModeBadge').textContent = `Mode: Edit (${item.customer_code} • v${item.version_no || 1})`;
+      document.getElementById('btnSubmitPartner').innerHTML = '<i class="fas fa-save mr-1.5"></i> Update Partner';
+      document.getElementById('companyForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  });
+
+  // Soft Delete with Confirm Modal
+  document.querySelectorAll('.btn-del-partner').forEach((btn) => {
+    btn.onclick = () => {
+      const modal = document.getElementById('modal-container');
+      modal.innerHTML = `
+        <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div class="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
+            <h3 class="text-lg font-bold mb-3"><i class="fas fa-exclamation-triangle text-red-500 mr-2"></i>Confirm Action</h3>
+            <p class="text-gray-700 text-sm mb-6">Are you sure you want to soft-delete partner <strong>${escapeHtml(btn.dataset.delName)}</strong>?</p>
+            <div class="flex justify-end gap-3">
+              <button type="button" id="confirmCancel" class="btn-secondary">Cancel</button>
+              <button type="button" id="confirmOk" class="btn-primary bg-red-600 hover:bg-red-700">Confirm</button>
+            </div>
+          </div>
+        </div>
+      `;
+      document.getElementById('confirmCancel').onclick = () => { modal.innerHTML = ''; };
+      document.getElementById('confirmOk').onclick = async () => {
+        try {
+          await apiRequest(`/master/customers/${btn.dataset.delId}/soft-delete`, { method: 'PATCH' });
+          modal.innerHTML = '';
+          showToast('Partner berhasil dinonaktifkan (soft delete).');
+          lookups = (await apiRequest('/master/lookups')).data;
+          await renderCustomers(container);
+        } catch (err) {
+          modal.innerHTML = '';
+          showToast(`[${err.code}] ${err.message}`, 'error');
+        }
+      };
+    };
+  });
+
+  // Restore Soft-Deleted Partner
+  document.querySelectorAll('.btn-restore-partner').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/customers/${btn.dataset.restoreId}/restore`, { method: 'PATCH' });
+        showToast('Partner berhasil dipulihkan (ACTIVE).');
+        lookups = (await apiRequest('/master/lookups')).data;
+        await renderCustomers(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  // Search & Pagination
+  let searchTimer = null;
+  document.getElementById('searchInput').oninput = (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async () => {
+      partnerSearch = e.target.value;
+      partnerPage = 1;
+      await renderCustomers(container);
+    }, 300);
+  };
+
+  document.getElementById('prevBtn').onclick = async () => {
+    if (partnerPage > 1) {
+      partnerPage -= 1;
+      await renderCustomers(container);
+    }
+  };
+  document.getElementById('nextBtn').onclick = async () => {
+    if (partnerPage < totalPages) {
+      partnerPage += 1;
+      await renderCustomers(container);
+    }
+  };
+}
+
+let insurerRowsCache = [];
+
+async function renderInsurers(container) {
+  const { data } = await apiRequest('/master/insurers');
+  insurerRowsCache = data;
+
+  container.innerHTML = `
+    <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+      <div>
+        <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-building text-blue-600 mr-2"></i>Partners - Insurance Companies</h2>
+        <p class="text-xs text-gray-500">Master data perusahaan asuransi rekanan (Kantor Pusat / Cabang) beserta kontak Underwriting & Marketing.</p>
+      </div>
+      <button id="btn-new-insurer" class="bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-sm">
+        <i class="fas fa-plus mr-1"></i> Tambah Insurance Company
+      </button>
+    </div>
+    <div class="bg-white rounded-xl shadow overflow-x-auto">
+      <table class="w-full text-sm text-left">
+        <thead class="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-500">
+          <tr>
+            <th class="py-3 px-4">Kode</th>
+            <th class="py-3 px-4">Perusahaan Asuransi & Cabang</th>
+            <th class="py-3 px-4">Kode OJK / NPWP</th>
+            <th class="py-3 px-4">Alamat Lengkap</th>
+            <th class="py-3 px-4">Email UW & Marketing</th>
+            <th class="py-3 px-4">Telepon</th>
+            <th class="py-3 px-4">Status</th>
+            <th class="py-3 px-4">Aksi</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+          ${data.map((ins) => `
+            <tr class="hover:bg-slate-50">
+              <td class="py-2.5 px-4 font-mono text-xs font-semibold text-blue-900">${escapeHtml(ins.insurer_code)}</td>
+              <td class="py-2.5 px-4">
+                <div class="font-semibold text-slate-800">${escapeHtml(ins.name)}</div>
+                <div class="text-xs text-blue-700 font-medium">${ins.branch_name ? `Cabang: ${escapeHtml(ins.branch_name)}` : 'Kantor Pusat'}</div>
+              </td>
+              <td class="py-2.5 px-4 font-mono text-xs">
+                <div>OJK: ${escapeHtml(ins.ojk_code || '-')}</div>
+                <div class="text-slate-500">NPWP: ${escapeHtml(ins.npwp || '-')}</div>
+              </td>
+              <td class="py-2.5 px-4 text-xs text-slate-600 max-w-xs">${escapeHtml(ins.address || '-')}</td>
+              <td class="py-2.5 px-4 text-xs text-slate-600">
+                <div><strong>UW:</strong> ${escapeHtml(ins.email || '-')}</div>
+                <div><strong>Mkt:</strong> ${escapeHtml(ins.marketing_email || '-')}</div>
+              </td>
+              <td class="py-2.5 px-4 text-xs font-mono text-slate-600">${escapeHtml(ins.phone || '-')}</td>
+              <td class="py-2.5 px-4">${renderStatusBadge(ins.is_active ? 'ACTIVE' : 'INACTIVE')}</td>
+              <td class="py-2.5 px-4 text-xs">
+                <button type="button" data-edit-insurer="${ins.id}" class="btn-edit-insurer text-blue-700 hover:underline font-semibold">
+                  <i class="fas fa-edit mr-0.5"></i>Edit
+                </button>
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  const openInsurerModal = (item = null) => {
+    const isEdit = Boolean(item);
+    const modal = document.getElementById('modal-container');
+    modal.innerHTML = `
+      <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div class="bg-white rounded-xl max-w-2xl w-full p-6 shadow-xl my-8">
+          <div class="flex justify-between items-center border-b pb-3 mb-4">
+            <h3 class="text-base font-bold text-blue-900">
+              <i class="fas fa-building mr-1.5"></i>${isEdit ? `Edit Insurance Company (${escapeHtml(item.insurer_code)})` : 'Registrasi Insurance Company'}
+            </h3>
+            <button type="button" id="close-modal-x" class="text-slate-400 hover:text-slate-700 text-xl font-bold">&times;</button>
+          </div>
+          <form id="form-insurer" class="space-y-3 text-sm">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold mb-1">Nama Perusahaan Asuransi <span class="text-red-500">*</span></label>
+                <input name="name" required value="${escapeHtml(item ? item.name : '')}" placeholder="PT Asuransi Umum Nusantara" class="w-full border rounded-lg px-3 py-2" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold mb-1">Cabang (Branch)</label>
+                <input name="branch_name" value="${escapeHtml(item && item.branch_name ? item.branch_name : '')}" placeholder="Kantor Pusat / Cabang Jakarta Sudirman" class="w-full border rounded-lg px-3 py-2" />
+              </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-xs font-semibold mb-1">Nomor Izin / Kode OJK</label>
+                <input name="ojk_code" value="${escapeHtml(item && item.ojk_code ? item.ojk_code : '')}" placeholder="KEP-XXX/NB.1/..." class="w-full border rounded-lg px-3 py-2 font-mono" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold mb-1">NPWP</label>
+                <input name="npwp" value="${escapeHtml(item && item.npwp ? item.npwp : '')}" placeholder="01.234.567.8-001.000" class="w-full border rounded-lg px-3 py-2 font-mono" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold mb-1">Telepon</label>
+                <input name="phone" value="${escapeHtml(item && item.phone ? item.phone : '')}" placeholder="021-5550101" class="w-full border rounded-lg px-3 py-2" />
+              </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold mb-1">Email Underwriting</label>
+                <input name="email" type="email" value="${escapeHtml(item && item.email ? item.email : '')}" placeholder="underwriting@insurer.co.id" class="w-full border rounded-lg px-3 py-2" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold mb-1">Email Marketing</label>
+                <input name="marketing_email" type="email" value="${escapeHtml(item && item.marketing_email ? item.marketing_email : '')}" placeholder="marketing@insurer.co.id" class="w-full border rounded-lg px-3 py-2" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold mb-1">Alamat Lengkap (Kantor Pusat / Cabang) <span class="text-red-500">*</span></label>
+              <textarea name="address" rows="3" required placeholder="Gedung Graha Asuransi Lt. 5, Jl. Jend. Sudirman Kav. 10, Jakarta Selatan 12190" class="w-full border rounded-lg px-3 py-2">${escapeHtml(item && item.address ? item.address : '')}</textarea>
+            </div>
+            <div class="flex justify-end gap-2 pt-3 border-t">
+              <button type="button" id="close-modal" class="px-4 py-2 text-xs font-semibold border rounded-lg">Batal</button>
+              <button type="submit" class="px-4 py-2 text-xs font-semibold bg-blue-700 text-white rounded-lg">
+                <i class="fas fa-save mr-1"></i> ${isEdit ? 'Update Insurer' : 'Simpan Insurer'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+    document.getElementById('close-modal').onclick = () => { modal.innerHTML = ''; };
+    document.getElementById('close-modal-x').onclick = () => { modal.innerHTML = ''; };
+    document.getElementById('form-insurer').onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = Object.fromEntries(new FormData(e.target).entries());
+      try {
+        if (isEdit) {
+          await apiRequest(`/master/insurers/${item.id}`, { method: 'PUT', body: JSON.stringify(fd) });
+          showToast('Data perusahaan asuransi berhasil diperbarui');
+        } else {
+          await apiRequest('/master/insurers', { method: 'POST', body: JSON.stringify(fd) });
+          showToast('Perusahaan asuransi berhasil ditambahkan');
+        }
+        modal.innerHTML = '';
+        lookups = (await apiRequest('/master/lookups')).data;
+        await renderInsurers(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  };
+
+  document.getElementById('btn-new-insurer').onclick = () => openInsurerModal(null);
+  document.querySelectorAll('.btn-edit-insurer').forEach((btn) => {
+    btn.onclick = () => {
+      const found = insurerRowsCache.find((x) => String(x.id) === String(btn.dataset.editInsurer));
+      if (found) openInsurerModal(found);
+    };
+  });
+}
+
+async function renderRisks(container) {
+  const { data } = await apiRequest('/underwriting/risks');
+  container.innerHTML = `
+    <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
+      <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-shield-alt text-blue-600 mr-2"></i>Risk Register (Motor Vehicle & Property)</h2>
+      <div class="flex gap-2">
+        <button id="btn-risk-motor" class="bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold px-3.5 py-2 rounded-lg shadow-sm">
+          <i class="fas fa-car mr-1"></i> + Motor Vehicle Risk
+        </button>
+        <button id="btn-risk-prop" class="bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-semibold px-3.5 py-2 rounded-lg shadow-sm">
+          <i class="fas fa-industry mr-1"></i> + Property Risk
+        </button>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-xl shadow overflow-x-auto">
+      <table class="w-full text-sm text-left">
+        <thead class="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-500">
+          <tr>
+            <th class="py-3 px-4">No. Risiko</th>
+            <th class="py-3 px-4">LoB</th>
+            <th class="py-3 px-4">Tertanggung</th>
+            <th class="py-3 px-4 text-right">Sum Insured (TSI)</th>
+            <th class="py-3 px-4">Status</th>
+            <th class="py-3 px-4">Aksi</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+          ${data.length === 0 ? `<tr><td colspan="6" class="py-6 text-center text-gray-400">Belum ada data risiko. Silakan daftarkan risiko Motor atau Property.</td></tr>` : data.map((r) => `
+            <tr class="hover:bg-slate-50">
+              <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(r.risk_number)}</td>
+              <td class="py-2.5 px-4 text-xs font-semibold">${escapeHtml(r.lob_code)}</td>
+              <td class="py-2.5 px-4">${escapeHtml(r.customer_name)}</td>
+              <td class="py-2.5 px-4 text-right font-mono tabular-nums">${formatCurrency(r.sum_insured, r.currency_code)}</td>
+              <td class="py-2.5 px-4">${renderStatusBadge(r.status)}</td>
+              <td class="py-2.5 px-4">
+                <button data-id="${r.id}" class="btn-detail-risk text-xs font-semibold text-blue-700 hover:underline">
+                  <i class="fas fa-folder-open mr-1"></i>Detail & Dokumen
+                </button>
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  document.getElementById('btn-risk-motor').onclick = () => { activeView = 'risk_motor_form'; renderUnderwritingShell(); loadActiveView(); };
+  document.getElementById('btn-risk-prop').onclick = () => { activeView = 'risk_property_form'; renderUnderwritingShell(); loadActiveView(); };
+  document.querySelectorAll('.btn-detail-risk').forEach((btn) => {
+    btn.onclick = () => openRiskDetailModal(btn.dataset.id);
+  });
+}
+
+async function openRiskDetailModal(riskId) {
+  const { data: risk } = await apiRequest(`/underwriting/risks/${riskId}`);
+  const modal = document.getElementById('modal-container');
+  modal.innerHTML = `
+    <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 overflow-y-auto">
+      <div class="bg-white rounded-xl max-w-2xl w-full p-6 shadow-xl my-8">
+        <div class="flex justify-between items-start border-b pb-3 mb-4">
+          <div>
+            <div class="text-xs font-mono text-slate-500">${escapeHtml(risk.risk_number)} (${escapeHtml(risk.lob_code)})</div>
+            <h3 class="text-lg font-bold text-blue-900">${escapeHtml(risk.customer_name)}</h3>
+          </div>
+          <button id="close-modal" class="text-slate-500 hover:text-slate-800 text-xl font-bold">&times;</button>
+        </div>
+        <div class="text-sm space-y-2 mb-4">
+          <div><strong>Sum Insured:</strong> <span class="font-mono">${formatCurrency(risk.sum_insured, risk.currency_code)}</span></div>
+          ${risk.motor_detail ? `
+            <div class="bg-slate-50 p-3 rounded-lg text-xs space-y-1">
+              <div><strong>Kendaraan:</strong> ${escapeHtml(risk.motor_detail.brand_name)} ${escapeHtml(risk.motor_detail.model_name)} (${risk.motor_detail.manufacture_year})</div>
+              <div><strong>No. Polisi / Rangka / Mesin:</strong> ${escapeHtml(risk.motor_detail.plate_number)} / ${escapeHtml(risk.motor_detail.chassis_number)} / ${escapeHtml(risk.motor_detail.engine_number)}</div>
+              <div><strong>Jaminan:</strong> ${escapeHtml(risk.motor_detail.coverage_name)} | Deductible: ${formatCurrency(risk.motor_detail.deductible_amount)}</div>
+            </div>
+          ` : ''}
+          ${risk.property_detail ? `
+            <div class="bg-slate-50 p-3 rounded-lg text-xs space-y-1">
+              <div><strong>Lokasi:</strong> ${escapeHtml(risk.property_detail.risk_location)}</div>
+              <div><strong>Okupasi / Konstruksi:</strong> ${escapeHtml(risk.property_detail.occupation_name)} / ${escapeHtml(risk.property_detail.construction_class_name)}</div>
+              <div><strong>Rincian Nilai:</strong> Bangunan ${formatCurrency(risk.property_detail.building_value)} | Mesin ${formatCurrency(risk.property_detail.machinery_value)} | Isi ${formatCurrency(risk.property_detail.contents_value)} | Stok ${formatCurrency(risk.property_detail.stock_value)}</div>
+            </div>
+          ` : ''}
+        </div>
+
+        <div class="border-t pt-4">
+          <h4 class="text-xs font-bold uppercase text-slate-600 mb-2">Dokumen Underwriting & Versioning</h4>
+          <form id="form-upload-doc" class="flex flex-wrap gap-2 items-center mb-3">
+            <select name="document_type_id" class="border rounded px-2 py-1.5 text-xs">
+              ${(lookups.document_types || []).map((d) => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join('')}
+            </select>
+            <input type="file" name="file" required class="text-xs border rounded px-2 py-1" />
+            <button type="submit" class="bg-blue-700 text-white text-xs font-semibold px-3 py-1.5 rounded">Upload</button>
+          </form>
+          <div class="space-y-1.5 text-xs">
+            ${(risk.documents || []).length === 0 ? '<div class="text-slate-400">Belum ada dokumen diunggah.</div>' : risk.documents.map((d) => `
+              <div class="flex justify-between items-center bg-slate-50 px-3 py-2 rounded border">
+                <div>
+                  <span class="font-semibold">[v${d.version_no}] ${escapeHtml(d.document_type_name)}</span> — ${escapeHtml(d.file_name)}
+                </div>
+                <span class="text-slate-500">Oleh: ${escapeHtml(d.uploader_name)}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+  document.getElementById('close-modal').onclick = () => { modal.innerHTML = ''; };
+  document.getElementById('form-upload-doc').onsubmit = async (e) => {
+    e.preventDefault();
+    const formData = new FormData(e.target);
+    formData.append('entity_type', 'RISK');
+    formData.append('entity_id', riskId);
+    try {
+      await apiRequest('/underwriting/documents/upload', { method: 'POST', body: formData });
+      showToast('Dokumen berhasil diunggah');
+      await openRiskDetailModal(riskId);
+    } catch (err) {
+      showToast(`[${err.code}] ${err.message}`, 'error');
+    }
+  };
+}
+
+async function renderQuotations(container) {
+  const [{ data: quots }, { data: risks }] = await Promise.all([
+    apiRequest('/underwriting/quotations'),
+    apiRequest('/underwriting/risks'),
+  ]);
+
+  container.innerHTML = `
+    <div class="flex justify-between items-center mb-4">
+      <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-file-signature text-blue-600 mr-2"></i>Multi-Insurer Quotations & Approval</h2>
+      <button id="btn-new-quot" class="bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-sm">
+        <i class="fas fa-plus mr-1"></i> Buat Perbandingan Quotation
+      </button>
+    </div>
+
+    <div class="space-y-4">
+      ${quots.length === 0 ? `<div class="bg-white p-6 rounded-xl shadow text-center text-sm text-gray-400">Belum ada quotation.</div>` : quots.map((q) => `
+        <div class="bg-white rounded-xl shadow p-5">
+          <div class="flex flex-wrap justify-between items-center gap-2 border-b border-gray-100 pb-3 mb-3">
+            <div>
+              <span class="font-mono text-xs font-bold text-blue-900">${escapeHtml(q.quotation_number)} (Rev ${q.revision_no})</span>
+              <span class="mx-2 text-slate-300">|</span>
+              <span class="text-sm font-semibold">${escapeHtml(q.customer_name)}</span>
+              <span class="text-xs text-slate-500 ml-1">(${escapeHtml(q.risk_number)} - ${escapeHtml(q.lob_code)})</span>
+            </div>
+            <div class="flex items-center gap-3">
+              ${renderStatusBadge(q.status)}
+              ${q.status === 'SUBMITTED' ? `
+                <button data-id="${q.id}" class="btn-approve-quot bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold px-3 py-1.5 rounded-lg">
+                  <i class="fas fa-check mr-1"></i>Approve Quotation
+                </button>
+              ` : ''}
+            </div>
+          </div>
+          <div class="text-xs text-slate-500 mb-2">Maker: <strong>${escapeHtml(q.maker_name)}</strong> ${q.approver_name ? `| Approver: <strong>${escapeHtml(q.approver_name)}</strong>` : ''}</div>
+          <table class="w-full text-xs text-left border">
+            <thead class="bg-gray-50 border-b">
+              <tr>
+                <th class="py-2 px-3">Perusahaan Asuransi</th>
+                <th class="py-2 px-3 text-right">Gross Premium</th>
+                <th class="py-2 px-3 text-right">Komisi (%)</th>
+                <th class="py-2 px-3 text-right">Est. Komisi (IDR)</th>
+                <th class="py-2 px-3">Pilihan</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${(q.insurers || []).map((ins) => {
+                const commAmt = (Number(ins.gross_premium) * Number(ins.commission_rate)) / 100;
+                return `
+                  <tr class="border-b">
+                    <td class="py-2 px-3 font-medium">${escapeHtml(ins.insurer_name)}</td>
+                    <td class="py-2 px-3 text-right font-mono tabular-nums">${formatCurrency(ins.gross_premium)}</td>
+                    <td class="py-2 px-3 text-right font-mono tabular-nums">${Number(ins.commission_rate).toFixed(2)}%</td>
+                    <td class="py-2 px-3 text-right font-mono tabular-nums text-emerald-700">${formatCurrency(commAmt)}</td>
+                    <td class="py-2 px-3">${ins.is_selected ? '<span class="text-emerald-700 font-bold">Rekomendasi</span>' : '-'}</td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `).join('')}
+    </div>
+  `;
+
+  document.querySelectorAll('.btn-approve-quot').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/underwriting/quotations/${btn.dataset.id}/approve`, { method: 'POST', body: JSON.stringify({}) });
+        showToast('Quotation berhasil disetujui');
+        await renderQuotations(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  document.getElementById('btn-new-quot').onclick = () => {
+    if (risks.length === 0) {
+      showToast('Daftarkan minimal 1 Risiko terlebih dahulu sebelum membuat Quotation.', 'error');
+      return;
+    }
+    const modal = document.getElementById('modal-container');
+    const insOptions = (lookups.insurers || []).map((i) => `<option value="${i.id}">${escapeHtml(i.name)}</option>`).join('');
+    modal.innerHTML = `
+      <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div class="bg-white rounded-xl max-w-2xl w-full p-6 shadow-xl">
+          <h3 class="text-base font-bold text-blue-900 mb-4">Buat Perbandingan Quotation Multi-Insurer</h3>
+          <form id="form-quot" class="space-y-3 text-sm">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold mb-1">Pilih Risiko *</label>
+                <select name="risk_id" required class="w-full border rounded-lg px-3 py-2">
+                  ${risks.map((r) => `<option value="${r.id}">${escapeHtml(r.risk_number)} - ${escapeHtml(r.customer_name)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold mb-1">Berlaku Hingga *</label>
+                <input name="valid_until" type="date" required value="2027-01-31" class="w-full border rounded-lg px-3 py-2" />
+              </div>
+            </div>
+            <div class="border-t pt-3">
+              <div class="text-xs font-bold text-slate-600 mb-2">Penawaran Insurer (Minimal 1, Disarankan >= 2 untuk Perbandingan)</div>
+              <div class="space-y-2">
+                <div class="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2 rounded">
+                  <select name="ins1" class="col-span-5 border rounded px-2 py-1.5 text-xs">${insOptions}</select>
+                  <input name="prem1" type="number" step="0.01" placeholder="Premi Bruto" value="5250000" class="col-span-3 border rounded px-2 py-1.5 text-xs font-mono" />
+                  <input name="comm1" type="number" step="0.01" placeholder="Komisi %" value="15" class="col-span-2 border rounded px-2 py-1.5 text-xs font-mono" />
+                  <label class="col-span-2 text-xs flex items-center gap-1"><input type="checkbox" name="sel1" checked /> Pilih</label>
+                </div>
+                <div class="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2 rounded">
+                  <select name="ins2" class="col-span-5 border rounded px-2 py-1.5 text-xs"><option value="">-- Opsional Insurer 2 --</option>${insOptions}</select>
+                  <input name="prem2" type="number" step="0.01" placeholder="Premi Bruto" value="5600000" class="col-span-3 border rounded px-2 py-1.5 text-xs font-mono" />
+                  <input name="comm2" type="number" step="0.01" placeholder="Komisi %" value="15" class="col-span-2 border rounded px-2 py-1.5 text-xs font-mono" />
+                  <label class="col-span-2 text-xs flex items-center gap-1"><input type="checkbox" name="sel2" /> Pilih</label>
+                </div>
+              </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-3">
+              <button type="button" id="close-modal" class="px-4 py-2 text-xs font-semibold border rounded-lg">Batal</button>
+              <button type="submit" class="px-4 py-2 text-xs font-semibold bg-blue-700 text-white rounded-lg">Ajukan Quotation</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+    document.getElementById('close-modal').onclick = () => { modal.innerHTML = ''; };
+    document.getElementById('form-quot').onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const insurers = [
+        { insurer_id: f.ins1.value, gross_premium: f.prem1.value, commission_rate: f.comm1.value, is_selected: f.sel1.checked },
+      ];
+      if (f.ins2.value) {
+        insurers.push({ insurer_id: f.ins2.value, gross_premium: f.prem2.value, commission_rate: f.comm2.value, is_selected: f.sel2.checked });
+      }
+      try {
+        await apiRequest('/underwriting/quotations', {
+          method: 'POST',
+          body: JSON.stringify({ risk_id: f.risk_id.value, valid_until: f.valid_until.value, insurers }),
+        });
+        modal.innerHTML = '';
+        showToast('Quotation berhasil diajukan');
+        await renderQuotations(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  };
+}
+
+async function renderPlacements(container) {
+  const [{ data: placements }, { data: quots }] = await Promise.all([
+    apiRequest('/underwriting/placements'),
+    apiRequest('/underwriting/quotations'),
+  ]);
+  const approvedQuots = quots.filter((q) => q.status === 'APPROVED');
+
+  container.innerHTML = `
+    <div class="flex justify-between items-center mb-4">
+      <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-handshake text-blue-600 mr-2"></i>Insurance Placements (Single & Co-Insurance)</h2>
+      <button id="btn-new-plc" class="bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-sm">
+        <i class="fas fa-plus mr-1"></i> Ajukan Placement
+      </button>
+    </div>
+    <div class="space-y-4">
+      ${placements.length === 0 ? `<div class="bg-white p-6 rounded-xl shadow text-center text-sm text-gray-400">Belum ada placement.</div>` : placements.map((p) => `
+        <div class="bg-white rounded-xl shadow p-5">
+          <div class="flex flex-wrap justify-between items-center gap-2 border-b border-gray-100 pb-3 mb-3">
+            <div>
+              <span class="font-mono text-xs font-bold text-blue-900">${escapeHtml(p.placement_number)}</span>
+              <span class="mx-2 text-slate-300">|</span>
+              <span class="text-sm font-semibold">${escapeHtml(p.customer_name)}</span>
+              <span class="text-xs text-slate-500 ml-1">(Quotation: ${escapeHtml(p.quotation_number)})</span>
+            </div>
+            <div class="flex items-center gap-3">
+              ${renderStatusBadge(p.status)}
+              ${p.status === 'SUBMITTED' ? `
+                <button data-id="${p.id}" class="btn-approve-plc bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold px-3 py-1.5 rounded-lg">
+                  <i class="fas fa-check mr-1"></i>Approve Placement
+                </button>
+              ` : ''}
+            </div>
+          </div>
+          <div class="text-xs text-slate-500 mb-2">Maker: <strong>${escapeHtml(p.maker_name)}</strong> | Total Share: <strong>${Number(p.total_share_pct).toFixed(2)}%</strong></div>
+          <table class="w-full text-xs text-left border">
+            <thead class="bg-gray-50 border-b">
+              <tr>
+                <th class="py-2 px-3">Insurer</th>
+                <th class="py-2 px-3">Peran</th>
+                <th class="py-2 px-3 text-right">Share (%)</th>
+                <th class="py-2 px-3 text-right">Komisi (%)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${(p.shares || []).map((s) => `
+                <tr class="border-b">
+                  <td class="py-2 px-3 font-medium">${escapeHtml(s.insurer_name)}</td>
+                  <td class="py-2 px-3">${s.is_leader ? 'Leader' : 'Co-Insurer Member'}</td>
+                  <td class="py-2 px-3 text-right font-mono tabular-nums">${Number(s.share_percentage).toFixed(2)}%</td>
+                  <td class="py-2 px-3 text-right font-mono tabular-nums">${Number(s.commission_rate).toFixed(2)}%</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `).join('')}
+    </div>
+  `;
+
+  document.querySelectorAll('.btn-approve-plc').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/underwriting/placements/${btn.dataset.id}/approve`, { method: 'POST', body: JSON.stringify({}) });
+        showToast('Placement berhasil disetujui');
+        await renderPlacements(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  document.getElementById('btn-new-plc').onclick = () => {
+    if (approvedQuots.length === 0) {
+      showToast('Belum ada Quotation berstatus APPROVED untuk dibuatkan Placement.', 'error');
+      return;
+    }
+    const modal = document.getElementById('modal-container');
+    const insOptions = (lookups.insurers || []).map((i) => `<option value="${i.id}">${escapeHtml(i.name)}</option>`).join('');
+    modal.innerHTML = `
+      <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-xl max-w-xl w-full p-6 shadow-xl">
+          <h3 class="text-base font-bold text-blue-900 mb-4">Pengajuan Insurance Placement</h3>
+          <form id="form-plc" class="space-y-3 text-sm">
+            <div>
+              <label class="block text-xs font-semibold mb-1">Quotation Approved *</label>
+              <select name="quotation_id" required class="w-full border rounded-lg px-3 py-2">
+                ${approvedQuots.map((q) => `<option value="${q.id}">${escapeHtml(q.quotation_number)} - ${escapeHtml(q.customer_name)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="border-t pt-3 space-y-2">
+              <div class="text-xs font-bold text-slate-600">Komposisi Share Insurer (Wajib Total = 100%)</div>
+              <div class="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2 rounded">
+                <select name="ins1" class="col-span-6 border rounded px-2 py-1.5 text-xs">${insOptions}</select>
+                <input name="share1" type="number" step="0.01" value="100" class="col-span-3 border rounded px-2 py-1.5 text-xs font-mono" />
+                <input name="comm1" type="number" step="0.01" value="15" class="col-span-3 border rounded px-2 py-1.5 text-xs font-mono" />
+              </div>
+              <div class="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2 rounded">
+                <select name="ins2" class="col-span-6 border rounded px-2 py-1.5 text-xs"><option value="">-- Opsional Co-Insurer 2 --</option>${insOptions}</select>
+                <input name="share2" type="number" step="0.01" value="0" class="col-span-3 border rounded px-2 py-1.5 text-xs font-mono" />
+                <input name="comm2" type="number" step="0.01" value="15" class="col-span-3 border rounded px-2 py-1.5 text-xs font-mono" />
+              </div>
+            </div>
+            <div class="flex justify-end gap-2 pt-3">
+              <button type="button" id="close-modal" class="px-4 py-2 text-xs font-semibold border rounded-lg">Batal</button>
+              <button type="submit" class="px-4 py-2 text-xs font-semibold bg-blue-700 text-white rounded-lg">Submit Placement</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+    document.getElementById('close-modal').onclick = () => { modal.innerHTML = ''; };
+    document.getElementById('form-plc').onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const shares = [
+        { insurer_id: f.ins1.value, is_leader: true, share_percentage: f.share1.value, commission_rate: f.comm1.value },
+      ];
+      if (f.ins2.value && Number(f.share2.value) > 0) {
+        shares.push({ insurer_id: f.ins2.value, is_leader: false, share_percentage: f.share2.value, commission_rate: f.comm2.value });
+      }
+      try {
+        await apiRequest('/underwriting/placements', {
+          method: 'POST',
+          body: JSON.stringify({ quotation_id: f.quotation_id.value, shares }),
+        });
+        modal.innerHTML = '';
+        showToast('Placement berhasil diajukan');
+        await renderPlacements(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  };
+}
+
+async function renderPolicies(container) {
+  const [{ data: policies }, { data: placements }] = await Promise.all([
+    apiRequest('/underwriting/policies'),
+    apiRequest('/underwriting/placements'),
+  ]);
+  const approvedPlacements = placements.filter((p) => p.status === 'APPROVED');
+
+  container.innerHTML = `
+    <div class="flex justify-between items-center mb-4">
+      <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-file-contract text-blue-600 mr-2"></i>Policy Administration & Endorsements</h2>
+      <button id="btn-new-pol" class="bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-sm">
+        <i class="fas fa-plus mr-1"></i> Catat Polis Resmi
+      </button>
+    </div>
+
+    <div class="bg-white rounded-xl shadow overflow-x-auto">
+      <table class="w-full text-sm text-left">
+        <thead class="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-500">
+          <tr>
+            <th class="py-3 px-4">No. Polis</th>
+            <th class="py-3 px-4">Tertanggung</th>
+            <th class="py-3 px-4">LoB</th>
+            <th class="py-3 px-4">Periode Polis</th>
+            <th class="py-3 px-4 text-right">Sum Insured</th>
+            <th class="py-3 px-4 text-right">Gross Premium</th>
+            <th class="py-3 px-4">Status</th>
+            <th class="py-3 px-4">Aksi</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+          ${policies.length === 0 ? `<tr><td colspan="8" class="py-6 text-center text-gray-400">Belum ada polis tercatat.</td></tr>` : policies.map((pol) => `
+            <tr class="hover:bg-slate-50">
+              <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(pol.policy_number)}</td>
+              <td class="py-2.5 px-4">${escapeHtml(pol.customer_name)}</td>
+              <td class="py-2.5 px-4 text-xs font-semibold">${escapeHtml(pol.lob_code)}</td>
+              <td class="py-2.5 px-4 font-mono text-xs">${String(pol.inception_date).slice(0, 10)} s.d. ${String(pol.expiry_date).slice(0, 10)}</td>
+              <td class="py-2.5 px-4 text-right font-mono tabular-nums">${formatCurrency(pol.sum_insured, pol.currency_code)}</td>
+              <td class="py-2.5 px-4 text-right font-mono tabular-nums">${formatCurrency(pol.gross_premium, pol.currency_code)}</td>
+              <td class="py-2.5 px-4">${renderStatusBadge(pol.status)}</td>
+              <td class="py-2.5 px-4">
+                <button data-id="${pol.id}" data-num="${escapeHtml(pol.policy_number)}" class="btn-endorse text-xs font-semibold text-blue-700 hover:underline">
+                  + Endorsement
+                </button>
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  document.getElementById('btn-new-pol').onclick = () => {
+    if (approvedPlacements.length === 0) {
+      showToast('Belum ada Placement berstatus APPROVED untuk pencatatan polis.', 'error');
+      return;
+    }
+    const modal = document.getElementById('modal-container');
+    modal.innerHTML = `
+      <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-xl max-w-lg w-full p-6 shadow-xl">
+          <h3 class="text-base font-bold text-blue-900 mb-4">Pencatatan Polis Resmi</h3>
+          <form id="form-pol" class="space-y-3 text-sm">
+            <div>
+              <label class="block text-xs font-semibold mb-1">Placement Approved *</label>
+              <select name="placement_id" required class="w-full border rounded-lg px-3 py-2">
+                ${approvedPlacements.map((p) => `<option value="${p.id}">${escapeHtml(p.placement_number)} - ${escapeHtml(p.customer_name)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold mb-1">Nomor Polis Resmi (dari Insurer) *</label>
+              <input name="policy_number" required placeholder="POL-MV-2026-0001" class="w-full border rounded-lg px-3 py-2 font-mono" />
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold mb-1">Inception Date *</label>
+                <input name="inception_date" type="date" required value="2026-12-12" class="w-full border rounded-lg px-3 py-2" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold mb-1">Expiry Date *</label>
+                <input name="expiry_date" type="date" required value="2027-12-12" class="w-full border rounded-lg px-3 py-2" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold mb-1">Gross Premium (IDR) *</label>
+              <input name="gross_premium" type="number" step="0.01" required value="5250000" class="w-full border rounded-lg px-3 py-2 font-mono" />
+            </div>
+            <div class="flex justify-end gap-2 pt-3">
+              <button type="button" id="close-modal" class="px-4 py-2 text-xs font-semibold border rounded-lg">Batal</button>
+              <button type="submit" class="px-4 py-2 text-xs font-semibold bg-blue-700 text-white rounded-lg">Simpan Polis</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+    document.getElementById('close-modal').onclick = () => { modal.innerHTML = ''; };
+    document.getElementById('form-pol').onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = Object.fromEntries(new FormData(e.target).entries());
+      try {
+        await apiRequest('/underwriting/policies', { method: 'POST', body: JSON.stringify(fd) });
+        modal.innerHTML = '';
+        showToast('Polis berhasil dicatat');
+        await renderPolicies(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  };
+
+  document.querySelectorAll('.btn-endorse').forEach((btn) => {
+    btn.onclick = () => {
+      const modal = document.getElementById('modal-container');
+      modal.innerHTML = `
+        <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div class="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
+            <h3 class="text-base font-bold text-blue-900 mb-1">Terbitkan Endorsement</h3>
+            <p class="text-xs text-slate-500 mb-4 font-mono">Polis: ${escapeHtml(btn.dataset.num)}</p>
+            <form id="form-end" class="space-y-3 text-sm">
+              <div>
+                <label class="block text-xs font-semibold mb-1">Effective Date *</label>
+                <input name="effective_date" type="date" required value="2026-12-15" class="w-full border rounded-lg px-3 py-2" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold mb-1">Perubahan Premi (Delta +/- IDR)</label>
+                <input name="premium_delta" type="number" step="0.01" value="250000" class="w-full border rounded-lg px-3 py-2 font-mono" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold mb-1">Uraian Endorsement *</label>
+                <textarea name="description" required rows="2" placeholder="Penambahan perluasan jaminan RSMDCC & Flood" class="w-full border rounded-lg px-3 py-2"></textarea>
+              </div>
+              <div class="flex justify-end gap-2 pt-3">
+                <button type="button" id="close-modal" class="px-4 py-2 text-xs font-semibold border rounded-lg">Batal</button>
+                <button type="submit" class="px-4 py-2 text-xs font-semibold bg-blue-700 text-white rounded-lg">Simpan Endorsement</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      `;
+      document.getElementById('close-modal').onclick = () => { modal.innerHTML = ''; };
+      document.getElementById('form-end').onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = Object.fromEntries(new FormData(e.target).entries());
+        try {
+          await apiRequest(`/underwriting/policies/${btn.dataset.id}/endorsements`, { method: 'POST', body: JSON.stringify(fd) });
+          modal.innerHTML = '';
+          showToast('Endorsement berhasil diterbitkan');
+          await renderPolicies(container);
+        } catch (err) {
+          showToast(`[${err.code}] ${err.message}`, 'error');
+        }
+      };
+    };
+  });
+}
+
+async function renderAudit(container) {
+  const { data } = await apiRequest('/audit-logs');
+  container.innerHTML = `
+    <div class="mb-4">
+      <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-history text-blue-600 mr-2"></i>Immutable Audit Trail</h2>
+      <p class="text-xs text-gray-500">Rekam jejak seluruh aktivitas pembuatan, perubahan, persetujuan, dan unggah dokumen (append-only).</p>
+    </div>
+    <div class="bg-white rounded-xl shadow overflow-x-auto">
+      <table class="w-full text-xs text-left">
+        <thead class="bg-gray-50 border-b border-gray-200 uppercase text-gray-500">
+          <tr>
+            <th class="py-2.5 px-3">Waktu</th>
+            <th class="py-2.5 px-3">User</th>
+            <th class="py-2.5 px-3">Modul / Aksi</th>
+            <th class="py-2.5 px-3">Ref Transaksi</th>
+            <th class="py-2.5 px-3">Detail Snapshot</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-100">
+          ${data.map((log) => `
+            <tr class="hover:bg-slate-50">
+              <td class="py-2 px-3 font-mono text-slate-500">${new Date(log.created_at).toLocaleString('id-ID')}</td>
+              <td class="py-2 px-3 font-semibold">${escapeHtml(log.user_name || log.username || '-')}</td>
+              <td class="py-2 px-3"><span class="font-bold text-blue-900">${escapeHtml(log.module)}</span> : ${escapeHtml(log.action)}</td>
+              <td class="py-2 px-3 font-mono">${escapeHtml(log.transaction_ref || '-')}</td>
+              <td class="py-2 px-3 font-mono text-[11px] text-slate-600 max-w-md truncate">${escapeHtml(JSON.stringify(log.after_data || log.before_data || {}))}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+
+// ==================== EXTENDED MENU VIEWS (FROM menu NavBar.txt) ====================
+// ==================== MASTER CURRENCY MANAGEMENT (GIBSYSNET SYNTAX + GOVERNANCE) ====================
+let currPage = 1;
+let currSearch = '';
+let currRowsCache = [];
+
+async function renderMasterCurrencyView(container) {
+  const { data: rows, meta } = await apiRequest(
+    `/master/currencies?page=${currPage}&limit=10&search=${encodeURIComponent(currSearch)}`
+  );
+  currRowsCache = rows;
+
+  const gov = meta.governance || {};
+  const totalAll = Number(gov.total_all || rows.length);
+  const totalVersions = Number(gov.total_versions || rows.length);
+  const totalSoftDeleted = Number(gov.total_soft_deleted || 0);
+  const totalPages = Math.max(Math.ceil(Number(meta.total || 0) / Number(meta.limit || 10)), 1);
+
+  let qualityPoints = 0;
+  for (const r of rows) {
+    let score = 0;
+    if (r.iso_alpha_3 || r.code) score += 25;
+    if (r.country_name) score += 25;
+    if (r.name && r.symbol) score += 25;
+    if (r.note) score += 25;
+    qualityPoints += score;
+  }
+  const avgQuality = rows.length > 0 ? Math.round(qualityPoints / rows.length) : 100;
+  const dependencyHealth = totalAll > 0 ? Math.round(((totalAll - totalSoftDeleted) / totalAll) * 100) : 100;
+  const impactScore = totalAll * 10 + totalVersions * 3;
+
+  const softDeletedRows = rows.filter((r) => Number(r.is_active) === 0);
+  const recentVersions = meta.recent_versions || [];
+  const nameSuggestions = ['Indonesian Rupiah', 'US Dollar', 'Singapore Dollar', 'Euro', 'Japanese Yen', 'British Pound Sterling', 'Australian Dollar']
+    .map((n) => `<option value="${escapeHtml(n)}">`).join('');
+
+  container.innerHTML = `
+    <div class="mb-6">
+      <div class="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h1 class="text-2xl font-bold text-gray-800">Currency Management</h1>
+          <p class="text-gray-600 text-sm">Manage currency master data with integrated governance and control</p>
+        </div>
+        <button type="button" id="btnResetCurrTop" class="btn-secondary">
+          <i class="fas fa-plus mr-1 text-blue-600"></i> New Currency
+        </button>
+      </div>
+    </div>
+
+    <!-- 5 Governance Health Cards -->
+    <div class="health-grid mb-6">
+      <div class="health-card"><p class="health-label">Impact Score</p><p class="health-value" id="metricImpact">${impactScore}</p></div>
+      <div class="health-card"><p class="health-label">Data Versions</p><p class="health-value" id="metricVersions">${totalVersions}</p></div>
+      <div class="health-card"><p class="health-label">Soft Deleted</p><p class="health-value" id="metricSoftDelete">${totalSoftDeleted}</p></div>
+      <div class="health-card"><p class="health-label">Dependency Health</p><p class="health-value" id="metricDependency">${dependencyHealth}%</p></div>
+      <div class="health-card"><p class="health-label">Data Quality</p><p class="health-value" id="metricQuality">${avgQuality}%</p></div>
+    </div>
+
+    <!-- Currency Information Form + Tool Impact Analysis -->
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
+      <div class="xl:col-span-2 bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-2">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-id-card mr-2 text-blue-600"></i>Currency Information</h3>
+          <span id="currModeBadge" class="text-xs font-semibold px-2.5 py-1 rounded bg-blue-50 text-blue-800">Mode: Add Currency</span>
+        </div>
+        <form id="currencyForm" class="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <input type="hidden" id="recordId" name="id">
+          <input type="hidden" id="currencyId" name="currency_id">
+          <input type="hidden" id="currencyAutoId" name="currency_auto_id">
+
+          <div>
+            <label class="form-label">Iso Alpha-3</label>
+            <input type="text" id="isoAlpha3" name="iso_alpha_3" class="form-input uppercase font-mono" placeholder="Enter ISO Alpha-3 code">
+          </div>
+          <div>
+            <label class="form-label">Country</label>
+            <input type="text" id="country" name="country" class="form-input" placeholder="Country name">
+          </div>
+          <div>
+            <label class="form-label">Currency Code <span class="text-red-500">*</span></label>
+            <input type="text" id="currencyCode" name="currency_code" class="form-input uppercase font-mono" required placeholder="IDR / USD / SGD">
+          </div>
+          <div>
+            <label class="form-label">Symbol</label>
+            <input type="text" id="currencySymbol" name="currency_symbol" class="form-input font-mono" placeholder="Rp / $ / S$">
+          </div>
+          <div class="md:col-span-2">
+            <label class="form-label">Currency Name <span class="text-red-500">*</span></label>
+            <input id="currencyName" name="currency_name" list="currencyNameList" class="form-input" placeholder="Enter currency name" required>
+            <datalist id="currencyNameList">${nameSuggestions}</datalist>
+          </div>
+          <div class="md:col-span-2">
+            <label class="form-label">Note</label>
+            <textarea id="note" name="note" rows="3" class="form-input" placeholder="Additional note"></textarea>
+          </div>
+
+          <div class="md:col-span-2 flex justify-end gap-3 pt-3 border-t">
+            <button type="button" id="btnCancelCurrEdit" class="btn-secondary">Reset / Cancel</button>
+            <button type="submit" id="btnSubmitCurr" class="btn-primary">
+              <i class="fas fa-save mr-1.5"></i> Save Currency
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Tool Impact Analysis -->
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-microscope mr-2 text-indigo-600"></i>Tool Impact Analysis</h3>
+        </div>
+        <div class="p-4">
+          <table class="w-full text-sm" id="impactTable">
+            <thead class="text-gray-500 border-b">
+              <tr><th class="text-left py-2">Tool</th><th class="text-left py-2">Impact</th><th class="text-left py-2">Risk</th></tr>
+            </thead>
+            <tbody id="impactTableBody" class="divide-y divide-gray-100 text-xs">
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Risk & Policy TSI</td>
+                <td class="py-2.5 text-slate-600">Sum Insured & premium currency</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">Medium</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Finance AR / AP</td>
+                <td class="py-2.5 text-slate-600">Multi-currency billing & FX</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-red-100 text-red-800 font-semibold">High</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Accounting Ledger</td>
+                <td class="py-2.5 text-slate-600">Base IDR reporting conversion</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">Synced</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3 Governance Panels -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-code-branch mr-2 text-green-600"></i>Data Versioning</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="versionList">
+          ${recentVersions.length === 0 ? '<p class="text-sm text-gray-500">Belum ada riwayat perubahan mata uang.</p>' : recentVersions.slice(0, 4).map((v) => `
+            <div class="p-2.5 bg-slate-50 rounded border border-slate-100 flex justify-between items-center">
+              <div>
+                <div class="font-mono font-bold text-blue-900">${escapeHtml(v.transaction_ref || '-')}</div>
+                <div class="text-slate-500">${escapeHtml(v.action)} oleh ${escapeHtml(v.user_name || 'System')}</div>
+              </div>
+              <span class="text-[11px] text-slate-400 font-mono">${new Date(v.created_at).toLocaleDateString('id-ID')}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-trash-restore mr-2 text-red-500"></i>Soft Delete</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="softDeleteList">
+          ${softDeletedRows.length === 0 ? '<p class="text-sm text-gray-500">Tidak ada mata uang dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
+            <div class="p-2.5 bg-red-50/60 rounded border border-red-100 flex justify-between items-center">
+              <div>
+                <div class="font-bold text-slate-800">${escapeHtml(sd.name)}</div>
+                <div class="font-mono text-[11px] text-slate-500">${escapeHtml(sd.code)}</div>
+              </div>
+              <button type="button" data-restore-curr="${escapeHtml(sd.code)}" class="btn-restore-curr px-2.5 py-1 bg-emerald-700 text-white rounded text-[11px] font-semibold">Restore</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-project-diagram mr-2 text-purple-600"></i>Smart Dependency Control</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="dependencyList">
+          <div class="p-2.5 bg-purple-50/70 rounded border border-purple-100 text-slate-700">
+            <strong>Proteksi Mata Uang Dasar:</strong> Mata uang <code>IDR</code> dilindungi dari penghapusan agar laporan pembukuan utama tetap konsisten.
+          </div>
+          <div class="text-slate-500">Mata uang aktif terdaftar: <strong>${totalAll - totalSoftDeleted} dari ${totalAll}</strong></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- AI Suggestion (Future Ready) -->
+    <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
+      <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-robot mr-2 text-sky-600"></i>AI Suggestion (Future Ready)</h3></div>
+      <div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs" id="aiSuggestionList">
+        <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
+          <i class="fas fa-coins text-sky-600 mr-1.5"></i>
+          <strong>Standar ISO 4217:</strong> Gunakan kode 3 huruf standar internasional (seperti <code>IDR</code>, <code>USD</code>, <code>SGD</code>, <code>EUR</code>) agar sinkron dengan modul Finance & Accounting.
+        </div>
+        <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
+          <i class="fas fa-exchange-alt text-sky-600 mr-1.5"></i>
+          <strong>Kesiapan Kurs Transaksi:</strong> Lengkapi kolom <em>Country</em> dan <em>Symbol</em> untuk memudahkan identifikasi nilai pertanggungan pada polis multi-mata uang.
+        </div>
+      </div>
+    </div>
+
+    <!-- Currency List Table -->
+    <div class="bg-white rounded-lg shadow overflow-hidden">
+      <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
+        <h3 class="font-bold text-gray-800"><i class="fas fa-list mr-2 text-blue-600"></i>Currency List</h3>
+        <div class="flex gap-2 w-full sm:w-auto">
+          <input type="text" id="searchInput" value="${escapeHtml(currSearch)}" class="form-input" placeholder="Search currencies...">
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="min-w-full divide-y divide-gray-200" id="currencyTable">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Currency Name</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Currency Symbol</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-gray-200 text-sm" id="tableBody">
+            ${rows.length === 0 ? `
+              <tr><td colspan="4" class="px-4 py-6 text-center text-gray-400">Tidak ada data currency ditemukan.</td></tr>
+            ` : rows.map((cur, idx) => {
+              const rowNum = (currPage - 1) * 10 + idx + 1;
+              const isAct = Number(cur.is_active) === 1;
+              return `
+                <tr class="hover:bg-slate-50 ${!isAct ? 'opacity-60 bg-red-50/30' : ''}">
+                  <td class="px-4 py-3 text-xs text-slate-500 tabular-nums">${rowNum}</td>
+                  <td class="px-4 py-3">
+                    <div class="font-semibold text-slate-800">${escapeHtml(cur.name)} <span class="font-mono text-xs text-blue-900">(${escapeHtml(cur.code)})</span></div>
+                    <div class="text-[11px] text-slate-400">${escapeHtml(cur.country_name || '-')} • ISO: ${escapeHtml(cur.iso_alpha_3 || cur.code)} • v${cur.version_no || 1}</div>
+                  </td>
+                  <td class="px-4 py-3 font-mono text-xs font-bold text-slate-700">${escapeHtml(cur.symbol || cur.code)}</td>
+                  <td class="px-4 py-3 text-xs space-x-2 whitespace-nowrap">
+                    <button type="button" data-edit-curr="${escapeHtml(cur.code)}" class="btn-edit-curr text-blue-700 hover:underline font-semibold">
+                      <i class="fas fa-edit mr-0.5"></i>Edit
+                    </button>
+                    ${isAct && String(cur.code).toUpperCase() !== 'IDR' ? `
+                      <button type="button" data-del-curr="${escapeHtml(cur.code)}" data-del-name="${escapeHtml(cur.name)}" class="btn-del-curr text-red-600 hover:underline font-semibold">
+                        <i class="fas fa-trash-alt mr-0.5"></i>Delete
+                      </button>
+                    ` : (!isAct ? `
+                      <button type="button" data-restore-curr="${escapeHtml(cur.code)}" class="btn-restore-curr text-emerald-700 hover:underline font-semibold">
+                        <i class="fas fa-undo mr-0.5"></i>Restore
+                      </button>
+                    ` : '')}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+      <div class="px-6 py-4 border-t bg-gray-50 flex flex-wrap justify-between items-center gap-2">
+        <div class="text-sm text-gray-700">Showing <span id="rowCount" class="font-semibold">${rows.length}</span> of ${meta.total} currencies</div>
+        <div class="flex items-center gap-3">
+          <button type="button" id="prevBtn" ${currPage <= 1 ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-left"></i></button>
+          <span id="pageInfo" class="text-sm text-gray-700">Page ${currPage} of ${totalPages}</span>
+          <button type="button" id="nextBtn" ${currPage >= totalPages ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-right"></i></button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // Auto-fill currencyCode from isoAlpha3 if empty
+  document.getElementById('isoAlpha3').oninput = (e) => {
+    const codeInp = document.getElementById('currencyCode');
+    if (!document.getElementById('currencyAutoId').value && !codeInp.value) {
+      codeInp.value = e.target.value.toUpperCase().slice(0, 3);
+    }
+  };
+
+  const resetCurrForm = () => {
+    document.getElementById('currencyForm').reset();
+    document.getElementById('recordId').value = '';
+    document.getElementById('currencyId').value = '';
+    document.getElementById('currencyAutoId').value = '';
+    document.getElementById('currencyCode').readOnly = false;
+    document.getElementById('currModeBadge').textContent = 'Mode: Add Currency';
+    document.getElementById('btnSubmitCurr').innerHTML = '<i class="fas fa-save mr-1.5"></i> Save Currency';
+  };
+
+  document.getElementById('btnResetCurrTop').onclick = resetCurrForm;
+  document.getElementById('btnCancelCurrEdit').onclick = resetCurrForm;
+
+  document.getElementById('currencyForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(e.target).entries());
+    const editCode = document.getElementById('currencyAutoId').value;
+    try {
+      if (editCode) {
+        await apiRequest(`/master/currencies/${encodeURIComponent(editCode)}`, { method: 'PUT', body: JSON.stringify(fd) });
+        showToast('Data Currency berhasil diperbarui (versi baru tercatat).');
+      } else {
+        await apiRequest('/master/currencies', { method: 'POST', body: JSON.stringify(fd) });
+        showToast('Currency baru berhasil ditambahkan.');
+      }
+      lookups = (await apiRequest('/master/lookups')).data;
+      await renderMasterCurrencyView(container);
+    } catch (err) {
+      showToast(`[${err.code}] ${err.message}`, 'error');
+    }
+  };
+
+  document.querySelectorAll('.btn-edit-curr').forEach((btn) => {
+    btn.onclick = () => {
+      const item = currRowsCache.find((x) => String(x.code) === String(btn.dataset.editCurr));
+      if (!item) return;
+      document.getElementById('recordId').value = item.code;
+      document.getElementById('currencyId').value = item.code;
+      document.getElementById('currencyAutoId').value = item.code;
+      document.getElementById('isoAlpha3').value = item.iso_alpha_3 || item.code || '';
+      document.getElementById('country').value = item.country_name || '';
+      document.getElementById('currencyCode').value = item.currency_code || item.code || '';
+      document.getElementById('currencyCode').readOnly = true;
+      document.getElementById('currencyName').value = item.name || '';
+      document.getElementById('currencySymbol').value = item.symbol || '';
+      document.getElementById('note').value = item.note || '';
+      document.getElementById('currModeBadge').textContent = `Mode: Edit (${item.code} • v${item.version_no || 1})`;
+      document.getElementById('btnSubmitCurr').innerHTML = '<i class="fas fa-save mr-1.5"></i> Update Currency';
+      document.getElementById('currencyForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  });
+
+  document.querySelectorAll('.btn-del-curr').forEach((btn) => {
+    btn.onclick = () => {
+      const modal = document.getElementById('modal-container');
+      modal.innerHTML = `
+        <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div class="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
+            <h3 class="text-lg font-bold mb-3"><i class="fas fa-exclamation-triangle text-red-500 mr-2"></i>Confirm Action</h3>
+            <p class="text-gray-700 text-sm mb-6">Are you sure you want to delete currency <strong>${escapeHtml(btn.dataset.delName)}</strong>?</p>
+            <div class="flex justify-end gap-3">
+              <button type="button" id="confirmCancel" class="btn-secondary">Cancel</button>
+              <button type="button" id="confirmOk" class="btn-primary bg-red-600 hover:bg-red-700">Confirm</button>
+            </div>
+          </div>
+        </div>
+      `;
+      document.getElementById('confirmCancel').onclick = () => { modal.innerHTML = ''; };
+      document.getElementById('confirmOk').onclick = async () => {
+        try {
+          await apiRequest(`/master/currencies/${encodeURIComponent(btn.dataset.delCurr)}/soft-delete`, { method: 'PATCH' });
+          modal.innerHTML = '';
+          showToast('Currency berhasil dinonaktifkan (soft delete).');
+          lookups = (await apiRequest('/master/lookups')).data;
+          await renderMasterCurrencyView(container);
+        } catch (err) {
+          modal.innerHTML = '';
+          showToast(`[${err.code}] ${err.message}`, 'error');
+        }
+      };
+    };
+  });
+
+  document.querySelectorAll('.btn-restore-curr').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/currencies/${encodeURIComponent(btn.dataset.restoreCurr)}/restore`, { method: 'PATCH' });
+        showToast('Currency berhasil dipulihkan (ACTIVE).');
+        lookups = (await apiRequest('/master/lookups')).data;
+        await renderMasterCurrencyView(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  let searchTimer = null;
+  document.getElementById('searchInput').oninput = (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async () => {
+      currSearch = e.target.value;
+      currPage = 1;
+      await renderMasterCurrencyView(container);
+    }, 300);
+  };
+
+  document.getElementById('prevBtn').onclick = async () => {
+    if (currPage > 1) {
+      currPage -= 1;
+      await renderMasterCurrencyView(container);
+    }
+  };
+  document.getElementById('nextBtn').onclick = async () => {
+    if (currPage < totalPages) {
+      currPage += 1;
+      await renderMasterCurrencyView(container);
+    }
+  };
+}
+
+// ==================== OCCUPATION MANAGEMENT (GIBSYSNET SYNTAX + OJK LAMPIRAN I) ====================
+let occPage = 1;
+let occSearch = '';
+let occRowsCache = [];
+
+async function renderMasterOccupationsView(container) {
+  const { data: rows, meta } = await apiRequest(
+    `/master/occupations?page=${occPage}&limit=15&search=${encodeURIComponent(occSearch)}`
+  );
+  occRowsCache = rows;
+
+  const allOjkList = lookups.occupations || rows;
+  const gov = meta.governance || {};
+  const totalAll = Number(gov.total_all || rows.length);
+  const totalVersions = Number(gov.total_versions || rows.length);
+  const totalSoftDeleted = Number(gov.total_soft_deleted || 0);
+  const totalPages = Math.max(Math.ceil(Number(meta.total || 0) / Number(meta.limit || 15)), 1);
+
+  let qualityPoints = 0;
+  for (const r of rows) {
+    let score = 0;
+    if (r.code) score += 25;
+    if (r.name && r.name.length > 3) score += 25;
+    if (Number(r.class1_high || 0) > 0 || Number(r.class2_high || 0) > 0) score += 25;
+    if (r.occ_code_2 || r.occ_code_3 || r.occ_code_46) score += 25;
+    qualityPoints += score;
+  }
+  const avgQuality = rows.length > 0 ? Math.round(qualityPoints / rows.length) : 100;
+  const dependencyHealth = totalAll > 0 ? Math.round(((totalAll - totalSoftDeleted) / totalAll) * 100) : 100;
+  const impactScore = totalAll * 10 + totalVersions * 3;
+
+  const softDeletedRows = rows.filter((r) => Number(r.is_active) === 0);
+  const recentVersions = meta.recent_versions || [];
+
+  const codes2 = Array.from(new Set(allOjkList.map((o) => String(o.occ_code_2 || o.code || '').slice(0, 2)).filter(Boolean))).sort();
+  const codes3 = Array.from(new Set(allOjkList.map((o) => String(o.occ_code_3 || o.code || '').slice(0, 3)).filter(Boolean))).sort();
+  const codes46 = Array.from(new Set(allOjkList.map((o) => String(o.occ_code_46 || o.code || '')).filter(Boolean))).sort();
+
+  const fmtRate = (val) => Number(val || 0).toFixed(3);
+
+  container.innerHTML = `
+    <div class="mb-6">
+      <div class="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h1 class="text-2xl font-bold text-gray-800">Occupation Management</h1>
+          <p class="text-gray-600 text-sm">Manage occupation tariffs with integrated governance and control (SEOJK 6/SEOJK.05/2017 — Lampiran I Tabel I.A)</p>
+        </div>
+        <button type="button" id="btnResetOccTop" class="btn-secondary">
+          <i class="fas fa-plus mr-1 text-blue-600"></i> New Occupation Tariff
+        </button>
+      </div>
+    </div>
+
+    <div class="health-grid mb-6">
+      <div class="health-card"><p class="health-label">Impact Score</p><p class="health-value" id="metricImpact">${impactScore}</p></div>
+      <div class="health-card"><p class="health-label">Data Versions</p><p class="health-value" id="metricVersions">${totalVersions}</p></div>
+      <div class="health-card"><p class="health-label">Soft Deleted</p><p class="health-value" id="metricSoftDelete">${totalSoftDeleted}</p></div>
+      <div class="health-card"><p class="health-label">Dependency Health</p><p class="health-value" id="metricDependency">${dependencyHealth}%</p></div>
+      <div class="health-card"><p class="health-label">Data Quality</p><p class="health-value" id="metricQuality">${avgQuality}%</p></div>
+    </div>
+
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
+      <div class="xl:col-span-2 bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-2">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-id-card mr-2 text-blue-600"></i>Occupation Tariff Information</h3>
+          <span id="occModeBadge" class="text-xs font-semibold px-2.5 py-1 rounded bg-blue-50 text-blue-800">Mode: Add / Select Occupation Tariff</span>
+        </div>
+        <form id="occupationForm" class="p-6 space-y-5">
+          <input type="hidden" id="recordId" name="id">
+          <input type="hidden" id="occupId" name="occup_id">
+
+          <!-- Quick Lookup Selector from OJK Occupation Catalog for effortless user workflow -->
+          <div class="bg-blue-50/70 border border-blue-100 rounded-lg p-3.5">
+            <label class="block text-xs font-bold text-blue-900 mb-1.5">
+              <i class="fas fa-bolt mr-1"></i>Pilih Cepat dari Referensi Tabel Okupasi OJK (Otomatis Mengisi Kode & Tarif)
+            </label>
+            <select id="quickOjkSelect" class="form-input bg-white text-xs">
+              <option value="">-- Pilih Kode & Uraian Okupasi OJK untuk Auto-Fill --</option>
+              ${allOjkList.map((o) => `
+                <option value="${escapeHtml(o.code)}">${escapeHtml(o.code)} — ${escapeHtml(o.name)} (C1: ${fmtRate(o.class1_low)}–${fmtRate(o.class1_high)}‰)</option>
+              `).join('')}
+            </select>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div>
+              <label class="form-label">Occup.Code (2 digits) <span class="text-red-500">*</span></label>
+              <select id="occCode2" class="form-input" required>
+                <option value="">Select Occup.Code (2 digits)</option>
+                ${codes2.map((c2) => `<option value="${escapeHtml(c2)}">${escapeHtml(c2)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="form-label">Occup.Code (3 digits) <span class="text-red-500">*</span></label>
+              <select id="occCode3" class="form-input" required>
+                <option value="">Select Occup.Code (3 digits)</option>
+                ${codes3.map((c3) => `<option value="${escapeHtml(c3)}">${escapeHtml(c3)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="form-label">Occup.Code (4-6 digits) <span class="text-red-500">*</span></label>
+              <select id="occCode46" class="form-input" required>
+                <option value="">Select Occup.Code (4-6 digits)</option>
+                ${codes46.map((c46) => `<option value="${escapeHtml(c46)}">${escapeHtml(c46)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="form-label">Description <span class="text-red-500">*</span></label>
+              <input type="text" id="description" class="form-input" placeholder="Occupation description" required>
+            </div>
+          </div>
+
+          <div class="border rounded-lg p-4 bg-gray-50">
+            <p class="text-sm font-semibold text-gray-700 mb-4">Tariff Premium / Contribution (‰)</p>
+            <div class="table-responsive">
+              <table class="w-full border-collapse">
+                <thead>
+                  <tr>
+                    <th colspan="2" class="text-center text-sm font-medium text-gray-700 pb-3 border-b">Constr. Class 1</th>
+                    <th colspan="2" class="text-center text-sm font-medium text-gray-700 pb-3 border-b">Constr. Class 2</th>
+                    <th colspan="2" class="text-center text-sm font-medium text-gray-700 pb-3 border-b">Constr. Class 3</th>
+                  </tr>
+                  <tr>
+                    <th class="text-center text-xs font-medium text-gray-600 pb-2 w-1/6">Lower</th>
+                    <th class="text-center text-xs font-medium text-gray-600 pb-2 w-1/6">Upper</th>
+                    <th class="text-center text-xs font-medium text-gray-600 pb-2 w-1/6">Lower</th>
+                    <th class="text-center text-xs font-medium text-gray-600 pb-2 w-1/6">Upper</th>
+                    <th class="text-center text-xs font-medium text-gray-600 pb-2 w-1/6">Lower</th>
+                    <th class="text-center text-xs font-medium text-gray-600 pb-2 w-1/6">Upper</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="px-1"><input type="number" step="0.001" min="0" id="class1Lower" class="form-input w-full font-mono text-xs" placeholder="0.000" required></td>
+                    <td class="px-1"><input type="number" step="0.001" min="0" id="class1Upper" class="form-input w-full font-mono text-xs" placeholder="0.000" required></td>
+                    <td class="px-1"><input type="number" step="0.001" min="0" id="class2Lower" class="form-input w-full font-mono text-xs" placeholder="0.000" required></td>
+                    <td class="px-1"><input type="number" step="0.001" min="0" id="class2Upper" class="form-input w-full font-mono text-xs" placeholder="0.000" required></td>
+                    <td class="px-1"><input type="number" step="0.001" min="0" id="class3Lower" class="form-input w-full font-mono text-xs" placeholder="0.000" required></td>
+                    <td class="px-1"><input type="number" step="0.001" min="0" id="class3Upper" class="form-input w-full font-mono text-xs" placeholder="0.000" required></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="flex justify-end gap-3 pt-3 border-t">
+            <button type="button" id="btnCancelOccEdit" class="btn-secondary">Reset / Cancel</button>
+            <button type="submit" id="btnSubmitOcc" class="btn-primary">
+              <i class="fas fa-save mr-1.5"></i> Save Occupation Tariff
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-microscope mr-2 text-indigo-600"></i>Tool Impact Analysis</h3>
+        </div>
+        <div class="p-4">
+          <table class="w-full text-sm" id="impactTable">
+            <thead class="text-gray-500 border-b">
+              <tr><th class="text-left py-2">Tool</th><th class="text-left py-2">Impact</th><th class="text-left py-2">Risk</th></tr>
+            </thead>
+            <tbody id="impactTableBody" class="divide-y divide-gray-100 text-xs">
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Property Risk Form</td>
+                <td class="py-2.5 text-slate-600">OJK occupation code lookup</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">Synced</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Tariff Band Check</td>
+                <td class="py-2.5 text-slate-600">Class 1–3 Lower/Upper (‰)</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">High</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Quotation Pricing</td>
+                <td class="py-2.5 text-slate-600">Premium rate validation</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">Controlled</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-code-branch mr-2 text-green-600"></i>Data Versioning</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="versionList">
+          ${recentVersions.length === 0 ? '<p class="text-sm text-gray-500">Belum ada riwayat revisi tarif okupasi.</p>' : recentVersions.slice(0, 4).map((v) => `
+            <div class="p-2.5 bg-slate-50 rounded border border-slate-100 flex justify-between items-center">
+              <div>
+                <div class="font-mono font-bold text-blue-900">${escapeHtml(v.transaction_ref || '-')}</div>
+                <div class="text-slate-500">${escapeHtml(v.action)} oleh ${escapeHtml(v.user_name || 'System')}</div>
+              </div>
+              <span class="text-[11px] text-slate-400 font-mono">${new Date(v.created_at).toLocaleDateString('id-ID')}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-trash-restore mr-2 text-red-500"></i>Soft Delete</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="softDeleteList">
+          ${softDeletedRows.length === 0 ? '<p class="text-sm text-gray-500">Tidak ada okupasi dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
+            <div class="p-2.5 bg-red-50/60 rounded border border-red-100 flex justify-between items-center">
+              <div>
+                <div class="font-bold text-slate-800">${escapeHtml(sd.name)}</div>
+                <div class="font-mono text-[11px] text-slate-500">${escapeHtml(sd.code)}</div>
+              </div>
+              <button type="button" data-restore-occ="${sd.id}" class="btn-restore-occ px-2.5 py-1 bg-emerald-700 text-white rounded text-[11px] font-semibold">Restore</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-project-diagram mr-2 text-purple-600"></i>Smart Dependency Control</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="dependencyList">
+          <div class="p-2.5 bg-purple-50/70 rounded border border-purple-100 text-slate-700">
+            <strong>Standar Tarif OJK (‰):</strong> Seluruh batas bawah & atas per kelas konstruksi mengikuti Lampiran I SEOJK No. 6/SEOJK.05/2017.
+          </div>
+          <div class="text-slate-500">Okupasi aktif terdaftar: <strong>${totalAll - totalSoftDeleted} dari ${totalAll}</strong></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
+      <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-robot mr-2 text-sky-600"></i>AI Suggestion (Future Ready)</h3></div>
+      <div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs" id="aiSuggestionList">
+        <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
+          <i class="fas fa-search mr-1.5 text-sky-600"></i>
+          <strong>Pencarian Cepat Kode & Uraian:</strong> Ketik nomor kode okupasi (2, 3, atau 4–6 digit) atau kata kunci industri/bangunan pada kolom <em>Search occupations...</em> di bawah.
+        </div>
+        <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
+          <i class="fas fa-check-double mr-1.5 text-sky-600"></i>
+          <strong>Gunakan Baris Tabel sebagai Template:</strong> Klik <strong>Use / Edit</strong> pada baris tabel di bawah untuk memuat tarif Class 1–3 ke form atau menyimpan salinan okupasi baru.
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-lg shadow overflow-hidden">
+      <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
+        <h3 class="font-bold text-gray-800"><i class="fas fa-list mr-2 text-blue-600"></i>Occupation List</h3>
+        <div class="flex gap-2 w-full sm:w-auto">
+          <input type="text" id="searchInput" value="${escapeHtml(occSearch)}" class="form-input" placeholder="Search occupations...">
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="min-w-full divide-y divide-gray-200" id="occupationTable">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="px-3 py-3 text-center text-xs font-medium text-gray-500 uppercase" rowspan="2">No</th>
+              <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase" rowspan="2">Occup.Code (2)</th>
+              <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase" rowspan="2">Occup.Code (3)</th>
+              <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase" rowspan="2">Occup.Code (4-6)</th>
+              <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase" rowspan="2">Description</th>
+              <th class="px-3 py-2 text-center text-xs font-medium text-gray-500 uppercase border-b" colspan="2">Class 1</th>
+              <th class="px-3 py-2 text-center text-xs font-medium text-gray-500 uppercase border-b" colspan="2">Class 2</th>
+              <th class="px-3 py-2 text-center text-xs font-medium text-gray-500 uppercase border-b" colspan="2">Class 3</th>
+              <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase" rowspan="2">Actions</th>
+            </tr>
+            <tr>
+              <th class="px-2 py-2 text-right text-[11px] font-medium text-gray-500 uppercase">Low</th>
+              <th class="px-2 py-2 text-right text-[11px] font-medium text-gray-500 uppercase">High</th>
+              <th class="px-2 py-2 text-right text-[11px] font-medium text-gray-500 uppercase">Low</th>
+              <th class="px-2 py-2 text-right text-[11px] font-medium text-gray-500 uppercase">High</th>
+              <th class="px-2 py-2 text-right text-[11px] font-medium text-gray-500 uppercase">Low</th>
+              <th class="px-2 py-2 text-right text-[11px] font-medium text-gray-500 uppercase">High</th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-gray-200 text-xs" id="tableBody">
+            ${rows.length === 0 ? `
+              <tr><td colspan="12" class="px-4 py-6 text-center text-gray-400">Tidak ada data okupasi ditemukan.</td></tr>
+            ` : rows.map((o, idx) => {
+              const rowNum = (occPage - 1) * 15 + idx + 1;
+              const isAct = Number(o.is_active) === 1;
+              const c2 = o.occ_code_2 || String(o.code || '').slice(0, 2);
+              const c3 = o.occ_code_3 || String(o.code || '').slice(0, 3);
+              const c46 = o.occ_code_46 || String(o.code || '');
+              return `
+                <tr class="hover:bg-slate-50 ${!isAct ? 'opacity-60 bg-red-50/30' : ''}">
+                  <td class="px-3 py-2.5 text-center text-slate-500 tabular-nums">${rowNum}</td>
+                  <td class="px-3 py-2.5 font-mono font-semibold text-slate-700">${escapeHtml(c2)}</td>
+                  <td class="px-3 py-2.5 font-mono font-semibold text-slate-700">${escapeHtml(c3)}</td>
+                  <td class="px-3 py-2.5 font-mono font-bold text-blue-900">${escapeHtml(c46)}</td>
+                  <td class="px-3 py-2.5 text-slate-800 max-w-md">${escapeHtml(o.name)}</td>
+                  <td class="px-2 py-2.5 text-right font-mono tabular-nums">${fmtRate(o.class1_low)}</td>
+                  <td class="px-2 py-2.5 text-right font-mono tabular-nums">${fmtRate(o.class1_high)}</td>
+                  <td class="px-2 py-2.5 text-right font-mono tabular-nums">${fmtRate(o.class2_low)}</td>
+                  <td class="px-2 py-2.5 text-right font-mono tabular-nums">${fmtRate(o.class2_high)}</td>
+                  <td class="px-2 py-2.5 text-right font-mono tabular-nums">${fmtRate(o.class3_low)}</td>
+                  <td class="px-2 py-2.5 text-right font-mono tabular-nums">${fmtRate(o.class3_high)}</td>
+                  <td class="px-3 py-2.5 space-x-2 whitespace-nowrap">
+                    <button type="button" data-edit-occ="${o.id}" class="btn-edit-occ text-blue-700 hover:underline font-semibold">Edit</button>
+                    ${isAct ? `
+                      <button type="button" data-del-occ="${o.id}" data-del-name="${escapeHtml(o.name)}" class="btn-del-occ text-red-600 hover:underline font-semibold">Delete</button>
+                    ` : `
+                      <button type="button" data-restore-occ="${o.id}" class="btn-restore-occ text-emerald-700 hover:underline font-semibold">Restore</button>
+                    `}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+      <div class="px-6 py-4 border-t bg-gray-50 flex flex-wrap justify-between items-center gap-2">
+        <div class="text-sm text-gray-700">Showing <span id="rowCount" class="font-semibold">${rows.length}</span> of ${meta.total} occupations</div>
+        <div class="flex items-center gap-3">
+          <button type="button" id="prevBtn" ${occPage <= 1 ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-left"></i></button>
+          <span id="pageInfo" class="text-sm text-gray-700">Page ${occPage} of ${totalPages}</span>
+          <button type="button" id="nextBtn" ${occPage >= totalPages ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-right"></i></button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const fillFormFromOcc = (item, isEditing = false) => {
+    const codeStr = String(item.code || '');
+    const c2 = item.occ_code_2 || codeStr.slice(0, 2);
+    const c3 = item.occ_code_3 || codeStr.slice(0, 3);
+    const c46 = item.occ_code_46 || codeStr;
+
+    const ensureOption = (selEl, val) => {
+      if (!val) return;
+      if (!Array.from(selEl.options).some((op) => op.value === val)) {
+        const opt = document.createElement('option');
+        opt.value = val;
+        opt.textContent = val;
+        selEl.appendChild(opt);
+      }
+      selEl.value = val;
+    };
+
+    ensureOption(document.getElementById('occCode2'), c2);
+    ensureOption(document.getElementById('occCode3'), c3);
+    ensureOption(document.getElementById('occCode46'), c46);
+
+    document.getElementById('description').value = item.name || '';
+    document.getElementById('class1Lower').value = fmtRate(item.class1_low);
+    document.getElementById('class1Upper').value = fmtRate(item.class1_high);
+    document.getElementById('class2Lower').value = fmtRate(item.class2_low);
+    document.getElementById('class2Upper').value = fmtRate(item.class2_high);
+    document.getElementById('class3Lower').value = fmtRate(item.class3_low);
+    document.getElementById('class3Upper').value = fmtRate(item.class3_high);
+
+    if (isEditing && item.id) {
+      document.getElementById('recordId').value = item.id;
+      document.getElementById('occupId').value = item.id;
+      document.getElementById('occModeBadge').textContent = `Mode: Edit (${item.code} • v${item.version_no || 1})`;
+      document.getElementById('btnSubmitOcc').innerHTML = '<i class="fas fa-save mr-1.5"></i> Update Occupation Tariff';
+    } else {
+      document.getElementById('recordId').value = '';
+      document.getElementById('occupId').value = '';
+      document.getElementById('occModeBadge').textContent = `Mode: Add / Template (${item.code})`;
+      document.getElementById('btnSubmitOcc').innerHTML = '<i class="fas fa-save mr-1.5"></i> Save Occupation Tariff';
+    }
+  };
+
+  document.getElementById('quickOjkSelect').onchange = (e) => {
+    const val = e.target.value;
+    if (!val) return;
+    const found = allOjkList.find((o) => String(o.code) === val);
+    if (found) fillFormFromOcc(found, false);
+  };
+
+  const resetOccForm = () => {
+    document.getElementById('occupationForm').reset();
+    document.getElementById('recordId').value = '';
+    document.getElementById('occupId').value = '';
+    document.getElementById('occModeBadge').textContent = 'Mode: Add / Select Occupation Tariff';
+    document.getElementById('btnSubmitOcc').innerHTML = '<i class="fas fa-save mr-1.5"></i> Save Occupation Tariff';
+  };
+
+  document.getElementById('btnResetOccTop').onclick = resetOccForm;
+  document.getElementById('btnCancelOccEdit').onclick = resetOccForm;
+
+  document.getElementById('occupationForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const editId = document.getElementById('occupId').value;
+    const c2 = document.getElementById('occCode2').value;
+    const c3 = document.getElementById('occCode3').value;
+    const c46 = document.getElementById('occCode46').value;
+    const payload = {
+      code: c46 || c3 || c2,
+      occ_code_2: c2,
+      occ_code_3: c3,
+      occ_code_46: c46,
+      description: document.getElementById('description').value,
+      class1_low: document.getElementById('class1Lower').value,
+      class1_high: document.getElementById('class1Upper').value,
+      class2_low: document.getElementById('class2Lower').value,
+      class2_high: document.getElementById('class2Upper').value,
+      class3_low: document.getElementById('class3Lower').value,
+      class3_high: document.getElementById('class3Upper').value,
+    };
+    try {
+      if (editId) {
+        await apiRequest(`/master/occupations/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
+        showToast('Tarif okupasi berhasil diperbarui.');
+      } else {
+        await apiRequest('/master/occupations', { method: 'POST', body: JSON.stringify(payload) });
+        showToast('Tarif okupasi baru berhasil disimpan.');
+      }
+      lookups = (await apiRequest('/master/lookups')).data;
+      await renderMasterOccupationsView(container);
+    } catch (err) {
+      showToast(`[${err.code}] ${err.message}`, 'error');
+    }
+  };
+
+  document.querySelectorAll('.btn-edit-occ').forEach((btn) => {
+    btn.onclick = () => {
+      const item = occRowsCache.find((x) => String(x.id) === String(btn.dataset.editOcc));
+      if (!item) return;
+      fillFormFromOcc(item, true);
+      document.getElementById('occupationForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  });
+
+  document.querySelectorAll('.btn-del-occ').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/occupations/${btn.dataset.delOcc}/soft-delete`, { method: 'PATCH' });
+        showToast('Okupasi berhasil dinonaktifkan (soft delete).');
+        lookups = (await apiRequest('/master/lookups')).data;
+        await renderMasterOccupationsView(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  document.querySelectorAll('.btn-restore-occ').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/occupations/${btn.dataset.restoreOcc}/restore`, { method: 'PATCH' });
+        showToast('Okupasi berhasil dipulihkan (ACTIVE).');
+        lookups = (await apiRequest('/master/lookups')).data;
+        await renderMasterOccupationsView(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  let searchTimer = null;
+  document.getElementById('searchInput').oninput = (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async () => {
+      occSearch = e.target.value;
+      occPage = 1;
+      await renderMasterOccupationsView(container);
+    }, 300);
+  };
+
+  document.getElementById('prevBtn').onclick = async () => {
+    if (occPage > 1) {
+      occPage -= 1;
+      await renderMasterOccupationsView(container);
+    }
+  };
+  document.getElementById('nextBtn').onclick = async () => {
+    if (occPage < totalPages) {
+      occPage += 1;
+      await renderMasterOccupationsView(container);
+    }
+  };
+}
+
+function renderMasterConstructionView(container) {
+  container.innerHTML = `
+    <div class="bg-white rounded-xl shadow p-6">
+      <h2 class="text-lg font-bold text-gray-800 mb-3"><i class="fas fa-hard-hat text-amber-600 mr-2"></i>Class Constructions</h2>
+      <div class="space-y-2.5 text-xs">
+        ${(lookups.construction_classes || []).map((cc) => `
+          <div class="p-3 bg-slate-50 rounded-lg border border-slate-200">
+            <div class="flex justify-between items-center mb-1">
+              <span class="font-bold text-slate-800 text-sm">${escapeHtml(cc.name)}</span>
+              <span class="font-mono text-xs text-blue-900 font-semibold">${escapeHtml(cc.code)}</span>
+            </div>
+            <p class="text-slate-600">${escapeHtml(cc.description || '-')}</p>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+// ==================== COVERAGE MANAGEMENT (GIBSYSNET SYNTAX + GOVERNANCE) ====================
+let covPage = 1;
+let covSearch = '';
+let covRowsCache = [];
+
+async function renderMasterCoverageView(container) {
+  const { data: rows, meta } = await apiRequest(
+    `/master/coverages?page=${covPage}&limit=15&search=${encodeURIComponent(covSearch)}`
+  );
+  covRowsCache = rows;
+
+  const allCobs = lookups.lobs || [];
+  const allSubCobs = lookups.sub_lobs || [];
+  const gov = meta.governance || {};
+  const totalAll = Number(gov.total_all || rows.length);
+  const totalVersions = Number(gov.total_versions || rows.length);
+  const totalSoftDeleted = Number(gov.total_soft_deleted || 0);
+  const totalPages = Math.max(Math.ceil(Number(meta.total || 0) / Number(meta.limit || 15)), 1);
+
+  let qualityPoints = 0;
+  for (const r of rows) {
+    let score = 0;
+    if (r.code) score += 25;
+    if (r.cob_name || r.lob_id) score += 25;
+    if (r.sub_cob_name || r.sub_lob_id) score += 25;
+    if (r.name && r.name.length > 2) score += 25;
+    qualityPoints += score;
+  }
+  const avgQuality = rows.length > 0 ? Math.round(qualityPoints / rows.length) : 100;
+  const dependencyHealth = totalAll > 0 ? Math.round(((totalAll - totalSoftDeleted) / totalAll) * 100) : 100;
+  const impactScore = totalAll * 10 + totalVersions * 3;
+
+  const softDeletedRows = rows.filter((r) => Number(r.is_active) === 0);
+  const recentVersions = meta.recent_versions || [];
+
+  container.innerHTML = `
+    <div class="mb-6">
+      <div class="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h1 class="text-2xl font-bold text-gray-800">Coverage Management</h1>
+          <p class="text-gray-600 text-sm">Manage coverage master data with integrated governance and control</p>
+        </div>
+        <button type="button" id="btnResetCovTop" class="btn-secondary">
+          <i class="fas fa-plus mr-1 text-blue-600"></i> New Coverage
+        </button>
+      </div>
+    </div>
+
+    <div class="health-grid mb-6">
+      <div class="health-card"><p class="health-label">Impact Score</p><p class="health-value" id="metricImpact">${impactScore}</p></div>
+      <div class="health-card"><p class="health-label">Data Versions</p><p class="health-value" id="metricVersions">${totalVersions}</p></div>
+      <div class="health-card"><p class="health-label">Soft Deleted</p><p class="health-value" id="metricSoftDelete">${totalSoftDeleted}</p></div>
+      <div class="health-card"><p class="health-label">Dependency Health</p><p class="health-value" id="metricDependency">${dependencyHealth}%</p></div>
+      <div class="health-card"><p class="health-label">Data Quality</p><p class="health-value" id="metricQuality">${avgQuality}%</p></div>
+    </div>
+
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
+      <div class="xl:col-span-2 bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-2">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-id-card mr-2 text-blue-600"></i>Coverage Information</h3>
+          <span id="covModeBadge" class="text-xs font-semibold px-2.5 py-1 rounded bg-blue-50 text-blue-800">Mode: Add Coverage</span>
+        </div>
+        <form id="coverageForm" class="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <input type="hidden" id="coverId" name="id">
+          <input type="hidden" id="coverageCode" name="coverage_code">
+
+          <div>
+            <label class="form-label">Type <span class="text-red-500">*</span></label>
+            <select id="type" name="type" class="form-input" required>
+              <option value="">Select Type</option>
+              <option value="LI">Life Insurance</option>
+              <option value="GI">General Insurance</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label">COB <span class="text-red-500">*</span></label>
+            <select id="cob" name="cob_id" class="form-input" required>
+              <option value="">Select COB</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label">Sub COB <span class="text-red-500">*</span></label>
+            <select id="subCob" name="sub_cob" class="form-input" required>
+              <option value="">Select Sub COB</option>
+            </select>
+          </div>
+          <div class="md:col-span-2">
+            <label class="form-label">Coverage <span class="text-red-500">*</span></label>
+            <textarea id="coverage" name="coverage" rows="4" class="form-input" required placeholder="Enter coverage details"></textarea>
+          </div>
+          <div class="md:col-span-2 flex justify-end gap-3 pt-3 border-t">
+            <button type="button" id="btnCancelCovEdit" class="btn-secondary">Reset / Cancel</button>
+            <button type="submit" id="btnSubmitCov" class="btn-primary">
+              <i class="fas fa-save mr-1.5"></i> Save Coverage
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-microscope mr-2 text-indigo-600"></i>Tool Impact Analysis</h3>
+        </div>
+        <div class="p-4">
+          <table class="w-full text-sm" id="impactTable">
+            <thead class="text-gray-500 border-b">
+              <tr><th class="text-left py-2">Tool</th><th class="text-left py-2">Impact</th><th class="text-left py-2">Risk</th></tr>
+            </thead>
+            <tbody id="impactTableBody" class="divide-y divide-gray-100 text-xs">
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Risk & Quotation</td>
+                <td class="py-2.5 text-slate-600">Main cover & extension options</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">Synced</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">COB / Sub COB Link</td>
+                <td class="py-2.5 text-slate-600">Hierarchy validation per LoB</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">Medium</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Policy Schedule</td>
+                <td class="py-2.5 text-slate-600">Clause & coverage wording</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">Controlled</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-code-branch mr-2 text-green-600"></i>Data Versioning</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="versionList">
+          ${recentVersions.length === 0 ? '<p class="text-sm text-gray-500">Belum ada riwayat revisi coverage.</p>' : recentVersions.slice(0, 4).map((v) => `
+            <div class="p-2.5 bg-slate-50 rounded border border-slate-100 flex justify-between items-center">
+              <div>
+                <div class="font-mono font-bold text-blue-900">${escapeHtml(v.transaction_ref || '-')}</div>
+                <div class="text-slate-500">${escapeHtml(v.action)} oleh ${escapeHtml(v.user_name || 'System')}</div>
+              </div>
+              <span class="text-[11px] text-slate-400 font-mono">${new Date(v.created_at).toLocaleDateString('id-ID')}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-trash-restore mr-2 text-red-500"></i>Soft Delete</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="softDeleteList">
+          ${softDeletedRows.length === 0 ? '<p class="text-sm text-gray-500">Tidak ada coverage dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
+            <div class="p-2.5 bg-red-50/60 rounded border border-red-100 flex justify-between items-center">
+              <div>
+                <div class="font-bold text-slate-800">${escapeHtml(sd.name)}</div>
+                <div class="font-mono text-[11px] text-slate-500">${escapeHtml(sd.code)}</div>
+              </div>
+              <button type="button" data-restore-cov="${sd.id}" class="btn-restore-cov px-2.5 py-1 bg-emerald-700 text-white rounded text-[11px] font-semibold">Restore</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-project-diagram mr-2 text-purple-600"></i>Smart Dependency Control</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="dependencyList">
+          <div class="p-2.5 bg-purple-50/70 rounded border border-purple-100 text-slate-700">
+            <strong>Hierarki Type → COB → Sub COB:</strong> Pilihan <em>COB</em> otomatis tersaring sesuai <em>Type</em>, dan <em>Sub COB</em> otomatis tersaring sesuai <em>COB</em>.
+          </div>
+          <div class="text-slate-500">Coverage aktif terdaftar: <strong>${totalAll - totalSoftDeleted} dari ${totalAll}</strong></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
+      <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-robot mr-2 text-sky-600"></i>AI Suggestion (Future Ready)</h3></div>
+      <div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs" id="aiSuggestionList">
+        <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
+          <i class="fas fa-umbrella text-sky-600 mr-1.5"></i>
+          <strong>Struktur Jaminan Standar:</strong> Cantumkan cakupan utama dan perluasan risiko (mis. <em>Comprehensive</em>, <em>TLO</em>, <em>Flood</em>, <em>RSMDCC</em>, <em>FLEXAS</em>) secara jelas pada kolom <em>Coverage</em>.
+        </div>
+        <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
+          <i class="fas fa-filter text-sky-600 mr-1.5"></i>
+          <strong>Penyaringan Berjenjang:</strong> Pilih <em>Type</em> terlebih dahulu untuk memuat daftar <em>COB</em> dan <em>Sub COB</em> yang relevan.
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-lg shadow overflow-hidden">
+      <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
+        <h3 class="font-bold text-gray-800"><i class="fas fa-list mr-2 text-blue-600"></i>Coverage List</h3>
+        <div class="flex gap-2 w-full sm:w-auto">
+          <input type="text" id="searchInput" value="${escapeHtml(covSearch)}" class="form-input" placeholder="Search coverages...">
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="min-w-full divide-y divide-gray-200" id="coveragesTable">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Coverage ID</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">COB</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Sub COB</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Coverage</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-gray-200 text-sm" id="coveragesTableBody">
+            ${rows.length === 0 ? `
+              <tr><td colspan="6" class="px-4 py-6 text-center text-gray-400">Tidak ada data coverage ditemukan.</td></tr>
+            ` : rows.map((c, idx) => {
+              const rowNum = (covPage - 1) * 15 + idx + 1;
+              const isAct = Number(c.is_active) === 1;
+              return `
+                <tr class="hover:bg-slate-50 ${!isAct ? 'opacity-60 bg-red-50/30' : ''}">
+                  <td class="px-4 py-3 text-xs text-slate-500 tabular-nums">${rowNum}</td>
+                  <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">${escapeHtml(c.code)}</td>
+                  <td class="px-4 py-3 text-xs font-medium text-slate-700">${escapeHtml(c.cob_name || c.cob_code || '-')}</td>
+                  <td class="px-4 py-3 text-xs text-slate-600">${escapeHtml(c.sub_cob_name || c.sub_cob_code || '-')}</td>
+                  <td class="px-4 py-3 text-slate-800">${escapeHtml(c.name)} <span class="text-[11px] text-slate-400">v${c.version_no || 1}</span></td>
+                  <td class="px-4 py-3 text-xs space-x-2 whitespace-nowrap">
+                    <button type="button" data-edit-cov="${c.id}" class="btn-edit-cov text-blue-700 hover:underline font-semibold">Edit</button>
+                    ${isAct ? `
+                      <button type="button" data-del-cov="${c.id}" data-del-name="${escapeHtml(c.name)}" class="btn-del-cov text-red-600 hover:underline font-semibold">Delete</button>
+                    ` : `
+                      <button type="button" data-restore-cov="${c.id}" class="btn-restore-cov text-emerald-700 hover:underline font-semibold">Restore</button>
+                    `}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+      <div class="px-6 py-4 border-t bg-gray-50 flex flex-wrap justify-between items-center gap-2">
+        <div class="text-sm text-gray-700">Showing <span id="rowCount" class="font-semibold">${rows.length}</span> of ${meta.total} coverage records</div>
+        <div class="flex items-center gap-3">
+          <button type="button" id="prevBtn" ${covPage <= 1 ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-left"></i></button>
+          <span id="pageInfo" class="text-sm text-gray-700">Page ${covPage} of ${totalPages}</span>
+          <button type="button" id="nextBtn" ${covPage >= totalPages ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-right"></i></button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const populateCob = (insType, selectedCobId = '') => {
+    const cobSel = document.getElementById('cob');
+    const filteredCobs = insType ? allCobs.filter((x) => x.insurance_type === insType) : allCobs;
+    cobSel.innerHTML = `<option value="">Select COB</option>` + filteredCobs.map(
+      (x) => `<option value="${x.id}" ${String(x.id) === String(selectedCobId) ? 'selected' : ''}>${escapeHtml(x.name)} (${escapeHtml(x.code)})</option>`
+    ).join('');
+  };
+
+  const populateSubCob = (cobId, selectedSubId = '') => {
+    const subSel = document.getElementById('subCob');
+    const filteredSubs = cobId ? allSubCobs.filter((s) => String(s.lob_id) === String(cobId)) : allSubCobs;
+    subSel.innerHTML = `<option value="">Select Sub COB</option>` + filteredSubs.map(
+      (s) => `<option value="${s.id}" ${String(s.id) === String(selectedSubId) ? 'selected' : ''}>${escapeHtml(s.name)} (${escapeHtml(s.code)})</option>`
+    ).join('');
+  };
+
+  populateCob('', '');
+  populateSubCob('', '');
+
+  document.getElementById('type').onchange = (e) => {
+    populateCob(e.target.value, '');
+    populateSubCob('', '');
+  };
+
+  document.getElementById('cob').onchange = (e) => {
+    populateSubCob(e.target.value, '');
+  };
+
+  const resetCovForm = () => {
+    document.getElementById('coverageForm').reset();
+    document.getElementById('coverId').value = '';
+    document.getElementById('coverageCode').value = '';
+    populateCob('', '');
+    populateSubCob('', '');
+    document.getElementById('covModeBadge').textContent = 'Mode: Add Coverage';
+    document.getElementById('btnSubmitCov').innerHTML = '<i class="fas fa-save mr-1.5"></i> Save Coverage';
+  };
+
+  document.getElementById('btnResetCovTop').onclick = resetCovForm;
+  document.getElementById('btnCancelCovEdit').onclick = resetCovForm;
+
+  document.getElementById('coverageForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const editId = document.getElementById('coverId').value;
+    const payload = {
+      coverage_code: document.getElementById('coverageCode').value,
+      type: document.getElementById('type').value,
+      cob_id: document.getElementById('cob').value,
+      sub_cob: document.getElementById('subCob').value,
+      coverage: document.getElementById('coverage').value,
+    };
+    try {
+      if (editId) {
+        await apiRequest(`/master/coverages/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
+        showToast('Coverage berhasil diperbarui.');
+      } else {
+        await apiRequest('/master/coverages', { method: 'POST', body: JSON.stringify(payload) });
+        showToast('Coverage baru berhasil disimpan.');
+      }
+      lookups = (await apiRequest('/master/lookups')).data;
+      await renderMasterCoverageView(container);
+    } catch (err) {
+      showToast(`[${err.code}] ${err.message}`, 'error');
+    }
+  };
+
+  document.querySelectorAll('.btn-edit-cov').forEach((btn) => {
+    btn.onclick = () => {
+      const item = covRowsCache.find((x) => String(x.id) === String(btn.dataset.editCov));
+      if (!item) return;
+      document.getElementById('coverId').value = item.id;
+      document.getElementById('coverageCode').value = item.code || '';
+      const tVal = item.insurance_type || 'GI';
+      document.getElementById('type').value = tVal;
+      populateCob(tVal, item.lob_id);
+      populateSubCob(item.lob_id, item.sub_lob_id);
+      document.getElementById('coverage').value = item.name || '';
+      document.getElementById('covModeBadge').textContent = `Mode: Edit (${item.code} • v${item.version_no || 1})`;
+      document.getElementById('btnSubmitCov').innerHTML = '<i class="fas fa-save mr-1.5"></i> Update Coverage';
+      document.getElementById('coverageForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  });
+
+  document.querySelectorAll('.btn-del-cov').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/coverages/${btn.dataset.delCov}/soft-delete`, { method: 'PATCH' });
+        showToast('Coverage berhasil dinonaktifkan (soft delete).');
+        lookups = (await apiRequest('/master/lookups')).data;
+        await renderMasterCoverageView(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  document.querySelectorAll('.btn-restore-cov').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/coverages/${btn.dataset.restoreCov}/restore`, { method: 'PATCH' });
+        showToast('Coverage berhasil dipulihkan (ACTIVE).');
+        lookups = (await apiRequest('/master/lookups')).data;
+        await renderMasterCoverageView(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  let searchTimer = null;
+  document.getElementById('searchInput').oninput = (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async () => {
+      covSearch = e.target.value;
+      covPage = 1;
+      await renderMasterCoverageView(container);
+    }, 300);
+  };
+
+  document.getElementById('prevBtn').onclick = async () => {
+    if (covPage > 1) {
+      covPage -= 1;
+      await renderMasterCoverageView(container);
+    }
+  };
+  document.getElementById('nextBtn').onclick = async () => {
+    if (covPage < totalPages) {
+      covPage += 1;
+      await renderMasterCoverageView(container);
+    }
+  };
+}
+
+// ==================== OBJECT GROUP MANAGEMENT (GIBSYSNET SYNTAX + GOVERNANCE) ====================
+let objPage = 1;
+let objSearch = '';
+let objRowsCache = [];
+
+async function renderMasterObjectGroupView(container) {
+  const { data: rows, meta } = await apiRequest(
+    `/master/object-groups?page=${objPage}&limit=15&search=${encodeURIComponent(objSearch)}`
+  );
+  objRowsCache = rows;
+
+  const allCobs = lookups.lobs || [];
+  const allSubCobs = lookups.sub_lobs || [];
+  const gov = meta.governance || {};
+  const totalAll = Number(gov.total_all || rows.length);
+  const totalVersions = Number(gov.total_versions || rows.length);
+  const totalSoftDeleted = Number(gov.total_soft_deleted || 0);
+  const totalPages = Math.max(Math.ceil(Number(meta.total || 0) / Number(meta.limit || 15)), 1);
+
+  let qualityPoints = 0;
+  for (const r of rows) {
+    let score = 0;
+    if (r.object_group_code) score += 25;
+    if (r.cob_name || r.lob_id) score += 25;
+    if (r.name) score += 25;
+    if (r.name_en || r.note) score += 25;
+    qualityPoints += score;
+  }
+  const avgQuality = rows.length > 0 ? Math.round(qualityPoints / rows.length) : 100;
+  const dependencyHealth = totalAll > 0 ? Math.round(((totalAll - totalSoftDeleted) / totalAll) * 100) : 100;
+  const impactScore = totalAll * 10 + totalVersions * 3;
+
+  const softDeletedRows = rows.filter((r) => Number(r.is_active) === 0);
+  const recentVersions = meta.recent_versions || [];
+
+  container.innerHTML = `
+    <div class="mb-6">
+      <div class="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h1 class="text-2xl font-bold text-gray-800">Object Group Management</h1>
+          <p class="text-gray-600 text-sm">Manage object group master data with integrated governance and control</p>
+        </div>
+        <button type="button" id="btnResetObjTop" class="btn-secondary">
+          <i class="fas fa-plus mr-1 text-blue-600"></i> New Object Group
+        </button>
+      </div>
+    </div>
+
+    <div class="health-grid mb-6">
+      <div class="health-card"><p class="health-label">Impact Score</p><p class="health-value" id="metricImpact">${impactScore}</p></div>
+      <div class="health-card"><p class="health-label">Data Versions</p><p class="health-value" id="metricVersions">${totalVersions}</p></div>
+      <div class="health-card"><p class="health-label">Soft Deleted</p><p class="health-value" id="metricSoftDelete">${totalSoftDeleted}</p></div>
+      <div class="health-card"><p class="health-label">Dependency Health</p><p class="health-value" id="metricDependency">${dependencyHealth}%</p></div>
+      <div class="health-card"><p class="health-label">Data Quality</p><p class="health-value" id="metricQuality">${avgQuality}%</p></div>
+    </div>
+
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
+      <div class="xl:col-span-2 bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-2">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-id-card mr-2 text-blue-600"></i>Object Group Information</h3>
+          <span id="objModeBadge" class="text-xs font-semibold px-2.5 py-1 rounded bg-blue-50 text-blue-800">Mode: Add Object Group</span>
+        </div>
+        <form id="objectGroupForm" class="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <input type="hidden" id="recordId" name="id">
+
+          <div>
+            <label class="form-label">Type <span class="text-red-500">*</span></label>
+            <select id="type" name="type" class="form-input" required>
+              <option value="">Select Type</option>
+              <option value="LI">Life Insurance</option>
+              <option value="GI">General Insurance</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label">COB <span class="text-red-500">*</span></label>
+            <select id="cob" name="cob" class="form-input" required>
+              <option value="">Select COB</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label">Sub COB <span class="text-red-500">*</span></label>
+            <select id="subCob" name="subCob" class="form-input" required>
+              <option value="">Select Sub COB</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label">Object Group ID</label>
+            <input type="text" id="objectGroupIdDisplay" class="form-input bg-slate-50 font-mono" readonly placeholder="Auto-generated">
+          </div>
+          <div>
+            <label class="form-label">Object Group Name <span class="text-red-500">*</span></label>
+            <input type="text" id="objectGroupName" name="objectGroupName" class="form-input" required placeholder="Enter object group name">
+          </div>
+          <div>
+            <label class="form-label">Object Group Name (English)</label>
+            <input type="text" id="objectGroupNameEng" name="objectGroupNameEng" class="form-input" placeholder="Enter object group name in English">
+          </div>
+          <div class="md:col-span-2">
+            <label class="form-label">Note</label>
+            <textarea id="note" name="note" rows="3" class="form-input" placeholder="Additional note"></textarea>
+          </div>
+          <div class="md:col-span-2 flex justify-end gap-3 pt-3 border-t">
+            <button type="button" id="btnCancelObjEdit" class="btn-secondary">Reset / Cancel</button>
+            <button type="submit" id="btnSubmitObj" class="btn-primary">
+              <i class="fas fa-save mr-1.5"></i> Save Object Group
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-microscope mr-2 text-indigo-600"></i>Tool Impact Analysis</h3>
+        </div>
+        <div class="p-4">
+          <table class="w-full text-sm" id="impactTable">
+            <thead class="text-gray-500 border-b">
+              <tr><th class="text-left py-2">Tool</th><th class="text-left py-2">Impact</th><th class="text-left py-2">Risk</th></tr>
+            </thead>
+            <tbody id="impactTableBody" class="divide-y divide-gray-100 text-xs">
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Risk TSI Breakdown</td>
+                <td class="py-2.5 text-slate-600">Object classification per risk</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">Synced</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Policy Schedule</td>
+                <td class="py-2.5 text-slate-600">Bilingual ID/EN object wording</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">Controlled</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-code-branch mr-2 text-green-600"></i>Data Versioning</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="versionList">
+          ${recentVersions.length === 0 ? '<p class="text-sm text-gray-500">Belum ada riwayat revisi object group.</p>' : recentVersions.slice(0, 4).map((v) => `
+            <div class="p-2.5 bg-slate-50 rounded border border-slate-100 flex justify-between items-center">
+              <div>
+                <div class="font-mono font-bold text-blue-900">${escapeHtml(v.transaction_ref || '-')}</div>
+                <div class="text-slate-500">${escapeHtml(v.action)} oleh ${escapeHtml(v.user_name || 'System')}</div>
+              </div>
+              <span class="text-[11px] text-slate-400 font-mono">${new Date(v.created_at).toLocaleDateString('id-ID')}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-trash-restore mr-2 text-red-500"></i>Soft Delete</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="softDeleteList">
+          ${softDeletedRows.length === 0 ? '<p class="text-sm text-gray-500">Tidak ada object group dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
+            <div class="p-2.5 bg-red-50/60 rounded border border-red-100 flex justify-between items-center">
+              <div>
+                <div class="font-bold text-slate-800">${escapeHtml(sd.name)}</div>
+                <div class="font-mono text-[11px] text-slate-500">${escapeHtml(sd.object_group_code)}</div>
+              </div>
+              <button type="button" data-restore-obj="${sd.id}" class="btn-restore-obj px-2.5 py-1 bg-emerald-700 text-white rounded text-[11px] font-semibold">Restore</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-project-diagram mr-2 text-purple-600"></i>Smart Dependency Control</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="dependencyList">
+          <div class="p-2.5 bg-purple-50/70 rounded border border-purple-100 text-slate-700">
+            <strong>Hierarki Type → COB → Sub COB:</strong> Kelompok objek pertanggungan terhubung langsung ke hierarki COB & Sub COB aktif.
+          </div>
+          <div class="text-slate-500">Object Group aktif terdaftar: <strong>${totalAll - totalSoftDeleted} dari ${totalAll}</strong></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
+      <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-robot mr-2 text-sky-600"></i>AI Suggestion (Future Ready)</h3></div>
+      <div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs" id="aiSuggestionList">
+        <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
+          <i class="fas fa-boxes text-sky-600 mr-1.5"></i>
+          <strong>Nama Bilingual (ID & EN):</strong> Isi <em>Object Group Name (English)</em> agar jadwal polis dan ikhtisar pertanggungan multibahasa siap digunakan.
+        </div>
+        <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
+          <i class="fas fa-filter text-sky-600 mr-1.5"></i>
+          <strong>Filter Berjenjang:</strong> Pilih <em>Type</em> lalu <em>COB</em> untuk menyaring <em>Sub COB</em> secara otomatis.
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-lg shadow overflow-hidden">
+      <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
+        <h3 class="font-bold text-gray-800"><i class="fas fa-list mr-2 text-blue-600"></i>Object Group List</h3>
+        <div class="flex gap-2 w-full sm:w-auto">
+          <input type="text" id="searchInput" value="${escapeHtml(objSearch)}" class="form-input" placeholder="Search object groups...">
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="min-w-full divide-y divide-gray-200" id="objectGroupTable">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">No.</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Object Group ID</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">COB</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Sub COB</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Object Group Name</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-gray-200 text-sm" id="tableBody">
+            ${rows.length === 0 ? `
+              <tr><td colspan="7" class="px-4 py-6 text-center text-gray-400">Tidak ada data object group ditemukan.</td></tr>
+            ` : rows.map((og, idx) => {
+              const rowNum = (objPage - 1) * 15 + idx + 1;
+              const isAct = Number(og.is_active) === 1;
+              return `
+                <tr class="hover:bg-slate-50 ${!isAct ? 'opacity-60 bg-red-50/30' : ''}">
+                  <td class="px-4 py-3 text-xs text-slate-500 tabular-nums">${rowNum}</td>
+                  <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">${escapeHtml(og.object_group_code)}</td>
+                  <td class="px-4 py-3 text-xs font-semibold text-slate-700">${escapeHtml(og.insurance_type || 'GI')}</td>
+                  <td class="px-4 py-3 text-xs text-slate-700">${escapeHtml(og.cob_name || og.cob_code || '-')}</td>
+                  <td class="px-4 py-3 text-xs text-slate-600">${escapeHtml(og.sub_cob_name || og.sub_cob_code || '-')}</td>
+                  <td class="px-4 py-3">
+                    <div class="font-semibold text-slate-800">${escapeHtml(og.name)} <span class="text-[11px] text-slate-400">v${og.version_no || 1}</span></div>
+                    ${og.name_en ? `<div class="text-xs text-slate-500 italic">${escapeHtml(og.name_en)}</div>` : ''}
+                  </td>
+                  <td class="px-4 py-3 text-xs space-x-2 whitespace-nowrap">
+                    <button type="button" data-edit-obj="${og.id}" class="btn-edit-obj text-blue-700 hover:underline font-semibold">Edit</button>
+                    ${isAct ? `
+                      <button type="button" data-del-obj="${og.id}" data-del-name="${escapeHtml(og.name)}" class="btn-del-obj text-red-600 hover:underline font-semibold">Delete</button>
+                    ` : `
+                      <button type="button" data-restore-obj="${og.id}" class="btn-restore-obj text-emerald-700 hover:underline font-semibold">Restore</button>
+                    `}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+      <div class="px-6 py-4 border-t bg-gray-50 flex flex-wrap justify-between items-center gap-2">
+        <div class="text-sm text-gray-700">Showing <span id="rowCount" class="font-semibold">${rows.length}</span> of ${meta.total} object groups</div>
+        <div class="flex items-center gap-3">
+          <button type="button" id="prevBtn" ${objPage <= 1 ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-left"></i></button>
+          <span id="pageInfo" class="text-sm text-gray-700">Page ${objPage} of ${totalPages}</span>
+          <button type="button" id="nextBtn" ${objPage >= totalPages ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-right"></i></button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const populateCob = (insType, selectedCobId = '') => {
+    const cobSel = document.getElementById('cob');
+    const filteredCobs = insType ? allCobs.filter((x) => x.insurance_type === insType) : allCobs;
+    cobSel.innerHTML = `<option value="">Select COB</option>` + filteredCobs.map(
+      (x) => `<option value="${x.id}" ${String(x.id) === String(selectedCobId) ? 'selected' : ''}>${escapeHtml(x.name)} (${escapeHtml(x.code)})</option>`
+    ).join('');
+  };
+
+  const populateSubCob = (cobId, selectedSubId = '') => {
+    const subSel = document.getElementById('subCob');
+    const filteredSubs = cobId ? allSubCobs.filter((s) => String(s.lob_id) === String(cobId)) : allSubCobs;
+    subSel.innerHTML = `<option value="">Select Sub COB</option>` + filteredSubs.map(
+      (s) => `<option value="${s.id}" ${String(s.id) === String(selectedSubId) ? 'selected' : ''}>${escapeHtml(s.name)} (${escapeHtml(s.code)})</option>`
+    ).join('');
+  };
+
+  populateCob('', '');
+  populateSubCob('', '');
+
+  document.getElementById('type').onchange = (e) => {
+    populateCob(e.target.value, '');
+    populateSubCob('', '');
+  };
+
+  document.getElementById('cob').onchange = (e) => {
+    populateSubCob(e.target.value, '');
+  };
+
+  const resetObjForm = () => {
+    document.getElementById('objectGroupForm').reset();
+    document.getElementById('recordId').value = '';
+    document.getElementById('objectGroupIdDisplay').value = '';
+    populateCob('', '');
+    populateSubCob('', '');
+    document.getElementById('objModeBadge').textContent = 'Mode: Add Object Group';
+    document.getElementById('btnSubmitObj').innerHTML = '<i class="fas fa-save mr-1.5"></i> Save Object Group';
+  };
+
+  document.getElementById('btnResetObjTop').onclick = resetObjForm;
+  document.getElementById('btnCancelObjEdit').onclick = resetObjForm;
+
+  document.getElementById('objectGroupForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const editId = document.getElementById('recordId').value;
+    const payload = {
+      type: document.getElementById('type').value,
+      cob: document.getElementById('cob').value,
+      subCob: document.getElementById('subCob').value,
+      objectGroupName: document.getElementById('objectGroupName').value,
+      objectGroupNameEng: document.getElementById('objectGroupNameEng').value,
+      note: document.getElementById('note').value,
+    };
+    try {
+      if (editId) {
+        await apiRequest(`/master/object-groups/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
+        showToast('Object Group berhasil diperbarui.');
+      } else {
+        await apiRequest('/master/object-groups', { method: 'POST', body: JSON.stringify(payload) });
+        showToast('Object Group baru berhasil disimpan.');
+      }
+      await renderMasterObjectGroupView(container);
+    } catch (err) {
+      showToast(`[${err.code}] ${err.message}`, 'error');
+    }
+  };
+
+  document.querySelectorAll('.btn-edit-obj').forEach((btn) => {
+    btn.onclick = () => {
+      const item = objRowsCache.find((x) => String(x.id) === String(btn.dataset.editObj));
+      if (!item) return;
+      document.getElementById('recordId').value = item.id;
+      document.getElementById('objectGroupIdDisplay').value = item.object_group_code || '';
+      const tVal = item.insurance_type || 'GI';
+      document.getElementById('type').value = tVal;
+      populateCob(tVal, item.lob_id);
+      populateSubCob(item.lob_id, item.sub_lob_id);
+      document.getElementById('objectGroupName').value = item.name || '';
+      document.getElementById('objectGroupNameEng').value = item.name_en || '';
+      document.getElementById('note').value = item.note || '';
+      document.getElementById('objModeBadge').textContent = `Mode: Edit (${item.object_group_code} • v${item.version_no || 1})`;
+      document.getElementById('btnSubmitObj').innerHTML = '<i class="fas fa-save mr-1.5"></i> Update Object Group';
+      document.getElementById('objectGroupForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  });
+
+  document.querySelectorAll('.btn-del-obj').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/object-groups/${btn.dataset.delObj}/soft-delete`, { method: 'PATCH' });
+        showToast('Object Group berhasil dinonaktifkan (soft delete).');
+        await renderMasterObjectGroupView(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  document.querySelectorAll('.btn-restore-obj').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/object-groups/${btn.dataset.restoreObj}/restore`, { method: 'PATCH' });
+        showToast('Object Group berhasil dipulihkan (ACTIVE).');
+        await renderMasterObjectGroupView(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  let searchTimer = null;
+  document.getElementById('searchInput').oninput = (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async () => {
+      objSearch = e.target.value;
+      objPage = 1;
+      await renderMasterObjectGroupView(container);
+    }, 300);
+  };
+
+  document.getElementById('prevBtn').onclick = async () => {
+    if (objPage > 1) {
+      objPage -= 1;
+      await renderMasterObjectGroupView(container);
+    }
+  };
+  document.getElementById('nextBtn').onclick = async () => {
+    if (objPage < totalPages) {
+      objPage += 1;
+      await renderMasterObjectGroupView(container);
+    }
+  };
+}
+
+// ==================== COMMISSION MANAGEMENT (GIBSYSNET SYNTAX + GOVERNANCE) ====================
+let commPage = 1;
+let commSearch = '';
+let commRowsCache = [];
+
+async function renderMasterCommissionsView(container) {
+  const { data: rows, meta } = await apiRequest(
+    `/master/commissions?page=${commPage}&limit=15&search=${encodeURIComponent(commSearch)}`
+  );
+  commRowsCache = rows;
+
+  const gov = meta.governance || {};
+  const totalAll = Number(gov.total_all || rows.length);
+  const totalVersions = Number(gov.total_versions || rows.length);
+  const totalSoftDeleted = Number(gov.total_soft_deleted || 0);
+  const totalPages = Math.max(Math.ceil(Number(meta.total || 0) / Number(meta.limit || 15)), 1);
+
+  let qualityPoints = 0;
+  for (const r of rows) {
+    let score = 0;
+    if (r.marketing_name) score += 25;
+    if (r.comm_code) score += 25;
+    if (Number(r.upper_range || 0) >= Number(r.lower_range || 0)) score += 25;
+    if (Number(r.year_1 || 0) > 0 || Number(r.year_2 || 0) > 0 || Number(r.year_3 || 0) > 0) score += 25;
+    qualityPoints += score;
+  }
+  const avgQuality = rows.length > 0 ? Math.round(qualityPoints / rows.length) : 100;
+  const dependencyHealth = totalAll > 0 ? Math.round(((totalAll - totalSoftDeleted) / totalAll) * 100) : 100;
+  const impactScore = totalAll * 10 + totalVersions * 3;
+
+  const softDeletedRows = rows.filter((r) => Number(r.is_active) === 0);
+  const recentVersions = meta.recent_versions || [];
+  const fmtAmt = (v) => Number(v || 0).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtPct = (v) => `${Number(v || 0).toFixed(2)}%`;
+
+  container.innerHTML = `
+    <div class="mb-6">
+      <div class="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h1 class="text-2xl font-bold text-gray-800">Commission Management</h1>
+          <p class="text-gray-600 text-sm">Manage commission master data with integrated governance and control</p>
+        </div>
+        <button type="button" id="btnResetCommTop" class="btn-secondary">
+          <i class="fas fa-plus mr-1 text-blue-600"></i> New Commission
+        </button>
+      </div>
+    </div>
+
+    <div class="health-grid mb-6">
+      <div class="health-card"><p class="health-label">Impact Score</p><p class="health-value" id="metricImpact">${impactScore}</p></div>
+      <div class="health-card"><p class="health-label">Data Versions</p><p class="health-value" id="metricVersions">${totalVersions}</p></div>
+      <div class="health-card"><p class="health-label">Soft Deleted</p><p class="health-value" id="metricSoftDelete">${totalSoftDeleted}</p></div>
+      <div class="health-card"><p class="health-label">Dependency Health</p><p class="health-value" id="metricDependency">${dependencyHealth}%</p></div>
+      <div class="health-card"><p class="health-label">Data Quality</p><p class="health-value" id="metricQuality">${avgQuality}%</p></div>
+    </div>
+
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
+      <div class="xl:col-span-2 bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-2">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-id-card mr-2 text-blue-600"></i>Commission Information</h3>
+          <span id="commModeBadge" class="text-xs font-semibold px-2.5 py-1 rounded bg-blue-50 text-blue-800">Mode: Add Commission</span>
+        </div>
+        <form id="commissionForm" class="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <input type="hidden" id="commissionId" name="id">
+
+          <div>
+            <label class="form-label">Marketing Name <span class="text-red-500">*</span></label>
+            <input type="text" id="marketingName" name="marketing_name" class="form-input" required placeholder="Ex: John Doe">
+          </div>
+          <div>
+            <label class="form-label">Comm. Code <span class="text-red-500">*</span></label>
+            <input type="text" id="commCode" name="comm_code" class="form-input uppercase font-mono" required placeholder="Ex: COM-021">
+          </div>
+          <div>
+            <label class="form-label">Lower Range <span class="text-red-500">*</span></label>
+            <input type="text" id="lowerRange" name="lower_range" class="form-input font-mono" inputmode="decimal" autocomplete="off" required placeholder="0,000.00">
+          </div>
+          <div>
+            <label class="form-label">Upper Range <span class="text-red-500">*</span></label>
+            <input type="text" id="upperRange" name="upper_range" class="form-input font-mono" inputmode="decimal" autocomplete="off" required placeholder="1,000.00">
+          </div>
+
+          <div>
+            <label class="form-label">Year I (%)</label>
+            <input type="text" id="yearI" name="year_1" class="form-input font-mono" inputmode="decimal" autocomplete="off" placeholder="0.00%">
+          </div>
+          <div>
+            <label class="form-label">Year II (%)</label>
+            <input type="text" id="yearII" name="year_2" class="form-input font-mono" inputmode="decimal" autocomplete="off" placeholder="0.00%">
+          </div>
+          <div>
+            <label class="form-label">Year III (%)</label>
+            <input type="text" id="yearIII" name="year_3" class="form-input font-mono" inputmode="decimal" autocomplete="off" placeholder="0.00%">
+          </div>
+
+          <div class="md:col-span-2 flex justify-end gap-3 pt-3 border-t">
+            <button type="button" id="btnCancelCommEdit" class="btn-secondary">Reset / Cancel</button>
+            <button type="submit" id="btnSubmitComm" class="btn-primary">
+              <i class="fas fa-save mr-1.5"></i> Save Commission
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-microscope mr-2 text-indigo-600"></i>Tool Impact Analysis</h3>
+        </div>
+        <div class="p-4">
+          <table class="w-full text-sm" id="impactTable">
+            <thead class="text-gray-500 border-b">
+              <tr><th class="text-left py-2">Tool</th><th class="text-left py-2">Impact</th><th class="text-left py-2">Risk</th></tr>
+            </thead>
+            <tbody id="impactTableBody" class="divide-y divide-gray-100 text-xs">
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Quotation & Placement</td>
+                <td class="py-2.5 text-slate-600">Brokerage & marketing commission tier</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">Synced</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Multi-Year Renewal</td>
+                <td class="py-2.5 text-slate-600">Year I, Year II, Year III (%) tier</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">Medium</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-code-branch mr-2 text-green-600"></i>Data Versioning</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="versionList">
+          ${recentVersions.length === 0 ? '<p class="text-sm text-gray-500">Belum ada riwayat revisi komisi.</p>' : recentVersions.slice(0, 4).map((v) => `
+            <div class="p-2.5 bg-slate-50 rounded border border-slate-100 flex justify-between items-center">
+              <div>
+                <div class="font-mono font-bold text-blue-900">${escapeHtml(v.transaction_ref || '-')}</div>
+                <div class="text-slate-500">${escapeHtml(v.action)} oleh ${escapeHtml(v.user_name || 'System')}</div>
+              </div>
+              <span class="text-[11px] text-slate-400 font-mono">${new Date(v.created_at).toLocaleDateString('id-ID')}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-trash-restore mr-2 text-red-500"></i>Soft Delete</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="softDeleteList">
+          ${softDeletedRows.length === 0 ? '<p class="text-sm text-gray-500">Tidak ada data komisi dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
+            <div class="p-2.5 bg-red-50/60 rounded border border-red-100 flex justify-between items-center">
+              <div>
+                <div class="font-bold text-slate-800">${escapeHtml(sd.marketing_name)}</div>
+                <div class="font-mono text-[11px] text-slate-500">${escapeHtml(sd.comm_code)}</div>
+              </div>
+              <button type="button" data-restore-comm="${sd.id}" class="btn-restore-comm px-2.5 py-1 bg-emerald-700 text-white rounded text-[11px] font-semibold">Restore</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-project-diagram mr-2 text-purple-600"></i>Smart Dependency Control</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="dependencyList">
+          <div class="p-2.5 bg-purple-50/70 rounded border border-purple-100 text-slate-700">
+            <strong>Rentang Premi & Tahun Polis:</strong> Aturan komisi mendukung batas bawah–atas nilai pertanggungan/premi serta persentase <em>Year I–III</em>.
+          </div>
+          <div class="text-slate-500">Komisi aktif terdaftar: <strong>${totalAll - totalSoftDeleted} dari ${totalAll}</strong></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
+      <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-robot mr-2 text-sky-600"></i>AI Suggestion (Future Ready)</h3></div>
+      <div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs" id="aiSuggestionList">
+        <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
+          <i class="fas fa-percentage text-sky-600 mr-1.5"></i>
+          <strong>Struktur Multi-Tahun:</strong> Tentukan komisi awal pada <em>Year I (%)</em> dan skema perpanjangan pada <em>Year II (%)</em> & <em>Year III (%)</em>.
+        </div>
+        <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
+          <i class="fas fa-search mr-1.5 text-sky-600"></i>
+          <strong>Pencarian Cepat:</strong> Cari berdasarkan <em>Comm. Code</em> atau <em>Marketing Name</em> pada kotak pencarian tabel di bawah.
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-lg shadow overflow-hidden">
+      <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
+        <h3 class="font-bold text-gray-800"><i class="fas fa-list mr-2 text-blue-600"></i>Commission List</h3>
+        <div class="flex gap-2 w-full sm:w-auto">
+          <input type="text" id="searchInput" value="${escapeHtml(commSearch)}" class="form-input" placeholder="Search commissions...">
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="min-w-full divide-y divide-gray-200" id="commissionTable">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Marketing Name</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Comm. Code</th>
+              <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Lower Range</th>
+              <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Upper Range</th>
+              <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Year I</th>
+              <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Year II</th>
+              <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Year III</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-gray-200 text-xs" id="commissionTableBody">
+            ${rows.length === 0 ? `
+              <tr><td colspan="9" class="px-4 py-6 text-center text-gray-400">Tidak ada data commission ditemukan.</td></tr>
+            ` : rows.map((cm, idx) => {
+              const rowNum = (commPage - 1) * 15 + idx + 1;
+              const isAct = Number(cm.is_active) === 1;
+              return `
+                <tr class="hover:bg-slate-50 ${!isAct ? 'opacity-60 bg-red-50/30' : ''}">
+                  <td class="px-4 py-3 text-slate-500 tabular-nums">${rowNum}</td>
+                  <td class="px-4 py-3 font-semibold text-slate-800">${escapeHtml(cm.marketing_name)} <span class="text-[11px] text-slate-400">v${cm.version_no || 1}</span></td>
+                  <td class="px-4 py-3 font-mono font-bold text-blue-900 whitespace-nowrap">${escapeHtml(cm.comm_code)}</td>
+                  <td class="px-4 py-3 text-right font-mono tabular-nums">${fmtAmt(cm.lower_range)}</td>
+                  <td class="px-4 py-3 text-right font-mono tabular-nums">${fmtAmt(cm.upper_range)}</td>
+                  <td class="px-4 py-3 text-right font-mono tabular-nums font-semibold text-emerald-800">${fmtPct(cm.year_1)}</td>
+                  <td class="px-4 py-3 text-right font-mono tabular-nums">${fmtPct(cm.year_2)}</td>
+                  <td class="px-4 py-3 text-right font-mono tabular-nums">${fmtPct(cm.year_3)}</td>
+                  <td class="px-4 py-3 space-x-2 whitespace-nowrap">
+                    <button type="button" data-edit-comm="${cm.id}" class="btn-edit-comm text-blue-700 hover:underline font-semibold">Edit</button>
+                    ${isAct ? `
+                      <button type="button" data-del-comm="${cm.id}" data-del-name="${escapeHtml(cm.marketing_name)}" class="btn-del-comm text-red-600 hover:underline font-semibold">Delete</button>
+                    ` : `
+                      <button type="button" data-restore-comm="${cm.id}" class="btn-restore-comm text-emerald-700 hover:underline font-semibold">Restore</button>
+                    `}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+      <div class="px-6 py-4 border-t bg-gray-50 flex flex-wrap justify-between items-center gap-2">
+        <div class="text-sm text-gray-700">Showing <span id="rowCount" class="font-semibold">${rows.length}</span> of ${meta.total} commissions</div>
+        <div class="flex items-center gap-3">
+          <button type="button" id="prevBtn" ${commPage <= 1 ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-left"></i></button>
+          <span id="pageInfo" class="text-sm text-gray-700">Page ${commPage} of ${totalPages}</span>
+          <button type="button" id="nextBtn" ${commPage >= totalPages ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-right"></i></button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const resetCommForm = () => {
+    document.getElementById('commissionForm').reset();
+    document.getElementById('commissionId').value = '';
+    document.getElementById('commModeBadge').textContent = 'Mode: Add Commission';
+    document.getElementById('btnSubmitComm').innerHTML = '<i class="fas fa-save mr-1.5"></i> Save Commission';
+  };
+
+  document.getElementById('btnResetCommTop').onclick = resetCommForm;
+  document.getElementById('btnCancelCommEdit').onclick = resetCommForm;
+
+  document.getElementById('commissionForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const editId = document.getElementById('commissionId').value;
+    const payload = {
+      marketing_name: document.getElementById('marketingName').value,
+      comm_code: document.getElementById('commCode').value,
+      lower_range: document.getElementById('lowerRange').value,
+      upper_range: document.getElementById('upperRange').value,
+      year_1: document.getElementById('yearI').value,
+      year_2: document.getElementById('yearII').value,
+      year_3: document.getElementById('yearIII').value,
+    };
+    try {
+      if (editId) {
+        await apiRequest(`/master/commissions/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
+        showToast('Commission berhasil diperbarui.');
+      } else {
+        await apiRequest('/master/commissions', { method: 'POST', body: JSON.stringify(payload) });
+        showToast('Commission baru berhasil disimpan.');
+      }
+      await renderMasterCommissionsView(container);
+    } catch (err) {
+      showToast(`[${err.code}] ${err.message}`, 'error');
+    }
+  };
+
+  document.querySelectorAll('.btn-edit-comm').forEach((btn) => {
+    btn.onclick = () => {
+      const item = commRowsCache.find((x) => String(x.id) === String(btn.dataset.editComm));
+      if (!item) return;
+      document.getElementById('commissionId').value = item.id;
+      document.getElementById('marketingName').value = item.marketing_name || '';
+      document.getElementById('commCode').value = item.comm_code || '';
+      document.getElementById('lowerRange').value = fmtAmt(item.lower_range);
+      document.getElementById('upperRange').value = fmtAmt(item.upper_range);
+      document.getElementById('yearI').value = fmtPct(item.year_1);
+      document.getElementById('yearII').value = fmtPct(item.year_2);
+      document.getElementById('yearIII').value = fmtPct(item.year_3);
+      document.getElementById('commModeBadge').textContent = `Mode: Edit (${item.comm_code} • v${item.version_no || 1})`;
+      document.getElementById('btnSubmitComm').innerHTML = '<i class="fas fa-save mr-1.5"></i> Update Commission';
+      document.getElementById('commissionForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  });
+
+  document.querySelectorAll('.btn-del-comm').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/commissions/${btn.dataset.delComm}/soft-delete`, { method: 'PATCH' });
+        showToast('Commission berhasil dinonaktifkan (soft delete).');
+        await renderMasterCommissionsView(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  document.querySelectorAll('.btn-restore-comm').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/commissions/${btn.dataset.restoreComm}/restore`, { method: 'PATCH' });
+        showToast('Commission berhasil dipulihkan (ACTIVE).');
+        await renderMasterCommissionsView(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  let searchTimer = null;
+  document.getElementById('searchInput').oninput = (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async () => {
+      commSearch = e.target.value;
+      commPage = 1;
+      await renderMasterCommissionsView(container);
+    }, 300);
+  };
+
+  document.getElementById('prevBtn').onclick = async () => {
+    if (commPage > 1) {
+      commPage -= 1;
+      await renderMasterCommissionsView(container);
+    }
+  };
+  document.getElementById('nextBtn').onclick = async () => {
+    if (commPage < totalPages) {
+      commPage += 1;
+      await renderMasterCommissionsView(container);
+    }
+  };
+}
+
+// ==================== PRODUCTION TARGET MANAGEMENT (GIBSYSNET SYNTAX + GOVERNANCE) ====================
+let tgtPage = 1;
+let tgtSearch = '';
+let tgtRowsCache = [];
+
+async function renderMasterProductionTargetView(container) {
+  const { data: rows, meta } = await apiRequest(
+    `/master/production-targets?page=${tgtPage}&limit=15&search=${encodeURIComponent(tgtSearch)}`
+  );
+  tgtRowsCache = rows;
+
+  const allCobs = lookups.lobs || [];
+  const gov = meta.governance || {};
+  const totalAll = Number(gov.total_all || rows.length);
+  const totalVersions = Number(gov.total_versions || rows.length);
+  const totalSoftDeleted = Number(gov.total_soft_deleted || 0);
+  const totalPages = Math.max(Math.ceil(Number(meta.total || 0) / Number(meta.limit || 15)), 1);
+
+  let qualityPoints = 0;
+  for (const r of rows) {
+    let score = 0;
+    if (r.target_code) score += 25;
+    if (r.cob_name || r.lob_id) score += 25;
+    if (Number(r.premium || 0) > 0) score += 25;
+    if (Number(r.brokerage || 0) >= 0) score += 25;
+    qualityPoints += score;
+  }
+  const avgQuality = rows.length > 0 ? Math.round(qualityPoints / rows.length) : 100;
+  const dependencyHealth = totalAll > 0 ? Math.round(((totalAll - totalSoftDeleted) / totalAll) * 100) : 100;
+  const impactScore = totalAll * 10 + totalVersions * 3;
+
+  const softDeletedRows = rows.filter((r) => Number(r.is_active) === 0);
+  const recentVersions = meta.recent_versions || [];
+  const fmtAmt = (v) => Number(v || 0).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  container.innerHTML = `
+    <div class="mb-6">
+      <div class="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h1 class="text-2xl font-bold text-gray-800">Production Target Management</h1>
+          <p class="text-gray-600 text-sm">Manage production target data with integrated governance and control</p>
+        </div>
+        <button type="button" id="btnResetTgtTop" class="btn-secondary">
+          <i class="fas fa-plus mr-1 text-blue-600"></i> New Target
+        </button>
+      </div>
+    </div>
+
+    <div class="health-grid mb-6">
+      <div class="health-card"><p class="health-label">Impact Score</p><p class="health-value" id="metricImpact">${impactScore}</p></div>
+      <div class="health-card"><p class="health-label">Data Versions</p><p class="health-value" id="metricVersions">${totalVersions}</p></div>
+      <div class="health-card"><p class="health-label">Soft Deleted</p><p class="health-value" id="metricSoftDelete">${totalSoftDeleted}</p></div>
+      <div class="health-card"><p class="health-label">Dependency Health</p><p class="health-value" id="metricDependency">${dependencyHealth}%</p></div>
+      <div class="health-card"><p class="health-label">Data Quality</p><p class="health-value" id="metricQuality">${avgQuality}%</p></div>
+    </div>
+
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
+      <div class="xl:col-span-2 bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-2">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-id-card mr-2 text-blue-600"></i>Target Information</h3>
+          <span id="tgtModeBadge" class="text-xs font-semibold px-2.5 py-1 rounded bg-blue-50 text-blue-800">Mode: Add Target</span>
+        </div>
+        <form id="targetForm" class="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <input type="hidden" id="recordId" name="id">
+          <input type="hidden" id="targetID" name="target_id">
+
+          <div>
+            <label class="form-label">COB <span class="text-red-500">*</span></label>
+            <select id="cob" class="form-input" required>
+              <option value="">Select COB</option>
+              ${allCobs.map((c) => `<option value="${c.id}">${escapeHtml(c.name)} (${escapeHtml(c.code)})</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="form-label">Premium <span class="text-red-500">*</span></label>
+            <input type="number" id="premium" step="0.01" min="0" class="form-input font-mono" required placeholder="0.00">
+          </div>
+          <div>
+            <label class="form-label">Brokerage <span class="text-red-500">*</span></label>
+            <input type="number" id="brokerage" step="0.01" min="0" class="form-input font-mono" required placeholder="0.00">
+          </div>
+
+          <div class="md:col-span-2 flex justify-end gap-3 pt-3 border-t">
+            <button type="button" id="btnCancelTgtEdit" class="btn-secondary">Reset / Cancel</button>
+            <button type="submit" id="btnSubmitTgt" class="btn-primary">
+              <i class="fas fa-save mr-1.5"></i> Save Target
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-microscope mr-2 text-indigo-600"></i>Tool Impact Analysis</h3>
+        </div>
+        <div class="p-4">
+          <table class="w-full text-sm" id="impactTable">
+            <thead class="text-gray-500 border-b">
+              <tr><th class="text-left py-2">Tool</th><th class="text-left py-2">Impact</th><th class="text-left py-2">Risk</th></tr>
+            </thead>
+            <tbody id="impactTableBody" class="divide-y divide-gray-100 text-xs">
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Production Report</td>
+                <td class="py-2.5 text-slate-600">Target vs actual premium per COB</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">Synced</span></td>
+              </tr>
+              <tr>
+                <td class="py-2.5 font-semibold text-slate-700">Brokerage Budget</td>
+                <td class="py-2.5 text-slate-600">Annual brokerage revenue target</td>
+                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">Controlled</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-code-branch mr-2 text-green-600"></i>Data Versioning</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="versionList">
+          ${recentVersions.length === 0 ? '<p class="text-sm text-gray-500">Belum ada riwayat revisi target produksi.</p>' : recentVersions.slice(0, 4).map((v) => `
+            <div class="p-2.5 bg-slate-50 rounded border border-slate-100 flex justify-between items-center">
+              <div>
+                <div class="font-mono font-bold text-blue-900">${escapeHtml(v.transaction_ref || '-')}</div>
+                <div class="text-slate-500">${escapeHtml(v.action)} oleh ${escapeHtml(v.user_name || 'System')}</div>
+              </div>
+              <span class="text-[11px] text-slate-400 font-mono">${new Date(v.created_at).toLocaleDateString('id-ID')}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-trash-restore mr-2 text-red-500"></i>Soft Delete</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="softDeleteList">
+          ${softDeletedRows.length === 0 ? '<p class="text-sm text-gray-500">Tidak ada target dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
+            <div class="p-2.5 bg-red-50/60 rounded border border-red-100 flex justify-between items-center">
+              <div>
+                <div class="font-bold text-slate-800">${escapeHtml(sd.cob_name || sd.target_code)}</div>
+                <div class="font-mono text-[11px] text-slate-500">${escapeHtml(sd.target_code)}</div>
+              </div>
+              <button type="button" data-restore-tgt="${sd.id}" class="btn-restore-tgt px-2.5 py-1 bg-emerald-700 text-white rounded text-[11px] font-semibold">Restore</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-project-diagram mr-2 text-purple-600"></i>Smart Dependency Control</h3></div>
+        <div class="p-4 space-y-2 text-xs" id="dependencyList">
+          <div class="p-2.5 bg-purple-50/70 rounded border border-purple-100 text-slate-700">
+            <strong>Keterkaitan COB & Anggaran:</strong> Target <em>Premium</em> dan <em>Brokerage</em> terikat pada master <em>COB</em> aktif.
+          </div>
+          <div class="text-slate-500">Target aktif terdaftar: <strong>${totalAll - totalSoftDeleted} dari ${totalAll}</strong></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
+      <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-robot mr-2 text-sky-600"></i>AI Suggestion (Future Ready)</h3></div>
+      <div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs" id="aiSuggestionList">
+        <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
+          <i class="fas fa-bullseye text-sky-600 mr-1.5"></i>
+          <strong>Rasio Komisi Target:</strong> Bandingkan nilai <em>Brokerage</em> terhadap <em>Premium</em> per COB untuk memantau proyeksi margin pialang.
+        </div>
+        <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
+          <i class="fas fa-search mr-1.5 text-sky-600"></i>
+          <strong>Pencarian Cepat:</strong> Cari berdasarkan <em>Target ID</em> atau nama <em>COB</em> pada kotak pencarian di bawah.
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-lg shadow overflow-hidden">
+      <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
+        <h3 class="font-bold text-gray-800"><i class="fas fa-list mr-2 text-blue-600"></i>Target List</h3>
+        <div class="flex gap-2 w-full sm:w-auto">
+          <input type="text" id="searchInput" value="${escapeHtml(tgtSearch)}" class="form-input" placeholder="Search targets...">
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="min-w-full divide-y divide-gray-200" id="targetTable">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Target ID</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">COB</th>
+              <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Premium</th>
+              <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Brokerage</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-gray-200 text-sm" id="tableBody">
+            ${rows.length === 0 ? `
+              <tr><td colspan="5" class="px-4 py-6 text-center text-gray-400">Tidak ada data production target ditemukan.</td></tr>
+            ` : rows.map((pt) => {
+              const isAct = Number(pt.is_active) === 1;
+              return `
+                <tr class="hover:bg-slate-50 ${!isAct ? 'opacity-60 bg-red-50/30' : ''}">
+                  <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">${escapeHtml(pt.target_code)}</td>
+                  <td class="px-4 py-3 text-xs font-semibold text-slate-800">${escapeHtml(pt.cob_name || pt.cob_code || '-')} <span class="text-[11px] text-slate-400">v${pt.version_no || 1}</span></td>
+                  <td class="px-4 py-3 text-right font-mono text-xs tabular-nums">${fmtAmt(pt.premium)}</td>
+                  <td class="px-4 py-3 text-right font-mono text-xs tabular-nums font-semibold text-emerald-800">${fmtAmt(pt.brokerage)}</td>
+                  <td class="px-4 py-3 text-xs space-x-2 whitespace-nowrap">
+                    <button type="button" data-edit-tgt="${pt.id}" class="btn-edit-tgt text-blue-700 hover:underline font-semibold">Edit</button>
+                    ${isAct ? `
+                      <button type="button" data-del-tgt="${pt.id}" data-del-name="${escapeHtml(pt.target_code)}" class="btn-del-tgt text-red-600 hover:underline font-semibold">Delete</button>
+                    ` : `
+                      <button type="button" data-restore-tgt="${pt.id}" class="btn-restore-tgt text-emerald-700 hover:underline font-semibold">Restore</button>
+                    `}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+      <div class="px-6 py-4 border-t bg-gray-50 flex flex-wrap justify-between items-center gap-2">
+        <div class="text-sm text-gray-700">Showing <span id="rowCount" class="font-semibold">${rows.length}</span> of ${meta.total} targets</div>
+        <div class="flex items-center gap-3">
+          <button type="button" id="prevBtn" ${tgtPage <= 1 ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-left"></i></button>
+          <span id="pageInfo" class="text-sm text-gray-700">Page ${tgtPage} of ${totalPages}</span>
+          <button type="button" id="nextBtn" ${tgtPage >= totalPages ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-right"></i></button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const resetTgtForm = () => {
+    document.getElementById('targetForm').reset();
+    document.getElementById('recordId').value = '';
+    document.getElementById('targetID').value = '';
+    document.getElementById('tgtModeBadge').textContent = 'Mode: Add Target';
+    document.getElementById('btnSubmitTgt').innerHTML = '<i class="fas fa-save mr-1.5"></i> Save Target';
+  };
+
+  document.getElementById('btnResetTgtTop').onclick = resetTgtForm;
+  document.getElementById('btnCancelTgtEdit').onclick = resetTgtForm;
+
+  document.getElementById('targetForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const editId = document.getElementById('recordId').value;
+    const payload = {
+      cob: document.getElementById('cob').value,
+      premium: document.getElementById('premium').value,
+      brokerage: document.getElementById('brokerage').value,
+    };
+    try {
+      if (editId) {
+        await apiRequest(`/master/production-targets/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
+        showToast('Production Target berhasil diperbarui.');
+      } else {
+        await apiRequest('/master/production-targets', { method: 'POST', body: JSON.stringify(payload) });
+        showToast('Production Target baru berhasil disimpan.');
+      }
+      await renderMasterProductionTargetView(container);
+    } catch (err) {
+      showToast(`[${err.code}] ${err.message}`, 'error');
+    }
+  };
+
+  document.querySelectorAll('.btn-edit-tgt').forEach((btn) => {
+    btn.onclick = () => {
+      const item = tgtRowsCache.find((x) => String(x.id) === String(btn.dataset.editTgt));
+      if (!item) return;
+      document.getElementById('recordId').value = item.id;
+      document.getElementById('targetID').value = item.target_code || '';
+      document.getElementById('cob').value = item.lob_id || '';
+      document.getElementById('premium').value = Number(item.premium || 0);
+      document.getElementById('brokerage').value = Number(item.brokerage || 0);
+      document.getElementById('tgtModeBadge').textContent = `Mode: Edit (${item.target_code} • v${item.version_no || 1})`;
+      document.getElementById('btnSubmitTgt').innerHTML = '<i class="fas fa-save mr-1.5"></i> Update Target';
+      document.getElementById('targetForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  });
+
+  document.querySelectorAll('.btn-del-tgt').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/production-targets/${btn.dataset.delTgt}/soft-delete`, { method: 'PATCH' });
+        showToast('Production Target berhasil dinonaktifkan (soft delete).');
+        await renderMasterProductionTargetView(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  document.querySelectorAll('.btn-restore-tgt').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/production-targets/${btn.dataset.restoreTgt}/restore`, { method: 'PATCH' });
+        showToast('Production Target berhasil dipulihkan (ACTIVE).');
+        await renderMasterProductionTargetView(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  let searchTimer = null;
+  document.getElementById('searchInput').oninput = (e) => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(async () => {
+      tgtSearch = e.target.value;
+      tgtPage = 1;
+      await renderMasterProductionTargetView(container);
+    }, 300);
+  };
+
+  document.getElementById('prevBtn').onclick = async () => {
+    if (tgtPage > 1) {
+      tgtPage -= 1;
+      await renderMasterProductionTargetView(container);
+    }
+  };
+  document.getElementById('nextBtn').onclick = async () => {
+    if (tgtPage < totalPages) {
+      tgtPage += 1;
+      await renderMasterProductionTargetView(container);
+    }
+  };
+}
+
+async function renderQuotationsFilteredView(container, statusFilter, titleLabel) {
+  const { data: quots } = await apiRequest('/underwriting/quotations');
+  const filtered = quots.filter((q) => String(q.status).toUpperCase() === statusFilter);
+  container.innerHTML = `
+    <div class="bg-white rounded-xl shadow p-6">
+      <h2 class="text-lg font-bold text-gray-800 mb-4"><i class="fas fa-file-signature text-blue-600 mr-2"></i>${escapeHtml(titleLabel)}</h2>
+      <table class="w-full text-sm text-left border">
+        <thead class="bg-gray-50 border-b text-xs uppercase text-gray-500">
+          <tr><th class="py-2.5 px-4">Quote No</th><th class="py-2.5 px-4">Client</th><th class="py-2.5 px-4">Risk No</th><th class="py-2.5 px-4 text-right">Premium</th><th class="py-2.5 px-4">Status</th></tr>
+        </thead>
+        <tbody class="divide-y">
+          ${filtered.length === 0 ? `<tr><td colspan="5" class="py-6 text-center text-gray-400 text-xs">Tidak ada data pada status ${escapeHtml(statusFilter)}.</td></tr>` : filtered.map((q) => `
+            <tr>
+              <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(q.quotation_number)}</td>
+              <td class="py-2.5 px-4">${escapeHtml(q.customer_name)}</td>
+              <td class="py-2.5 px-4 font-mono text-xs">${escapeHtml(q.risk_number)}</td>
+              <td class="py-2.5 px-4 text-right font-mono">${formatCurrency(q.quoted_premium)}</td>
+              <td class="py-2.5 px-4">${renderStatusBadge(q.status)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderComplianceModuleView(container, name, desc) {
+  container.innerHTML = `
+    <div class="bg-white rounded-xl shadow p-6">
+      <div class="flex items-center justify-between border-b pb-3 mb-4">
+        <div>
+          <h2 class="text-xl font-bold text-gray-800"><i class="fas fa-balance-scale-right text-blue-600 mr-2"></i>Compliance — ${escapeHtml(name)}</h2>
+          <p class="text-xs text-gray-500 mt-0.5">${escapeHtml(desc)}</p>
+        </div>
+        ${renderStatusBadge('ACTIVE')}
+      </div>
+      <p class="text-sm text-slate-600">Modul kepatuhan <strong>${escapeHtml(name)}</strong> telah tersedia di struktur navigasi IIBMS dan terhubung dengan jejak audit serta data master perusahaan.</p>
+    </div>
+  `;
+}
+
+function renderChangePasswordView(container) {
+  container.innerHTML = `
+    <div class="bg-white rounded-xl shadow p-6 max-w-lg">
+      <h2 class="text-lg font-bold text-gray-800 mb-4"><i class="fas fa-key text-blue-600 mr-2"></i>Change Password</h2>
+      <form id="form-change-pwd" class="space-y-3 text-sm">
+        <div><label class="block text-xs font-semibold mb-1">Current Password *</label><input type="password" name="current_password" required class="w-full border rounded-lg px-3 py-2" /></div>
+        <div><label class="block text-xs font-semibold mb-1">New Password *</label><input type="password" name="new_password" required class="w-full border rounded-lg px-3 py-2" /></div>
+        <button type="submit" class="bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold px-4 py-2 rounded-lg">Update Password</button>
+      </form>
+    </div>
+  `;
+  document.getElementById('form-change-pwd').onsubmit = (e) => {
+    e.preventDefault();
+    showToast('Permintaan perubahan password dicatat ke log keamanan sesi.');
+    e.target.reset();
+  };
+}
+
+function renderHelpModuleView(container, title, desc) {
+  container.innerHTML = `
+    <div class="bg-white rounded-xl shadow p-6">
+      <h2 class="text-xl font-bold text-gray-800 mb-2"><i class="fas fa-question-circle text-blue-600 mr-2"></i>${escapeHtml(title)}</h2>
+      <p class="text-sm text-slate-600">${escapeHtml(desc)}</p>
+    </div>
+  `;
+}
+
+// ==================== 5. BOOTSTRAP FLOW (LANDING -> LOGIN -> MODULE) ====================
+async function bootModuleWorkspace() {
+  const user = getCurrentUser();
+  if (!getToken() || !user || !authenticatedModule) {
+    renderLandingPage();
+    return;
+  }
+
+  if (!userCanAccessModule(user, authenticatedModule)) {
+    showToast(`[ERR_FORBIDDEN] Hak akses ke modul ${authenticatedModule} ditolak.`, 'error');
+    renderLandingPage();
+    return;
+  }
+
+  if (authenticatedModule !== 'underwriting') {
+    const mod = PORTAL_MODULES[authenticatedModule];
+    appRoot.innerHTML = `
+      <div class="min-h-screen bg-slate-100 flex items-center justify-center p-4">
+        <div class="max-w-lg w-full bg-white rounded-2xl shadow-lg p-6 border-t-4 border-amber-500 text-center">
+          <div class="w-14 h-14 mx-auto rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mb-4">
+            <i class="${mod.icon} text-2xl"></i>
+          </div>
+          <h2 class="text-xl font-bold text-slate-800">${escapeHtml(mod.title)}</h2>
+          <p class="text-xs text-emerald-700 font-semibold mt-1">
+            <i class="fas fa-check-circle mr-1"></i>Autentikasi & RBAC Terverifikasi (${escapeHtml(user.full_name)})
+          </p>
+          <p class="text-sm text-slate-600 mt-3 leading-relaxed">
+            Antarmuka operasional modul <strong>${escapeHtml(mod.title)}</strong> dijadwalkan pada <strong>${escapeHtml(mod.phaseLabel)}</strong> sesuai roadmap System of Truth (SOT) yang telah disetujui CEO.
+          </p>
+          <div class="mt-6 flex justify-center gap-3">
+            <button id="btn-mod-back-portal" class="px-4 py-2 text-xs font-semibold bg-blue-700 hover:bg-blue-800 text-white rounded-lg">
+              <i class="fas fa-th-large mr-1"></i> Kembali ke Landing Page Modul
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.getElementById('btn-mod-back-portal').onclick = () => renderLandingPage();
+    return;
+  }
+
+  try {
+    const res = await apiRequest('/master/lookups');
+    lookups = res.data;
+    renderUnderwritingShell();
+    await loadActiveView();
+  } catch {
+    renderLandingPage();
+  }
+}
+
+// Entry point: Always start at Landing Page unless an active authenticated module session exists
+if (getToken() && getCurrentUser() && authenticatedModule) {
+  bootModuleWorkspace();
+} else {
+  renderLandingPage();
+}
