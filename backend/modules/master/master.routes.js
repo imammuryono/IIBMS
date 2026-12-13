@@ -1,3 +1,4 @@
+const quotationSlipService = require('../underwriting/quotation_slip.service');
 const express = require('express');
 const { authenticate } = require('../../middleware/auth');
 const { requirePermission } = require('../../middleware/rbac');
@@ -102,5 +103,38 @@ router.patch('/occupations/:id/restore', requirePermission('master.manage'), con
 
 // Admin Overview
 router.get('/admin-overview', requirePermission('master.view'), controller.getAdminOverview);
+
+
+// GIBSYSNET 8-Tab Quotation Records & Motor Quotation Slip API
+router.get('/quotation-records', requirePermission('master.view'), async (req, res, next) => {
+  try {
+    const { rows, meta } = await quotationSlipService.listQuotationRecords(req.user.company_id, req.query);
+    return res.json({ success: true, message: 'Daftar Quotation Records', data: rows, meta });
+  } catch (err) { return next(err); }
+});
+router.post('/quotation-records', requirePermission('uw.create'), async (req, res, next) => {
+  try {
+    const data = await quotationSlipService.createQuotationRecord(req.user.company_id, req.user.id, req.body);
+    return res.status(201).json({ success: true, message: 'Quotation berhasil disimpan', data });
+  } catch (err) { return next(err); }
+});
+router.put('/quotation-records/:id', requirePermission('uw.create'), async (req, res, next) => {
+  try {
+    const data = await quotationSlipService.updateQuotationRecord(req.user.company_id, req.user.id, req.params.id, req.body);
+    return res.json({ success: true, message: 'Quotation berhasil diperbarui', data });
+  } catch (err) { return next(err); }
+});
+router.patch('/quotation-records/:id/soft-delete', requirePermission('uw.create'), async (req, res, next) => {
+  try {
+    const data = await quotationSlipService.softDeleteQuotationRecord(req.user.company_id, req.user.id, req.params.id);
+    return res.json({ success: true, message: 'Quotation berhasil dinonaktifkan (soft delete)', data });
+  } catch (err) { return next(err); }
+});
+router.patch('/quotation-records/:id/restore', requirePermission('uw.create'), async (req, res, next) => {
+  try {
+    const data = await quotationSlipService.restoreQuotationRecord(req.user.company_id, req.user.id, req.params.id);
+    return res.json({ success: true, message: 'Quotation berhasil dipulihkan', data });
+  } catch (err) { return next(err); }
+});
 
 module.exports = router;

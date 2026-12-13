@@ -86,8 +86,51 @@ async function getAllLookups(companyId) {
     pool.query('SELECT id, code, occ_code_2, occ_code_3, occ_code_46, name, class1_low, class1_high, class2_low, class2_high, class3_low, class3_high, version_no, is_active FROM occupations WHERE company_id = ? AND is_active = 1 ORDER BY code', [companyId]),
     pool.query('SELECT id, code, name, module, is_active FROM document_types WHERE company_id = ? AND is_active = 1 ORDER BY id', [companyId]),
     pool.query('SELECT id, insurer_code, name, branch_name, ojk_code, email, marketing_email, phone, address, is_active FROM insurance_companies WHERE company_id = ? AND is_active = 1 ORDER BY name', [companyId]),
-    pool.query('SELECT id, customer_code, customer_type, category, name, identity_type, identity_no, npwp, kyc_status FROM customers WHERE company_id = ? AND is_active = 1 ORDER BY name', [companyId]),
+    pool.query('SELECT id, customer_code, customer_type, category, name, identity_type, identity_no, npwp, address, kyc_status FROM customers WHERE company_id = ? AND is_active = 1 ORDER BY name', [companyId]),
   ]);
+
+  let motorRiskItems = [];
+  try {
+    const [mRows] = await pool.query(
+      `SELECT rmd.*, r.risk_number, r.customer_id, cu.name AS customer_name,
+              vb.name AS brand_name, vt.name AS vehicle_type_name,
+              COALESCE(rmd.vehicle_value, r.sum_insured, 0) AS sum_insured
+       FROM risk_motor_details rmd
+       JOIN risks r ON r.id = rmd.risk_id
+       LEFT JOIN customers cu ON cu.id = r.customer_id
+       LEFT JOIN vehicle_brands vb ON vb.id = rmd.brand_id
+       LEFT JOIN vehicle_types vt ON vt.id = rmd.vehicle_type_id
+       WHERE r.company_id = ?
+       ORDER BY rmd.id DESC`,
+      [companyId]
+    );
+    motorRiskItems = mRows;
+  } catch (err) {
+    console.warn('motor_risk_items lookup fallback:', err.message);
+  }
+
+  let propertyRiskItems = [];
+  try {
+    const [pRows] = await pool.query(
+      `SELECT rpd.*, r.risk_number, r.customer_id, cu.name AS customer_name,
+              pt.name AS property_type_name, occ.code AS occupation_code, occ.name AS occupation_name,
+              cc.name AS construction_class_name,
+              (COALESCE(rpd.building_value, 0) + COALESCE(rpd.machinery_value, 0) + COALESCE(rpd.contents_value, 0) + COALESCE(rpd.stock_value, 0)) AS total_property_value,
+              COALESCE(r.sum_insured, (COALESCE(rpd.building_value, 0) + COALESCE(rpd.machinery_value, 0) + COALESCE(rpd.contents_value, 0) + COALESCE(rpd.stock_value, 0))) AS sum_insured
+       FROM risk_property_details rpd
+       JOIN risks r ON r.id = rpd.risk_id
+       LEFT JOIN customers cu ON cu.id = r.customer_id
+       LEFT JOIN property_types pt ON pt.id = rpd.property_type_id
+       LEFT JOIN occupations occ ON occ.id = rpd.occupation_id
+       LEFT JOIN construction_classes cc ON cc.id = rpd.construction_class_id
+       WHERE r.company_id = ?
+       ORDER BY rpd.id DESC`,
+      [companyId]
+    );
+    propertyRiskItems = pRows;
+  } catch (err) {
+    console.warn('property_risk_items lookup fallback:', err.message);
+  }
 
   return {
     lobs,
@@ -103,6 +146,8 @@ async function getAllLookups(companyId) {
     document_types: documentTypes,
     insurers,
     customers,
+    motor_risk_items: motorRiskItems,
+    property_risk_items: propertyRiskItems,
   };
 }
 
