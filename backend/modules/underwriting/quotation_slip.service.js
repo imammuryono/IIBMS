@@ -32,6 +32,19 @@ function validateQuotationRecordPayload(payload) {
     throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Effective Date wajib diisi.', [{ field: 'effective_date' }]);
   }
 
+  const hasInsurersPayload = payload.insurers !== undefined && payload.insurers !== null && String(payload.insurers).trim() !== '';
+  const insurersList = safeParseJson(payload.insurers, []);
+  if (hasInsurersPayload && Array.isArray(insurersList) && insurersList.length > 0) {
+    const totalShare = insurersList.reduce((acc, item) => acc + Number(item.share_pct ?? item.share_percentage ?? 0), 0);
+    if (Math.abs(totalShare - 100) >= 0.01) {
+      throw new AppError(422, 'ERR_INVALID_SHARE_TOTAL', `Total Share Insurance (${totalShare.toFixed(2)}%) harus sama dengan 100.00%.`, [{ field: 'insurers' }]);
+    }
+  }
+  const installmentsList = safeParseJson(payload.installments, []);
+  if (installmentsList.length > 12) {
+    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Maksimum jumlah installment adalah 12x.', [{ field: 'installments' }]);
+  }
+
   return {
     reg_no: String(payload.reg_no || '').trim(),
     quotation_year: String(payload.quotation_year || new Date().getFullYear()).trim(),

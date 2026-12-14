@@ -6349,152 +6349,80 @@ let quotMgmtPage = 1;
 let quotMgmtSearch = '';
 let quotMgmtRowsCache = [];
 
-const RISK_OBJECT_CATALOG_BY_TYPE = {
-  vehicle: [
-    {
-      key: 'MOTOR_DTL_1',
-      label: 'Hino / Truck Head Tractor / Commercial Truck / 500 Series / Ranger / B 1234 ABC',
-      plate_number: 'B 1234 ABC',
-      chassis_number: 'MJEC1234567890',
-      engine_number: 'J08E-123456',
-      manufacture_year: 2025,
-      year: 2025,
-      brand_name: 'Hino',
-      model_name: 'Truck Head Tractor',
-      type_name: 'Commercial Truck',
-      series_name: '500 Series',
-      sub_series_name: 'Ranger',
-      color: 'Putih',
-      usage_type: 'COMMERCIAL',
-      region_code: 'REGION_2',
-      inspection_notes: 'Unit siap operasi di Pool Marunda',
-      defaultQty: 1,
-      defaultTsi: '',
-      metaInfo: 'Plate No: B 1234 ABC | Chassis: MJEC1234567890 | Engine: J08E-123456 | Brand: Hino | Model: Truck Head Tractor | Type: Commercial Truck | Series: 500 Series | Sub Series: Ranger | Color: Putih | Year: 2025 (Mfg: 2025) | Usage: COMMERCIAL | Region: Region 2 : DKI Jakarta, Jawa Barat, dan Banten | Inspection: Unit siap operasi di Pool Marunda',
-    },
-    {
-      key: 'MOTOR_DTL_2',
-      label: 'Isuzu / Giga Wingbox / Commercial Truck / FVZ / 6x4 / B 5678 XYZ',
-      plate_number: 'B 5678 XYZ',
-      chassis_number: 'MHCNKS85R001122',
-      engine_number: '4HK1-998877',
-      manufacture_year: 2024,
-      year: 2024,
-      brand_name: 'Isuzu',
-      model_name: 'Giga Wingbox',
-      type_name: 'Commercial Truck',
-      series_name: 'FVZ',
-      sub_series_name: '6x4',
-      color: 'Silver',
-      usage_type: 'COMMERCIAL',
-      region_code: 'REGION_2',
-      inspection_notes: 'Kondisi fisik baik & lengkap',
-      defaultQty: 1,
-      defaultTsi: '',
-      metaInfo: 'Plate No: B 5678 XYZ | Chassis: MHCNKS85R001122 | Engine: 4HK1-998877 | Brand: Isuzu | Model: Giga Wingbox | Type: Commercial Truck | Series: FVZ | Sub Series: 6x4 | Color: Silver | Year: 2024 (Mfg: 2024) | Usage: COMMERCIAL | Region: Region 2 : DKI Jakarta, Jawa Barat, dan Banten | Inspection: Kondisi fisik baik & lengkap',
-    },
-  ],
-  property: [
-    {
-      key: 'PROP_DTL_1',
-      label: 'PT Logistik Nusantara — Jl. Raya Cakung Cilincing KM 3, Bekasi',
-      defaultQty: 1,
-      defaultTsi: '',
-      metaInfo: 'Owner: PT Logistik Nusantara | Location: Jl. Raya Cakung Cilincing KM 3, Bekasi | Building: 5,000,000,000.00 | Machinery: 1,500,000,000.00 | Contents: 500,000,000.00 | Stock: 1,000,000,000.00',
-    },
-    {
-      key: 'PROP_DTL_2',
-      label: 'PT Industri Kencana — Kawasan Industri Jababeka Blok C-12, Cikarang',
-      defaultQty: 1,
-      defaultTsi: '',
-      metaInfo: 'Owner: PT Industri Kencana | Location: Kawasan Industri Jababeka Blok C-12, Cikarang | Building: 3,700,000,000.00 | Machinery: 1,500,000,000.00 | Contents: 300,000,000.00 | Stock: 700,000,000.00',
-    },
-  ],
-  vessel: [
-    { key: 'VESSEL_CARGO', label: 'Cargo Vessel / Bulk Carrier Hull & Machinery', defaultQty: 1, defaultTsi: '', metaInfo: 'Marine Hull & Machinery Object' },
-    { key: 'VESSEL_TUG_BARGE', label: 'Tug & Barge Marine Hull Unit', defaultQty: 1, defaultTsi: '', metaInfo: 'Marine Tug & Barge Object' },
-  ],
-  health: [
-    { key: 'EB_MEDICAL', label: 'Employee Group Medical & Inpatient Benefit Plan', defaultQty: 1, defaultTsi: '', metaInfo: 'Employee Benefit Medical Plan' },
-    { key: 'EB_PA', label: 'Employee Personal Accident & Group Term Life Plan', defaultQty: 1, defaultTsi: '', metaInfo: 'Employee Benefit PA & GTL Plan' },
-  ],
-};
-
-const RISK_COVERAGE_CATALOG_BY_TYPE = {
-  vehicle: [
-    { key: 'OPT_I_TLO', label: 'Option I : Total Loss Only + Extended Cover', defaultRate: 0.45 },
-    { key: 'OPT_II_COMP', label: 'Option II : Comprehensive + Extended Cover', defaultRate: 1.35 },
-    { key: 'OPT_III_TLO_STD', label: 'Option III : Total Loss Only (Standard PSAKBI)', defaultRate: 0.35 },
-    { key: 'OPT_IV_COMP_STD', label: 'Option IV : Comprehensive (Standard PSAKBI)', defaultRate: 1.15 },
-  ],
-  property: [
-    { key: 'PROP_PAR', label: 'Property All Risks (PAR) + Extended Cover', defaultRate: 0.85 },
-    { key: 'PROP_FLEXAS', label: 'PSAKI / FLEXAS (Fire, Lightning, Explosion, Impact, Smoke)', defaultRate: 0.42 },
-    { key: 'PROP_EQVET', label: 'Earthquake, Volcanic Eruption & Tsunami (EQVET)', defaultRate: 0.25 },
-  ],
-  vessel: [
-    { key: 'MAR_ITC_HULL', label: 'Institute Time Clauses (ITC) Hulls - Total Loss / All Risks', defaultRate: 1.20 },
-    { key: 'MAR_WAR_PI', label: 'Marine War & P&I Extension Cover', defaultRate: 0.35 },
-  ],
-  health: [
-    { key: 'EB_IPD_OPD', label: 'Inpatient, Outpatient, Dental & Maternity Benefit', defaultRate: 2.50 },
-    { key: 'EB_GPA_GTL', label: 'Group Personal Accident & Group Term Life', defaultRate: 0.60 },
-  ],
-};
-
 const VEHICLE_REGION_OPTIONS = [
-  { value: 'REGION_1', label: 'Region 1 : Sumatera dan Kepulauan di sekitarnya' },
-  { value: 'REGION_2', label: 'Region 2 : DKI Jakarta, Jawa Barat, dan Banten' },
-  { value: 'REGION_3', label: 'Region 3 : Selain Region 1 dan Region 2' },
+  { value: 'REGION_1', label: 'Region 1 : Sumatra and surrounding islands' },
+  { value: 'REGION_2', label: 'Region 2 : DKI Jakarta, West Java, and Banten' },
+  { value: 'REGION_3', label: 'Region 3 : Other than Region 1 and Region 2' },
 ];
 
-function getRegionLabel(codeVal) {
-  const found = VEHICLE_REGION_OPTIONS.find((r) => r.value === codeVal);
-  return found ? found.label : (codeVal || '-');
+function formatRegionDisplayLabel(regionCodeOrLabel) {
+  const raw = String(regionCodeOrLabel || '').trim();
+  if (!raw) return 'Region 2 : DKI Jakarta, West Java, and Banten';
+  const upper = raw.toUpperCase();
+  if (upper === 'REGION_1' || upper.startsWith('REGION 1')) {
+    return 'Region 1 : Sumatra and surrounding islands';
+  }
+  if (upper === 'REGION_2' || upper.startsWith('REGION 2')) {
+    return 'Region 2 : DKI Jakarta, West Java, and Banten';
+  }
+  if (upper === 'REGION_3' || upper.startsWith('REGION 3')) {
+    return 'Region 3 : Other than Region 1 and Region 2';
+  }
+  return raw;
+}
+
+function buildFullClientAddress(c) {
+  if (!c) return '';
+  const mainAddr = String(c.address || '').trim();
+  const city = String(c.city || '').trim();
+  const prov = String(c.province || '').trim();
+  const postal = String(c.postal_code || '').trim();
+  const locParts = [city, prov, postal].filter(Boolean).join(', ');
+  if (mainAddr && locParts) {
+    if (mainAddr.toLowerCase().includes(city.toLowerCase()) && (!postal || mainAddr.includes(postal))) {
+      return mainAddr;
+    }
+    return `${mainAddr}, ${locParts}`;
+  }
+  return mainAddr || locParts;
 }
 
 function formatInsuredInterestSummary(v) {
-  const parts = [
-    v.brand_name,
-    v.model_name,
-    v.type_name,
-    v.series_name,
-    v.sub_series_name,
-    v.plate_number,
-  ].map((x) => String(x || '').trim()).filter(Boolean);
-  return parts.length > 0 ? parts.join(' / ') : (v.unit_desc || '');
+  const brand = String(v.brand_name || '').trim();
+  const model = String(v.model_name || '').trim();
+  const vType = String(v.type_name || '').trim();
+  const series = String(v.series_name || '').trim();
+  const subSeries = String(v.sub_series_name || '').trim();
+  const plate = String(v.plate_number || '').trim();
+
+  const parts = [brand, model, vType, series, subSeries, plate].filter(Boolean);
+  return parts.length > 0 ? parts.join(' - ') : (v.unit_desc || '');
 }
 
 let quotObjectRows = [
   {
     object_key: 'MOTOR_DTL_1',
-    unit_desc: 'Hino / Truck Head Tractor / Commercial Truck / 500 Series / Ranger / B 1234 ABC',
-    plate_number: 'B 1234 ABC',
-    chassis_number: 'MJEC1234567890',
-    engine_number: 'J08E-123456',
-    manufacture_year: 2025,
-    year: 2025,
-    brand_name: 'Hino',
-    model_name: 'Truck Head Tractor',
-    type_name: 'Commercial Truck',
-    series_name: '500 Series',
-    sub_series_name: 'Ranger',
-    color: 'Putih',
+    unit_desc: '',
+    plate_number: '',
+    chassis_number: '',
+    engine_number: '',
+    manufacture_year: '',
+    brand_name: '',
+    model_name: '',
+    type_name: '',
+    series_name: '',
+    sub_series_name: '',
+    color: '',
     usage_type: 'COMMERCIAL',
     region_code: 'REGION_2',
-    inspection_notes: 'Unit siap operasi di Pool Marunda',
+    inspection_notes: '',
     qty: 1,
     sum_insured: '',
-    metaInfo: 'Plate No: B 1234 ABC | Chassis: MJEC1234567890 | Engine: J08E-123456 | Brand: Hino | Model: Truck Head Tractor | Type: Commercial Truck | Series: 500 Series | Sub Series: Ranger | Color: Putih | Year: 2025 (Mfg: 2025) | Usage: COMMERCIAL | Region: Region 2 : DKI Jakarta, Jawa Barat, dan Banten | Inspection: Unit siap operasi di Pool Marunda',
+    coverages: [],
   },
 ];
-let quotCoverageRows = [
-  { coverage_key: 'OPT_II_COMP', coverage_opt: 'Option II : Comprehensive + Extended Cover', rate: 1.35 },
-];
 let quotInstallmentRows = [
-  { label: '1st Installment : 40% of Premium due plus policy cost', due_date: '', amount: 0 },
-  { label: '2nd Installment : 30% of Premium', due_date: '', amount: 0 },
-  { label: '3rd Installment : 30% of Premium', due_date: '', amount: 0 },
+  { label: 'Installment #1', due_date: '', amount: 0 },
 ];
 let quotCoinsRows = [];
 let quotAttachments = [];
@@ -6511,6 +6439,14 @@ function formatEnglishDecimal(num) {
   const n = Number(num || 0);
   if (!Number.isFinite(n)) return '0.00';
   return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function formatSlipCommaDecimal(num) {
+  const n = Number(num || 0);
+  if (!Number.isFinite(n)) return '0,00';
+  const [intPart, decPart] = n.toFixed(2).split('.');
+  const intFormatted = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${intFormatted},${decPart}`;
 }
 
 function formatOptionalSumInsured(val) {
@@ -6551,10 +6487,21 @@ function addOneYearToIsoDate(isoDateStr) {
   return `${y}-${m}-${d}`;
 }
 
+function detectMainCoverType(labelOrCode) {
+  const s = String(labelOrCode || '').toLowerCase();
+  if (s.includes('comprehensive') || s.includes('all risk') || s.includes('all risks') || / comp /.test(s)) {
+    return 'COMP';
+  }
+  if (s.includes('total loss only') || / tlo /.test(s)) {
+    return 'TLO';
+  }
+  return null;
+}
+
 async function renderTxnRegistrationQuotationView(container) {
   const [{ data: rows, meta }, lookupsRes] = await Promise.all([
-    apiRequest(`/master/quotation-records?page=${quotMgmtPage}&limit=15&search=${encodeURIComponent(quotMgmtSearch)}`),
-    apiRequest('/master/lookups').catch(() => ({ data: null })),
+    apiRequest(`/master/quotation-records?page=${quotMgmtPage}&limit=15&search=${encodeURIComponent(quotMgmtSearch)}&_ts=${Date.now()}`, { cache: 'no-store' }),
+    apiRequest(`/master/lookups?_ts=${Date.now()}`, { cache: 'no-store' }).catch(() => ({ data: null })),
   ]);
   if (lookupsRes && lookupsRes.data) {
     lookups = { ...lookups, ...lookupsRes.data };
@@ -6563,36 +6510,13 @@ async function renderTxnRegistrationQuotationView(container) {
 
   const allCobs = lookups.lobs || [];
   const allSubCobs = lookups.sub_lobs || [];
+  const allCoveragesDb = lookups.coverages || [];
   const allCustomers = lookups.customers || [];
   const allInsurers = lookups.insurers || [];
   const allCurrencies = lookups.currencies || [];
-  const motorRiskDbRows = lookups.motor_risk_items || [];
-  const propertyRiskDbRows = lookups.property_risk_items || [];
   const vehicleModelsDbRows = lookups.vehicle_models || [];
   const vehicleBrandsDbRows = lookups.vehicle_brands || [];
   const vehicleTypesDbRows = lookups.vehicle_types || [];
-
-  const brandLookupList = Array.from(new Set([
-    ...vehicleBrandsDbRows.map((b) => b.name),
-    ...vehicleModelsDbRows.map((m) => m.brand_name),
-  ].map((x) => String(x || '').trim()).filter(Boolean)));
-
-  const modelLookupList = Array.from(new Set([
-    ...vehicleModelsDbRows.map((m) => m.model_name),
-  ].map((x) => String(x || '').trim()).filter(Boolean)));
-
-  const typeLookupList = Array.from(new Set([
-    ...vehicleTypesDbRows.map((t) => t.name),
-    ...vehicleModelsDbRows.map((m) => m.type_name),
-  ].map((x) => String(x || '').trim()).filter(Boolean)));
-
-  const seriesLookupList = Array.from(new Set([
-    ...vehicleModelsDbRows.map((m) => m.series_name),
-  ].map((x) => String(x || '').trim()).filter(Boolean)));
-
-  const subSeriesLookupList = Array.from(new Set([
-    ...vehicleModelsDbRows.map((m) => m.sub_series_name),
-  ].map((x) => String(x || '').trim()).filter(Boolean)));
 
   const clientsList = allCustomers.filter((c) => !c.category || c.category === 'client');
   const marketingList = allCustomers.filter((c) => c.category === 'marketing');
@@ -6616,6 +6540,91 @@ async function renderTxnRegistrationQuotationView(container) {
   const defaultWpcClientIso = addDaysToIsoDate(todayIso, 15);
   const defaultWpcInsIso = addDaysToIsoDate(todayIso, 30);
   const initialQuotationLate = computeQuotationAgeText(todayIso, 'Not Closed');
+
+  const getCoveragesForCob = (cobId) => {
+    const numCob = Number(cobId || 0);
+    if (!numCob) return allCoveragesDb;
+    const exact = allCoveragesDb.filter((c) => Number(c.lob_id) === numCob);
+    if (exact.length > 0) return exact;
+    const cobObj = allCobs.find((c) => Number(c.id) === numCob);
+    const cobCode = String(cobObj?.code || '').toUpperCase();
+    if (cobCode.includes('MOTOR') || cobCode.includes('MV')) {
+      const m = allCoveragesDb.filter((c) => Number(c.lob_id) === 1);
+      if (m.length > 0) return m;
+    }
+    if (cobCode.includes('PROP') || cobCode.includes('FIRE')) {
+      const p = allCoveragesDb.filter((c) => Number(c.lob_id) === 2);
+      if (p.length > 0) return p;
+    }
+    return allCoveragesDb;
+  };
+
+  const isMotorCobSelected = (cobId) => {
+    const cobObj = allCobs.find((c) => String(c.id) === String(cobId));
+    const txt = `${cobObj?.code || ''} ${cobObj?.name || ''}`.toLowerCase();
+    return txt.includes('motor') || txt.includes('vehicle') || txt.includes('auto');
+  };
+
+  const getBrandsFromDb = () => {
+    const set = new Set([
+      ...vehicleBrandsDbRows.map((b) => String(b.name || '').trim()),
+      ...vehicleModelsDbRows.map((m) => String(m.brand_name || '').trim()),
+    ].filter(Boolean));
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  };
+
+  const getModelsForBrand = (brandVal) => {
+    const bNorm = String(brandVal || '').trim().toLowerCase();
+    const filtered = bNorm
+      ? vehicleModelsDbRows.filter((m) => String(m.brand_name || '').trim().toLowerCase() === bNorm)
+      : vehicleModelsDbRows;
+    return Array.from(new Set(filtered.map((m) => String(m.model_name || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+  };
+
+  const getTypesForBrandModel = (brandVal, modelVal) => {
+    const bNorm = String(brandVal || '').trim().toLowerCase();
+    const mNorm = String(modelVal || '').trim().toLowerCase();
+    const filtered = vehicleModelsDbRows.filter((m) => {
+      if (bNorm && String(m.brand_name || '').trim().toLowerCase() !== bNorm) return false;
+      if (mNorm && String(m.model_name || '').trim().toLowerCase() !== mNorm) return false;
+      return true;
+    });
+    const set = new Set(filtered.map((m) => String(m.type_name || '').trim()).filter(Boolean));
+    if (set.size === 0) {
+      vehicleTypesDbRows.forEach((t) => {
+        if (t.name) set.add(String(t.name).trim());
+      });
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  };
+
+  const getSeriesForBrandModelType = (brandVal, modelVal, typeVal) => {
+    const bNorm = String(brandVal || '').trim().toLowerCase();
+    const mNorm = String(modelVal || '').trim().toLowerCase();
+    const tNorm = String(typeVal || '').trim().toLowerCase();
+    const filtered = vehicleModelsDbRows.filter((m) => {
+      if (bNorm && String(m.brand_name || '').trim().toLowerCase() !== bNorm) return false;
+      if (mNorm && String(m.model_name || '').trim().toLowerCase() !== mNorm) return false;
+      if (tNorm && String(m.type_name || '').trim().toLowerCase() !== tNorm) return false;
+      return true;
+    });
+    return Array.from(new Set(filtered.map((m) => String(m.series_name || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+  };
+
+  const getSubSeriesForAll = (brandVal, modelVal, typeVal, seriesVal) => {
+    const bNorm = String(brandVal || '').trim().toLowerCase();
+    const mNorm = String(modelVal || '').trim().toLowerCase();
+    const tNorm = String(typeVal || '').trim().toLowerCase();
+    const sNorm = String(seriesVal || '').trim().toLowerCase();
+    const filtered = vehicleModelsDbRows.filter((m) => {
+      if (bNorm && String(m.brand_name || '').trim().toLowerCase() !== bNorm) return false;
+      if (mNorm && String(m.model_name || '').trim().toLowerCase() !== mNorm) return false;
+      if (tNorm && String(m.type_name || '').trim().toLowerCase() !== tNorm) return false;
+      if (sNorm && String(m.series_name || '').trim().toLowerCase() !== sNorm) return false;
+      return true;
+    });
+    return Array.from(new Set(filtered.map((m) => String(m.sub_series_name || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+  };
 
   container.innerHTML = `
     <div class="mb-6">
@@ -6656,17 +6665,7 @@ async function renderTxnRegistrationQuotationView(container) {
 
           <!-- 8 GIBSYSNET Quotation Tabs -->
           <div class="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-3 mb-5" role="tablist" aria-label="Quotation Tabs">
-            <div class="relative inline-block" id="tab-risk-container">
-              <button type="button" id="tab-risk-btn" class="tab-item active px-3.5 py-2 rounded-lg text-xs font-bold bg-blue-700 text-white flex items-center gap-1.5" data-tab="tab-risk">
-                1. Risk <i class="fas fa-chevron-down text-[10px]"></i>
-              </button>
-              <div id="tab-risk-dropdown" class="hidden absolute left-0 mt-1 w-48 bg-white border border-gray-200 rounded-lg shadow-lg z-50 py-1">
-                <button type="button" class="risk-type-opt block w-full text-left px-4 py-2 hover:bg-blue-50 text-gray-700 text-xs font-medium" data-risk-type="vehicle"><i class="fas fa-car mr-2 text-blue-600"></i>Vehicle Risk</button>
-                <button type="button" class="risk-type-opt block w-full text-left px-4 py-2 hover:bg-blue-50 text-gray-700 text-xs font-medium" data-risk-type="property"><i class="fas fa-building mr-2 text-green-600"></i>Property Risk</button>
-                <button type="button" class="risk-type-opt block w-full text-left px-4 py-2 hover:bg-blue-50 text-gray-700 text-xs font-medium" data-risk-type="vessel"><i class="fas fa-ship mr-2 text-cyan-600"></i>Marine Hull</button>
-                <button type="button" class="risk-type-opt block w-full text-left px-4 py-2 hover:bg-blue-50 text-gray-700 text-xs font-medium" data-risk-type="health"><i class="fas fa-heartbeat mr-2 text-red-600"></i>Employee Benefit</button>
-              </div>
-            </div>
+            <button type="button" id="tab-risk-btn" class="tab-item active px-3.5 py-2 rounded-lg text-xs font-bold bg-blue-700 text-white" data-tab="tab-risk">1. Risk</button>
             <button type="button" class="tab-item px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-blue-50" data-tab="tab-insurance">2. Insurance</button>
             <button type="button" class="tab-item px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-blue-50" data-tab="tab-installment">3. Installment</button>
             <button type="button" class="tab-item px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-blue-50" data-tab="tab-wordquot">4. Word Quot.</button>
@@ -6680,7 +6679,7 @@ async function renderTxnRegistrationQuotationView(container) {
           <div id="tab-risk" class="quot-tab-panel">
             <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
               <h3 class="text-base font-semibold text-gray-700"><i class="fas fa-info-circle mr-2 text-blue-600"></i>Basic Information</h3>
-              <span class="text-xs text-slate-500">Active Risk Type: <strong id="riskTypeLabel" class="text-blue-900">Vehicle Risk</strong></span>
+              <span class="text-xs text-slate-500">Active COB: <strong id="activeCobContextLabel" class="text-blue-900">-</strong></span>
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -6696,7 +6695,7 @@ async function renderTxnRegistrationQuotationView(container) {
                 <div>
                   <label class="form-label" for="cob">COB <span class="text-red-500">*</span></label>
                   <div class="flex gap-2">
-                    <select id="cob" name="cob" required class="form-input w-44">
+                    <select id="cob" name="cob" required class="form-input w-48">
                       <option value="">-- Select COB --</option>
                     </select>
                     <input type="text" id="cobName" readonly placeholder="COB Name" class="form-input flex-1 bg-slate-50 text-slate-700">
@@ -6705,7 +6704,7 @@ async function renderTxnRegistrationQuotationView(container) {
                 <div>
                   <label class="form-label" for="subCob">Sub COB <span class="text-red-500">*</span></label>
                   <div class="flex gap-2">
-                    <select id="subCob" name="sub_cob" required class="form-input w-44">
+                    <select id="subCob" name="sub_cob" required class="form-input w-48">
                       <option value="">-- Select Sub COB --</option>
                     </select>
                     <input type="text" id="subCobName" readonly placeholder="Sub COB Name" class="form-input flex-1 bg-slate-50 text-slate-700">
@@ -6729,7 +6728,10 @@ async function renderTxnRegistrationQuotationView(container) {
                   <label class="form-label" for="client">Client (The Insured) <span class="text-red-500">*</span></label>
                   <select id="client" name="client" required class="form-input">
                     <option value="">-- Select Client --</option>
-                    ${(clientsList.length > 0 ? clientsList : allCustomers).map((c) => `<option value="${c.id}" data-address="${escapeHtml(c.address || '')}">${escapeHtml(c.customer_code)} — ${escapeHtml(c.name)}</option>`).join('')}
+                    ${(clientsList.length > 0 ? clientsList : allCustomers).map((c) => {
+                      const fullAddr = buildFullClientAddress(c);
+                      return `<option value="${c.id}" data-address="${escapeHtml(fullAddr)}">${escapeHtml(c.customer_code)} — ${escapeHtml(c.name)}</option>`;
+                    }).join('')}
                   </select>
                 </div>
                 <div>
@@ -6865,9 +6867,8 @@ async function renderTxnRegistrationQuotationView(container) {
               </div>
             </div>
 
-            <!-- SEPARATED INSURED INTEREST BREAKDOWN & COVERAGE BREAKDOWN -->
+            <!-- SEPARATED INSURED INTEREST BREAKDOWN & PER-ITEM COVERAGE BREAKDOWN -->
             <div id="tab-risk-detail" class="mt-6 pt-5 border-t border-slate-200 space-y-6">
-              <!-- 1. INSURED INTEREST BREAKDOWN -->
               <div>
                 <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
                   <div>
@@ -6877,19 +6878,18 @@ async function renderTxnRegistrationQuotationView(container) {
                   </div>
                   <div class="flex flex-wrap gap-2">
                     <button type="button" id="btnAddObjectRow" class="px-3 py-1.5 text-xs font-semibold bg-blue-700 text-white rounded-lg hover:bg-blue-800">
-                      <i class="fas fa-plus mr-1"></i> Add Vehicle / Object
+                      <i class="fas fa-plus mr-1"></i> Add Item
                     </button>
                     <button type="button" id="btnDelLastObjectRow" class="px-3 py-1.5 text-xs font-semibold bg-red-600 text-white rounded-lg hover:bg-red-700">
-                      <i class="fas fa-trash mr-1"></i> Del Vehicle
+                      <i class="fas fa-trash mr-1"></i> Del Item
                     </button>
                   </div>
                 </div>
 
-                <!-- Vehicle Risk Specification & Inspection Form (Connected to Vehicle Brands & Type DB) -->
                 <div id="motorVehicleRiskDetailPanel" class="mb-4 p-4 rounded-xl border border-blue-200 bg-blue-50/40">
                   <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
                     <div class="flex items-center gap-2">
-                      <span class="px-2.5 py-1 rounded bg-blue-700 text-white text-xs font-mono font-bold" id="mvRiskBadge">Risk No: 1/1</span>
+                      <span class="px-2.5 py-1 rounded bg-blue-700 text-white text-xs font-mono font-bold" id="mvRiskBadge">Item No: 1/1</span>
                       <span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold">Active</span>
                     </div>
                     <div class="flex flex-wrap gap-1.5" id="mvSwitcherChips"></div>
@@ -6917,28 +6917,24 @@ async function renderTxnRegistrationQuotationView(container) {
                       <label class="form-label" for="mvBrandName">Brand</label>
                       <select id="mvBrandName" class="form-input text-xs">
                         <option value="">-- Select Brand --</option>
-                        ${brandLookupList.map((b) => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('')}
                       </select>
                     </div>
                     <div>
                       <label class="form-label" for="mvModelName">Model</label>
                       <select id="mvModelName" class="form-input text-xs">
                         <option value="">-- Select Model --</option>
-                        ${modelLookupList.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('')}
                       </select>
                     </div>
                     <div>
                       <label class="form-label" for="mvTypeName">Vehicle Type</label>
                       <select id="mvTypeName" class="form-input text-xs">
                         <option value="">-- Select Vehicle Type --</option>
-                        ${typeLookupList.map((t) => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('')}
                       </select>
                     </div>
                     <div>
                       <label class="form-label" for="mvSeriesName">Series</label>
                       <select id="mvSeriesName" class="form-input text-xs">
                         <option value="">-- Select Series --</option>
-                        ${seriesLookupList.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('')}
                       </select>
                     </div>
 
@@ -6946,16 +6942,11 @@ async function renderTxnRegistrationQuotationView(container) {
                       <label class="form-label" for="mvSubSeriesName">Sub Series</label>
                       <select id="mvSubSeriesName" class="form-input text-xs">
                         <option value="">-- Select Sub Series --</option>
-                        ${subSeriesLookupList.map((ss) => `<option value="${escapeHtml(ss)}">${escapeHtml(ss)}</option>`).join('')}
                       </select>
                     </div>
                     <div>
                       <label class="form-label" for="mvColor">Color</label>
-                      <input type="text" id="mvColor" class="form-input text-xs" placeholder="Putih / Hitam / Silver">
-                    </div>
-                    <div>
-                      <label class="form-label" for="mvYear">Year</label>
-                      <input type="number" id="mvYear" class="form-input text-xs font-mono" placeholder="2025">
+                      <input type="text" id="mvColor" class="form-input text-xs" placeholder="White / Black / Silver">
                     </div>
                     <div>
                       <label class="form-label" for="mvUsageType">Usage Type</label>
@@ -6965,14 +6956,14 @@ async function renderTxnRegistrationQuotationView(container) {
                         <option value="OFFICIAL">OFFICIAL</option>
                       </select>
                     </div>
-
                     <div>
                       <label class="form-label" for="mvRegion">Region</label>
                       <select id="mvRegion" class="form-input text-xs">
                         ${VEHICLE_REGION_OPTIONS.map((reg) => `<option value="${reg.value}">${escapeHtml(reg.label)}</option>`).join('')}
                       </select>
                     </div>
-                    <div class="md:col-span-3">
+
+                    <div class="md:col-span-4">
                       <label class="form-label" for="mvInspectionNotes">Inspection Notes</label>
                       <input type="text" id="mvInspectionNotes" class="form-input text-xs" placeholder="Physical inspection & pool location notes">
                     </div>
@@ -6983,7 +6974,7 @@ async function renderTxnRegistrationQuotationView(container) {
                   <table class="min-w-full divide-y divide-gray-200 text-xs border">
                     <thead class="bg-slate-50">
                       <tr>
-                        <th class="px-3 py-2 text-center w-10">No</th>
+                        <th class="px-3 py-2 text-center w-12">No</th>
                         <th class="px-3 py-2 text-left">Insured Interest</th>
                         <th class="px-3 py-2 text-right w-48">Sum Insured</th>
                         <th class="px-3 py-2 text-center w-12"></th>
@@ -6993,35 +6984,33 @@ async function renderTxnRegistrationQuotationView(container) {
                   </table>
                 </div>
 
-                <!-- Active Vehicle & All Vehicles Premium Calculation Summary -->
                 <div class="mt-3 p-3.5 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap justify-between items-center gap-4 text-xs">
                   <div>
-                    <span class="text-slate-500">Active Vehicle Sum Insured:</span>
+                    <span class="text-slate-500">Active Item Sum Insured:</span>
                     <strong id="mvActiveTsiDisplay" class="font-mono text-blue-900 ml-1">0.00</strong>
                   </div>
                   <div>
-                    <span class="text-slate-500">Total Rate (%):</span>
+                    <span class="text-slate-500">Active Item Rate (%):</span>
                     <strong id="mvTotalRateDisplay" class="font-mono text-indigo-900 ml-1">0.0000%</strong>
                   </div>
                   <div>
-                    <span class="text-slate-500">Active Risk Premium:</span>
+                    <span class="text-slate-500">Active Item Premium:</span>
                     <strong id="mvActivePremiumDisplay" class="font-mono text-emerald-800 ml-1">0.00</strong>
                   </div>
                   <div>
-                    <span class="text-slate-500">Total Premium (All Vehicles):</span>
+                    <span class="text-slate-500">Total Premium (All Items):</span>
                     <strong id="mvGlobalPremiumDisplay" class="font-mono text-emerald-900 font-bold ml-1">0.00</strong>
                   </div>
                 </div>
               </div>
 
-              <!-- 2. COVERAGE BREAKDOWN -->
               <div>
                 <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
                   <div>
                     <h4 class="text-sm font-bold text-indigo-900 uppercase">
-                      <i class="fas fa-shield-alt mr-1.5"></i>Coverage Breakdown
+                      <i class="fas fa-shield-alt mr-1.5"></i>Coverage Breakdown — <span id="activeItemCoverageTitle" class="text-blue-700">Item #1</span>
                     </h4>
-                    <p class="text-[11px] text-slate-500">Dynamic coverage options follow the selected Risk Type (<span id="activeCoverageContextLabel">Vehicle Risk</span>) without duplicates.</p>
+                    <p class="text-[11px] text-slate-500">Coverage for selected Insured Interest item (COB: <strong id="activeCoverageContextLabel" class="text-indigo-900">-</strong>). Comprehensive & TLO are mutually exclusive per item.</p>
                   </div>
                   <button type="button" id="btnAddCoverageRow" class="px-3 py-1.5 text-xs font-semibold bg-indigo-700 text-white rounded-lg hover:bg-indigo-800">
                     <i class="fas fa-plus mr-1"></i> Add Coverage
@@ -7031,7 +7020,7 @@ async function renderTxnRegistrationQuotationView(container) {
                   <table class="min-w-full divide-y divide-gray-200 text-xs border">
                     <thead class="bg-slate-50">
                       <tr>
-                        <th class="px-3 py-2 text-center w-10">No</th>
+                        <th class="px-3 py-2 text-center w-12">No</th>
                         <th class="px-3 py-2 text-left">Coverage</th>
                         <th class="px-3 py-2 text-right w-36">Rate (%)</th>
                         <th class="px-3 py-2 text-center w-12"></th>
@@ -7069,8 +7058,11 @@ async function renderTxnRegistrationQuotationView(container) {
             </div>
 
             <div id="multiInsuranceSection" class="hidden mb-5">
-              <div class="flex justify-between items-center mb-2">
-                <span class="text-xs font-bold text-slate-700 uppercase">Co-Insurance Panel (Total Share Must Equal 100.00%)</span>
+              <div class="flex flex-wrap justify-between items-center gap-2 mb-2">
+                <div class="flex items-center gap-3">
+                  <span class="text-xs font-bold text-slate-700 uppercase">Co-Insurance Panel (Total Share Must Equal 100.00%)</span>
+                  <span id="coinsTotalShareBadge" class="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-emerald-100 text-emerald-800">Total Share: 100.00%</span>
+                </div>
                 <button type="button" id="addCoinsuranceRow" class="px-3 py-1.5 text-xs font-semibold bg-blue-700 text-white rounded-lg"><i class="fas fa-plus mr-1"></i>Add Company</button>
               </div>
               <div class="table-responsive">
@@ -7111,7 +7103,7 @@ async function renderTxnRegistrationQuotationView(container) {
                   <div><label class="form-label" for="insPph">WHT Amount</label><input type="text" id="insPph" readonly class="form-input bg-slate-50 font-mono text-right" value="0.00"></div>
                 </div>
                 <div class="grid grid-cols-2 gap-2">
-                  <div><label class="form-label" for="insPpnPct">VAT / PPN (%)</label><input type="text" inputmode="decimal" id="insPpnPct" class="ins-calc-field fmt-num-input form-input font-mono text-right" value="1.10"></div>
+                  <div><label class="form-label" for="insPpnPct">VAT / PPN (%)</label><input type="text" inputmode="decimal" id="insPpnPct" class="ins-calc-field fmt-num-input form-input font-mono text-right" value="2.20"></div>
                   <div><label class="form-label" for="insPpn">VAT Amount</label><input type="text" id="insPpn" readonly class="form-input bg-slate-50 font-mono text-right" value="0.00"></div>
                 </div>
                 <div>
@@ -7133,10 +7125,11 @@ async function renderTxnRegistrationQuotationView(container) {
           <!-- TAB 3: INSTALLMENT -->
           <div id="tab-installment" class="quot-tab-panel hidden">
             <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
-              <h3 class="text-base font-semibold text-gray-700"><i class="fas fa-table mr-2 text-blue-600"></i>Installment Schedule (Deferred Premium Clause 3x)</h3>
-              <div class="flex gap-2">
+              <h3 class="text-base font-semibold text-gray-700"><i class="fas fa-table mr-2 text-blue-600"></i>Installment Schedule</h3>
+              <div class="flex flex-wrap gap-2">
                 <button type="button" id="addInstallmentRow" class="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold"><i class="fas fa-plus mr-1"></i>Add Row</button>
-                <button type="button" id="distributeInstallment" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold"><i class="fas fa-calculator mr-1"></i>Auto 40% / 30% / 30%</button>
+                <button type="button" id="autoSplitInstallment" class="px-3 py-1.5 rounded-lg bg-indigo-700 text-white text-xs font-semibold"><i class="fas fa-divide mr-1"></i>Equal Installments</button>
+                <button type="button" id="distributeInstallment" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold"><i class="fas fa-calculator mr-1"></i>Sync Total Premium</button>
               </div>
             </div>
             <div class="table-responsive">
@@ -7239,13 +7232,13 @@ async function renderTxnRegistrationQuotationView(container) {
             <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
               <div>
                 <h3 class="text-base font-bold text-gray-800"><i class="fas fa-file-alt mr-2 text-blue-600"></i>Quotation Slip Preview (Motor Vehicle Insurance)</h3>
-                <p class="text-xs text-slate-500">Database fields are populated automatically into the Quotation Slip template.</p>
+                <p class="text-xs text-slate-500">Live preview synced directly with current form inputs & database record.</p>
               </div>
               <button type="button" id="btnPrintSlipInsideTab" class="btn-primary text-xs bg-emerald-700 hover:bg-emerald-800">
                 <i class="fas fa-print mr-1.5"></i> Print / Save Quotation Slip
               </button>
             </div>
-            <div id="quotationSlipPreviewBox" class="border border-slate-300 rounded-lg p-6 bg-white shadow-inner overflow-x-auto"></div>
+            <div id="quotationSlipPreviewBox" class="border border-slate-300 rounded-lg p-4 bg-slate-100 overflow-x-auto"></div>
           </div>
 
           <!-- TAB 7: CLOSING -->
@@ -7316,7 +7309,7 @@ async function renderTxnRegistrationQuotationView(container) {
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-project-diagram mr-2 text-purple-600"></i>Smart Dependency Control</h3></div>
         <div class="p-4 space-y-2 text-xs" id="dependencyList">
           <div class="p-2.5 bg-purple-50/70 rounded border border-purple-100 text-slate-700">
-            <strong>Slip Synchronization:</strong> Client, COB/Sub COB, Insured Interest, Coverage, Rate, and Premium Calculation sync automatically with the Quotation Slip.
+            <strong>Live Slip Sync:</strong> Preview always reads live form state & latest DB record without stale cache.
           </div>
           <div class="text-slate-500">Active quotations: <strong>${totalAll - totalSoftDeleted} of ${totalAll}</strong></div>
         </div>
@@ -7399,6 +7392,35 @@ async function renderTxnRegistrationQuotationView(container) {
   let expiryManual = false;
   let wpcClientManual = false;
   let wpcInsManual = false;
+  let installmentManualEdited = false;
+
+  const getCurrentCobId = () => document.getElementById('cob').value;
+
+  const makeDefaultCoverageRowForCob = (cobId) => {
+    const covList = getCoveragesForCob(cobId);
+    const firstCov = covList[0];
+    if (firstCov) {
+      return [{
+        coverage_key: String(firstCov.id),
+        coverage_opt: `${firstCov.code ? `${firstCov.code} - ` : ''}${firstCov.name}`,
+        rate: 0,
+      }];
+    }
+    return [{ coverage_key: '', coverage_opt: '', rate: 0 }];
+  };
+
+  const ensureItemCoverages = (item, cobId) => {
+    if (!item) return [];
+    if (!Array.isArray(item.coverages) || item.coverages.length === 0) {
+      item.coverages = makeDefaultCoverageRowForCob(cobId);
+    }
+    return item.coverages;
+  };
+
+  if (quotObjectRows.length > 0 && (!Array.isArray(quotObjectRows[0].coverages) || quotObjectRows[0].coverages.length === 0)) {
+    const motorCobInit = allCobs.find((c) => `${c.code || ''} ${c.name || ''}`.toLowerCase().includes('motor'));
+    quotObjectRows[0].coverages = makeDefaultCoverageRowForCob(motorCobInit ? motorCobInit.id : '');
+  }
 
   const refreshQuotationLateField = () => {
     const entryVal = document.getElementById('entryDate')?.value || todayIso;
@@ -7447,20 +7469,58 @@ async function renderTxnRegistrationQuotationView(container) {
   };
   attachEnglishFormatters();
 
-  const matchCobsByRiskType = (rType) => {
-    const key = String(rType || 'vehicle').toLowerCase();
-    const keywordsByRisk = {
-      vehicle: ['motor', 'vehicle', 'auto', 'kendaraan'],
-      property: ['fire', 'property', 'flexas', 'par', 'harta'],
-      vessel: ['marine hull', 'hull', 'vessel', 'marine'],
-      health: ['employee benefit', 'health', 'medical', 'benefit'],
-    };
-    const kws = keywordsByRisk[key] || [key.replace(/[^a-z0-9]+/g, ' ').trim()];
-    const matched = allCobs.filter((c) => {
-      const hay = `${c.code || ''} ${c.name || ''} ${c.description || ''}`.toLowerCase();
-      return kws.some((k) => k && hay.includes(k));
-    });
-    return matched.length > 0 ? matched : allCobs;
+  const populateCascadingVehicleDropdowns = (currItem) => {
+    const brandSel = document.getElementById('mvBrandName');
+    const modelSel = document.getElementById('mvModelName');
+    const typeSel = document.getElementById('mvTypeName');
+    const seriesSel = document.getElementById('mvSeriesName');
+    const subSeriesSel = document.getElementById('mvSubSeriesName');
+    if (!brandSel) return;
+
+    const brands = getBrandsFromDb();
+    const currBrand = String(currItem.brand_name || '').trim();
+    const brandOptions = currBrand && !brands.some((b) => b.toLowerCase() === currBrand.toLowerCase())
+      ? [currBrand, ...brands]
+      : brands;
+    brandSel.innerHTML = `<option value="">-- Select Brand --</option>` + brandOptions.map(
+      (b) => `<option value="${escapeHtml(b)}" ${b.toLowerCase() === currBrand.toLowerCase() ? 'selected' : ''}>${escapeHtml(b)}</option>`
+    ).join('');
+
+    const models = getModelsForBrand(currBrand);
+    const currModel = String(currItem.model_name || '').trim();
+    const modelOptions = currModel && !models.some((m) => m.toLowerCase() === currModel.toLowerCase())
+      ? [currModel, ...models]
+      : models;
+    modelSel.innerHTML = `<option value="">-- Select Model --</option>` + modelOptions.map(
+      (m) => `<option value="${escapeHtml(m)}" ${m.toLowerCase() === currModel.toLowerCase() ? 'selected' : ''}>${escapeHtml(m)}</option>`
+    ).join('');
+
+    const types = getTypesForBrandModel(currBrand, currModel);
+    const currType = String(currItem.type_name || '').trim();
+    const typeOptions = currType && !types.some((t) => t.toLowerCase() === currType.toLowerCase())
+      ? [currType, ...types]
+      : types;
+    typeSel.innerHTML = `<option value="">-- Select Vehicle Type --</option>` + typeOptions.map(
+      (t) => `<option value="${escapeHtml(t)}" ${t.toLowerCase() === currType.toLowerCase() ? 'selected' : ''}>${escapeHtml(t)}</option>`
+    ).join('');
+
+    const seriesList = getSeriesForBrandModelType(currBrand, currModel, currType);
+    const currSeries = String(currItem.series_name || '').trim();
+    const seriesOptions = currSeries && !seriesList.some((s) => s.toLowerCase() === currSeries.toLowerCase())
+      ? [currSeries, ...seriesList]
+      : seriesList;
+    seriesSel.innerHTML = `<option value="">-- Select Series --</option>` + seriesOptions.map(
+      (s) => `<option value="${escapeHtml(s)}" ${s.toLowerCase() === currSeries.toLowerCase() ? 'selected' : ''}>${escapeHtml(s)}</option>`
+    ).join('');
+
+    const subSeriesList = getSubSeriesForAll(currBrand, currModel, currType, currSeries);
+    const currSubSeries = String(currItem.sub_series_name || '').trim();
+    const subSeriesOptions = currSubSeries && !subSeriesList.some((ss) => ss.toLowerCase() === currSubSeries.toLowerCase())
+      ? [currSubSeries, ...subSeriesList]
+      : subSeriesList;
+    subSeriesSel.innerHTML = `<option value="">-- Select Sub Series --</option>` + subSeriesOptions.map(
+      (ss) => `<option value="${escapeHtml(ss)}" ${ss.toLowerCase() === currSubSeries.toLowerCase() ? 'selected' : ''}>${escapeHtml(ss)}</option>`
+    ).join('');
   };
 
   const populateSubCobDropdown = (cobId, selectedSubId = '') => {
@@ -7473,45 +7533,68 @@ async function renderTxnRegistrationQuotationView(container) {
     document.getElementById('subCobName').value = opt && opt.value ? (opt.dataset.name || '') : '';
   };
 
-  const syncCobAndSubCobForRiskType = (rType, preferredCobId = '', preferredSubCobId = '') => {
-    const matchingCobs = matchCobsByRiskType(rType);
+  const populateCobDropdown = (insType = '', preferredCobId = '', preferredSubCobId = '') => {
     const cobSel = document.getElementById('cob');
-    cobSel.innerHTML = `<option value="">-- Select COB --</option>` + matchingCobs.map(
-      (c) => `<option value="${c.id}" data-name="${escapeHtml(c.name)}" data-code="${escapeHtml(c.code)}">${escapeHtml(c.code)} - ${escapeHtml(c.name)}</option>`
-    ).join('');
+    const filteredCobs = insType ? allCobs.filter((c) => !c.insurance_type || c.insurance_type === insType) : allCobs;
+    const listToUse = filteredCobs.length > 0 ? filteredCobs : allCobs;
 
-    const chosenCob = preferredCobId && matchingCobs.some((c) => String(c.id) === String(preferredCobId))
-      ? String(preferredCobId)
-      : (matchingCobs[0] ? String(matchingCobs[0].id) : '');
-
-    cobSel.value = chosenCob;
-    const opt = cobSel.selectedOptions[0];
-    document.getElementById('cobName').value = opt && opt.value ? (opt.dataset.name || '') : '';
-    populateSubCobDropdown(chosenCob, preferredSubCobId);
-  };
-
-  syncCobAndSubCobForRiskType('vehicle');
-
-  document.getElementById('typeIns').onchange = (e) => {
-    const insVal = e.target.value;
-    const cobSel = document.getElementById('cob');
-    const baseList = matchCobsByRiskType(document.getElementById('selectedRiskType').value || 'vehicle');
-    const filtered = insVal ? baseList.filter((c) => !c.insurance_type || c.insurance_type === insVal) : baseList;
-    const listToUse = filtered.length > 0 ? filtered : baseList;
     cobSel.innerHTML = `<option value="">-- Select COB --</option>` + listToUse.map(
       (c) => `<option value="${c.id}" data-name="${escapeHtml(c.name)}" data-code="${escapeHtml(c.code)}">${escapeHtml(c.code)} - ${escapeHtml(c.name)}</option>`
     ).join('');
-    const nextCob = listToUse[0] ? String(listToUse[0].id) : '';
-    cobSel.value = nextCob;
+
+    let chosenCob = '';
+    if (preferredCobId && listToUse.some((c) => String(c.id) === String(preferredCobId))) {
+      chosenCob = String(preferredCobId);
+    } else {
+      const motorCandidate = listToUse.find((c) => {
+        const txt = `${c.code || ''} ${c.name || ''}`.toLowerCase();
+        return txt.includes('motor') || txt.includes('vehicle') || txt.includes('auto');
+      });
+      chosenCob = motorCandidate ? String(motorCandidate.id) : (listToUse[0] ? String(listToUse[0].id) : '');
+    }
+
+    cobSel.value = chosenCob;
     const opt = cobSel.selectedOptions[0];
-    document.getElementById('cobName').value = opt && opt.value ? (opt.dataset.name || '') : '';
-    populateSubCobDropdown(nextCob, '');
+    const cobLabel = opt && opt.value ? (opt.dataset.name || '') : '';
+    document.getElementById('cobName').value = cobLabel;
+    document.getElementById('activeCobContextLabel').textContent = cobLabel || '-';
+    document.getElementById('activeCoverageContextLabel').textContent = cobLabel || '-';
+    populateSubCobDropdown(chosenCob, preferredSubCobId);
+  };
+
+  const applyCobTrigger = (cobId, resetAllItemCoverages = true) => {
+    const cobObj = allCobs.find((c) => String(c.id) === String(cobId));
+    const cobLabel = cobObj ? cobObj.name : (document.getElementById('cobName').value || '-');
+    document.getElementById('cobName').value = cobLabel === '-' ? '' : cobLabel;
+    document.getElementById('activeCobContextLabel').textContent = cobLabel;
+    document.getElementById('activeCoverageContextLabel').textContent = cobLabel;
+
+    const isMotor = isMotorCobSelected(cobId);
+    document.getElementById('selectedRiskType').value = isMotor ? 'vehicle' : 'general';
+    const panel = document.getElementById('motorVehicleRiskDetailPanel');
+    if (panel) panel.classList.toggle('hidden', !isMotor);
+
+    populateSubCobDropdown(cobId, '');
+    quotObjectRows.forEach((item) => {
+      if (resetAllItemCoverages || !Array.isArray(item.coverages) || item.coverages.length === 0) {
+        item.coverages = makeDefaultCoverageRowForCob(cobId);
+      }
+    });
+    updateMotorVehicleDetailForm();
+    bindMotorFieldListeners();
+    renderInsuredObjects();
+    renderCoverageBreakdown();
+    recalcFromObjectsAndCoverages();
+  };
+
+  document.getElementById('typeIns').onchange = (e) => {
+    populateCobDropdown(e.target.value, '', '');
+    const currentCob = document.getElementById('cob').value;
+    applyCobTrigger(currentCob, true);
   };
 
   document.getElementById('cob').onchange = (e) => {
-    const opt = e.target.selectedOptions[0];
-    document.getElementById('cobName').value = opt && opt.value ? (opt.dataset.name || '') : '';
-    populateSubCobDropdown(e.target.value, '');
+    applyCobTrigger(e.target.value, true);
   };
 
   document.getElementById('subCob').onchange = (e) => {
@@ -7528,41 +7611,30 @@ async function renderTxnRegistrationQuotationView(container) {
     }
   };
 
-  const getCurrentRiskType = () => document.getElementById('selectedRiskType').value || 'vehicle';
-
-  const buildMotorMetaString = (item) => {
-    return `Plate No: ${item.plate_number || '-'} | Chassis: ${item.chassis_number || '-'} | Engine: ${item.engine_number || '-'} | Brand: ${item.brand_name || '-'} | Model: ${item.model_name || '-'} | Type: ${item.type_name || '-'} | Series: ${item.series_name || '-'} | Sub Series: ${item.sub_series_name || '-'} | Color: ${item.color || '-'} | Year: ${item.year || item.manufacture_year || '-'} (Mfg: ${item.manufacture_year || item.year || '-'}) | Usage: ${item.usage_type || '-'} | Region: ${getRegionLabel(item.region_code)} | Inspection: ${item.inspection_notes || '-'}`;
-  };
-
   const updateMotorVehicleDetailForm = () => {
-    const rType = getCurrentRiskType();
+    const isMotor = isMotorCobSelected(getCurrentCobId());
     const panel = document.getElementById('motorVehicleRiskDetailPanel');
     if (!panel) return;
-    panel.classList.toggle('hidden', rType !== 'vehicle');
-    if (rType !== 'vehicle') return;
+    panel.classList.toggle('hidden', !isMotor);
+    if (!isMotor) return;
 
     if (activeVehicleIdx >= quotObjectRows.length) activeVehicleIdx = 0;
     const curr = quotObjectRows[activeVehicleIdx] || {};
 
-    document.getElementById('mvRiskBadge').textContent = `Risk No: ${activeVehicleIdx + 1}/${Math.max(quotObjectRows.length, 1)}`;
+    document.getElementById('mvRiskBadge').textContent = `Item No: ${activeVehicleIdx + 1}/${Math.max(quotObjectRows.length, 1)}`;
     document.getElementById('mvPlateNumber').value = curr.plate_number || '';
     document.getElementById('mvChassisNumber').value = curr.chassis_number || '';
     document.getElementById('mvEngineNumber').value = curr.engine_number || '';
     document.getElementById('mvManufactureYear').value = curr.manufacture_year || '';
-    document.getElementById('mvBrandName').value = curr.brand_name || '';
-    document.getElementById('mvModelName').value = curr.model_name || '';
-    document.getElementById('mvTypeName').value = curr.type_name || '';
-    document.getElementById('mvSeriesName').value = curr.series_name || '';
-    document.getElementById('mvSubSeriesName').value = curr.sub_series_name || '';
+    populateCascadingVehicleDropdowns(curr);
     document.getElementById('mvColor').value = curr.color || '';
-    document.getElementById('mvYear').value = curr.year || curr.manufacture_year || '';
     document.getElementById('mvUsageType').value = curr.usage_type || 'COMMERCIAL';
     document.getElementById('mvRegion').value = curr.region_code || 'REGION_2';
     document.getElementById('mvInspectionNotes').value = curr.inspection_notes || '';
 
     const chipsEl = document.getElementById('mvSwitcherChips');
     chipsEl.innerHTML = quotObjectRows.map((v, i) => {
-      const chipText = v.plate_number ? `${i + 1}. ${v.plate_number}` : `Vehicle #${i + 1}`;
+      const chipText = v.plate_number ? `${i + 1}. ${v.plate_number}` : `Item #${i + 1}`;
       const isAct = i === activeVehicleIdx;
       return `<button type="button" data-vidx="${i}" class="mv-chip px-2.5 py-1 rounded text-[11px] font-bold ${isAct ? 'bg-blue-700 text-white' : 'bg-white text-slate-700 border border-slate-300 hover:bg-blue-50'}">${escapeHtml(chipText)}</button>`;
     }).join('');
@@ -7573,118 +7645,106 @@ async function renderTxnRegistrationQuotationView(container) {
         updateMotorVehicleDetailForm();
         bindMotorFieldListeners();
         renderInsuredObjects();
+        renderCoverageBreakdown();
         recalcFromObjectsAndCoverages();
       };
     });
   };
 
+  const renderInstallmentRows = () => {
+    const tbody = document.getElementById('installmentTableBody');
+    tbody.innerHTML = quotInstallmentRows.map((r, i) => `
+      <tr>
+        <td class="px-3 py-2 text-center text-slate-500">${i + 1}</td>
+        <td class="px-3 py-2"><input type="text" data-iidx="${i}" data-ifield="label" value="${escapeHtml(r.label)}" class="i-inp form-input text-xs"></td>
+        <td class="px-3 py-2"><input type="date" data-iidx="${i}" data-ifield="due_date" value="${escapeHtml(r.due_date || '')}" class="i-inp form-input text-xs"></td>
+        <td class="px-3 py-2"><input type="text" inputmode="decimal" data-iidx="${i}" data-ifield="amount" value="${formatEnglishDecimal(r.amount)}" class="i-inp form-input text-xs text-right font-mono"></td>
+        <td class="px-3 py-2 text-center"><button type="button" data-idel="${i}" class="btn-idel text-red-600">&times;</button></td>
+      </tr>
+    `).join('');
+    tbody.querySelectorAll('.i-inp').forEach((inp) => {
+      inp.oninput = () => {
+        installmentManualEdited = true;
+        const idx = Number(inp.dataset.iidx);
+        const fld = inp.dataset.ifield;
+        quotInstallmentRows[idx][fld] = fld === 'amount' ? parseFormattedNumber(inp.value) : inp.value;
+      };
+      inp.onblur = () => {
+        const idx = Number(inp.dataset.iidx);
+        if (inp.dataset.ifield === 'amount') inp.value = formatEnglishDecimal(quotInstallmentRows[idx].amount);
+      };
+    });
+    tbody.querySelectorAll('.btn-idel').forEach((btn) => {
+      btn.onclick = () => {
+        installmentManualEdited = true;
+        quotInstallmentRows.splice(Number(btn.dataset.idel), 1);
+        if (quotInstallmentRows.length === 0) {
+          quotInstallmentRows = [{ label: 'Installment #1', due_date: '', amount: 0 }];
+        } else {
+          quotInstallmentRows = quotInstallmentRows.map((row, idx) => ({
+            ...row,
+            label: /^Installment #\d+$/i.test(String(row.label || '').trim()) ? `Installment #${idx + 1}` : row.label,
+          }));
+        }
+        renderInstallmentRows();
+      };
+    });
+  };
+
+  const syncDefaultInstallmentToTotalPremium = (totalPremVal, forceSync = false) => {
+    if (!forceSync && installmentManualEdited) return;
+    if (quotInstallmentRows.length === 0) {
+      quotInstallmentRows = [{ label: 'Installment #1', due_date: '', amount: Number(totalPremVal || 0) }];
+    } else if (quotInstallmentRows.length === 1) {
+      quotInstallmentRows[0].label = quotInstallmentRows[0].label || 'Installment #1';
+      quotInstallmentRows[0].amount = Number(totalPremVal || 0);
+    }
+    renderInstallmentRows();
+  };
+
   const recalcFromObjectsAndCoverages = () => {
-    const totalTsi = quotObjectRows.reduce((acc, item) => acc + parseFormattedNumber(item.sum_insured), 0);
-    const activeRates = quotCoverageRows.map((c) => parseFormattedNumber(c.rate)).filter((r) => r >= 0);
-    const totalRatePct = activeRates.reduce((a, b) => a + b, 0);
-    const avgRate = activeRates.length > 0 ? totalRatePct / activeRates.length : 0;
-    const estPremium = (totalTsi * avgRate) / 100;
+    const cobId = getCurrentCobId();
+    let totalTsi = 0;
+    let totalPremiumAllItems = 0;
+    let sumRatesAllItems = 0;
+    let countRatesAllItems = 0;
+
+    quotObjectRows.forEach((item) => {
+      const itemTsi = parseFormattedNumber(item.sum_insured);
+      const itemCovs = ensureItemCoverages(item, cobId);
+      const itemRateSum = itemCovs.reduce((acc, c) => acc + parseFormattedNumber(c.rate), 0);
+      totalTsi += itemTsi;
+      totalPremiumAllItems += (itemTsi * itemRateSum) / 100;
+      itemCovs.forEach((c) => {
+        sumRatesAllItems += parseFormattedNumber(c.rate);
+        countRatesAllItems += 1;
+      });
+    });
 
     const actObj = quotObjectRows[activeVehicleIdx] || quotObjectRows[0] || {};
     const actTsi = parseFormattedNumber(actObj.sum_insured || 0);
-    const actPrem = (actTsi * avgRate) / 100;
+    const actCovs = ensureItemCoverages(actObj, cobId);
+    const actRateSum = actCovs.reduce((acc, c) => acc + parseFormattedNumber(c.rate), 0);
+    const actPrem = (actTsi * actRateSum) / 100;
+    const headerAvgRate = countRatesAllItems > 0 ? sumRatesAllItems / countRatesAllItems : 0;
 
     document.getElementById('tsi').value = formatEnglishDecimal(totalTsi);
-    document.getElementById('rate').value = formatEnglishDecimal(avgRate);
-    document.getElementById('premium').value = formatEnglishDecimal(estPremium);
-    document.getElementById('insPremi').value = formatEnglishDecimal(estPremium);
+    document.getElementById('rate').value = formatEnglishDecimal(headerAvgRate);
+    document.getElementById('premium').value = formatEnglishDecimal(totalPremiumAllItems);
+    document.getElementById('insPremi').value = formatEnglishDecimal(totalPremiumAllItems);
 
     const actTsiDisp = document.getElementById('mvActiveTsiDisplay');
     const totRateDisp = document.getElementById('mvTotalRateDisplay');
     const actPremDisp = document.getElementById('mvActivePremiumDisplay');
     const glbPremDisp = document.getElementById('mvGlobalPremiumDisplay');
     if (actTsiDisp) actTsiDisp.textContent = formatEnglishDecimal(actTsi);
-    if (totRateDisp) totRateDisp.textContent = `${totalRatePct.toFixed(4)}%`;
+    if (totRateDisp) totRateDisp.textContent = `${actRateSum.toFixed(4)}%`;
     if (actPremDisp) actPremDisp.textContent = formatEnglishDecimal(actPrem);
-    if (glbPremDisp) glbPremDisp.textContent = formatEnglishDecimal(estPremium);
+    if (glbPremDisp) glbPremDisp.textContent = formatEnglishDecimal(totalPremiumAllItems);
 
     recalcInsurance();
+    syncDefaultInstallmentToTotalPremium(totalPremiumAllItems, false);
   };
-
-  const formatMotorDetailRow = (m, idx) => {
-    const plate = m.plate_number || `VEH-${m.id || idx + 1}`;
-    const brand = m.brand_name || `Brand#${m.brand_id || '-'}`;
-    const model = m.model_name || '-';
-    const vType = m.vehicle_type_name || m.type_name || `Type#${m.vehicle_type_id || '-'}`;
-    const series = m.series_name || '-';
-    const subSeries = m.sub_series_name || '-';
-    const color = m.color || '-';
-    const mfgYear = m.manufacture_year || '-';
-    const yr = m.year || mfgYear;
-    const chassis = m.chassis_number || '-';
-    const engine = m.engine_number || '-';
-    const usage = m.usage_type || '-';
-    const regCode = m.region_code || 'REGION_2';
-    const inspVal = m.inspection_notes || '-';
-
-    const rowObj = {
-      key: `DB_MOTOR_${m.id ?? idx + 1}`,
-      plate_number: plate,
-      chassis_number: chassis,
-      engine_number: engine,
-      manufacture_year: mfgYear,
-      year: yr,
-      brand_name: brand,
-      model_name: model,
-      type_name: vType,
-      series_name: series,
-      sub_series_name: subSeries,
-      color,
-      usage_type: usage,
-      region_code: regCode,
-      inspection_notes: inspVal,
-      defaultQty: 1,
-      defaultTsi: '',
-    };
-    rowObj.label = formatInsuredInterestSummary(rowObj);
-    rowObj.metaInfo = buildMotorMetaString(rowObj);
-    return rowObj;
-  };
-
-  const formatPropertyDetailRow = (p, idx) => {
-    const owner = p.owner_name || '-';
-    const loc = p.risk_location || '-';
-    const pType = p.property_type_name || `Type#${p.property_type_id || '-'}`;
-    const occ = p.occupation_code || p.occupation_name || p.occupation_id || '-';
-    const cc = p.construction_class_name || `Class#${p.construction_class_id || '-'}`;
-    const bVal = formatEnglishDecimal(p.building_value ?? 0);
-    const mVal = formatEnglishDecimal(p.machinery_value ?? 0);
-    const cVal = formatEnglishDecimal(p.contents_value ?? 0);
-    const sVal = formatEnglishDecimal(p.stock_value ?? 0);
-
-    return {
-      key: `DB_PROP_${p.id ?? idx + 1}`,
-      label: `${owner} — ${loc} (${pType}, Occ: ${occ}, Const: ${cc})`,
-      defaultQty: 1,
-      defaultTsi: '',
-      metaInfo: `Owner: ${owner} | Location: ${loc} | Building: ${bVal} | Machinery: ${mVal} | Contents: ${cVal} | Stock: ${sVal}`,
-    };
-  };
-
-  const getObjectOptionsForRisk = (rType) => {
-    if (rType === 'vehicle') {
-      if (motorRiskDbRows.length > 0) {
-        return motorRiskDbRows.map((m, i) => formatMotorDetailRow(m, i));
-      }
-      return RISK_OBJECT_CATALOG_BY_TYPE.vehicle;
-    }
-
-    if (rType === 'property') {
-      if (propertyRiskDbRows.length > 0) {
-        return propertyRiskDbRows.map((p, i) => formatPropertyDetailRow(p, i));
-      }
-      return RISK_OBJECT_CATALOG_BY_TYPE.property;
-    }
-
-    return RISK_OBJECT_CATALOG_BY_TYPE[rType] || RISK_OBJECT_CATALOG_BY_TYPE.vehicle;
-  };
-
-  const getCoverageCatalogForRisk = (rType) => RISK_COVERAGE_CATALOG_BY_TYPE[rType] || RISK_COVERAGE_CATALOG_BY_TYPE.vehicle;
 
   const bindMotorFieldListeners = () => {
     const syncActiveFromMotorInputs = () => {
@@ -7700,19 +7760,94 @@ async function renderTxnRegistrationQuotationView(container) {
       item.series_name = document.getElementById('mvSeriesName').value.trim();
       item.sub_series_name = document.getElementById('mvSubSeriesName').value.trim();
       item.color = document.getElementById('mvColor').value.trim();
-      item.year = document.getElementById('mvYear').value.trim();
       item.usage_type = document.getElementById('mvUsageType').value;
       item.region_code = document.getElementById('mvRegion').value;
       item.inspection_notes = document.getElementById('mvInspectionNotes').value.trim();
 
       item.unit_desc = formatInsuredInterestSummary(item);
-      item.metaInfo = buildMotorMetaString(item);
 
       renderInsuredObjects();
+      renderCoverageBreakdown();
       recalcFromObjectsAndCoverages();
     };
 
-    ['mvPlateNumber', 'mvChassisNumber', 'mvEngineNumber', 'mvManufactureYear', 'mvBrandName', 'mvModelName', 'mvTypeName', 'mvSeriesName', 'mvSubSeriesName', 'mvColor', 'mvYear', 'mvUsageType', 'mvRegion', 'mvInspectionNotes'].forEach((id) => {
+    document.getElementById('mvBrandName').onchange = () => {
+      const item = quotObjectRows[activeVehicleIdx];
+      if (!item) return;
+      item.brand_name = document.getElementById('mvBrandName').value.trim();
+      const validModels = getModelsForBrand(item.brand_name);
+      if (item.model_name && !validModels.some((m) => m.toLowerCase() === item.model_name.toLowerCase())) {
+        item.model_name = validModels.length === 1 ? validModels[0] : '';
+      }
+      const validTypes = getTypesForBrandModel(item.brand_name, item.model_name);
+      if (item.type_name && !validTypes.some((t) => t.toLowerCase() === item.type_name.toLowerCase())) {
+        item.type_name = validTypes.length === 1 ? validTypes[0] : '';
+      }
+      const validSeries = getSeriesForBrandModelType(item.brand_name, item.model_name, item.type_name);
+      if (item.series_name && !validSeries.some((s) => s.toLowerCase() === item.series_name.toLowerCase())) {
+        item.series_name = validSeries.length === 1 ? validSeries[0] : '';
+      }
+      const validSubSeries = getSubSeriesForAll(item.brand_name, item.model_name, item.type_name, item.series_name);
+      if (item.sub_series_name && !validSubSeries.some((ss) => ss.toLowerCase() === item.sub_series_name.toLowerCase())) {
+        item.sub_series_name = validSubSeries.length === 1 ? validSubSeries[0] : '';
+      }
+      populateCascadingVehicleDropdowns(item);
+      syncActiveFromMotorInputs();
+    };
+
+    document.getElementById('mvModelName').onchange = () => {
+      const item = quotObjectRows[activeVehicleIdx];
+      if (!item) return;
+      item.model_name = document.getElementById('mvModelName').value.trim();
+      const validTypes = getTypesForBrandModel(item.brand_name, item.model_name);
+      if (!item.type_name || !validTypes.some((t) => t.toLowerCase() === item.type_name.toLowerCase())) {
+        item.type_name = validTypes.length === 1 ? validTypes[0] : '';
+      }
+      const validSeries = getSeriesForBrandModelType(item.brand_name, item.model_name, item.type_name);
+      if (!item.series_name || !validSeries.some((s) => s.toLowerCase() === item.series_name.toLowerCase())) {
+        item.series_name = validSeries.length === 1 ? validSeries[0] : '';
+      }
+      const validSubSeries = getSubSeriesForAll(item.brand_name, item.model_name, item.type_name, item.series_name);
+      if (!item.sub_series_name || !validSubSeries.some((ss) => ss.toLowerCase() === item.sub_series_name.toLowerCase())) {
+        item.sub_series_name = validSubSeries.length === 1 ? validSubSeries[0] : '';
+      }
+      populateCascadingVehicleDropdowns(item);
+      syncActiveFromMotorInputs();
+    };
+
+    document.getElementById('mvTypeName').onchange = () => {
+      const item = quotObjectRows[activeVehicleIdx];
+      if (!item) return;
+      item.type_name = document.getElementById('mvTypeName').value.trim();
+      const validSeries = getSeriesForBrandModelType(item.brand_name, item.model_name, item.type_name);
+      if (!item.series_name || !validSeries.some((s) => s.toLowerCase() === item.series_name.toLowerCase())) {
+        item.series_name = validSeries.length === 1 ? validSeries[0] : '';
+      }
+      const validSubSeries = getSubSeriesForAll(item.brand_name, item.model_name, item.type_name, item.series_name);
+      if (!item.sub_series_name || !validSubSeries.some((ss) => ss.toLowerCase() === item.sub_series_name.toLowerCase())) {
+        item.sub_series_name = validSubSeries.length === 1 ? validSubSeries[0] : '';
+      }
+      populateCascadingVehicleDropdowns(item);
+      syncActiveFromMotorInputs();
+    };
+
+    document.getElementById('mvSeriesName').onchange = () => {
+      const item = quotObjectRows[activeVehicleIdx];
+      if (!item) return;
+      item.series_name = document.getElementById('mvSeriesName').value.trim();
+      const validSubSeries = getSubSeriesForAll(item.brand_name, item.model_name, item.type_name, item.series_name);
+      if (!item.sub_series_name || !validSubSeries.some((ss) => ss.toLowerCase() === item.sub_series_name.toLowerCase())) {
+        item.sub_series_name = validSubSeries.length === 1 ? validSubSeries[0] : '';
+      }
+      populateCascadingVehicleDropdowns(item);
+      syncActiveFromMotorInputs();
+    };
+
+    document.getElementById('mvSubSeriesName').onchange = () => {
+      syncActiveFromMotorInputs();
+    };
+
+    ['mvPlateNumber', 'mvChassisNumber', 'mvEngineNumber', 'mvManufactureYear', 'mvColor', 'mvUsageType', 'mvRegion', 'mvInspectionNotes'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) {
         el.oninput = syncActiveFromMotorInputs;
@@ -7723,35 +7858,18 @@ async function renderTxnRegistrationQuotationView(container) {
 
   const renderInsuredObjects = () => {
     const tbody = document.getElementById('insuredObjectBody');
-    const rType = getCurrentRiskType();
-    const objCatalog = getObjectOptionsForRisk(rType);
-    const chosenKeys = quotObjectRows.map((x) => x.object_key || '');
+    const isMotor = isMotorCobSelected(getCurrentCobId());
 
     tbody.innerHTML = quotObjectRows.map((v, i) => {
-      const otherSelected = new Set(chosenKeys.filter((_, idx) => idx !== i).filter(Boolean));
-      const matchedCat = objCatalog.find((cat) => cat.key === v.object_key || cat.label === v.unit_desc);
-      const currKey = matchedCat ? matchedCat.key : (v.object_key || '');
-      const displayInsuredInterest = rType === 'vehicle' ? formatInsuredInterestSummary(v) : (v.unit_desc || '');
-      const detailHint = v.metaInfo || v.meta_info || (matchedCat && matchedCat.metaInfo) || '';
-      const isRowActive = i === activeVehicleIdx && rType === 'vehicle';
-
-      const selectHtml = `
-        <select data-oidx="${i}" class="o-sel form-input text-xs mb-1.5">
-          <option value="">-- Select Object --</option>
-          ${objCatalog.map((cat) => {
-            const isDup = otherSelected.has(cat.key);
-            const isSel = currKey === cat.key;
-            return `<option value="${escapeHtml(cat.key)}" data-label="${escapeHtml(cat.label)}" data-qty="${cat.defaultQty}" data-tsi="${escapeHtml(cat.defaultTsi)}" data-meta="${escapeHtml(cat.metaInfo || '')}" data-plate="${escapeHtml(cat.plate_number || '')}" data-chassis="${escapeHtml(cat.chassis_number || '')}" data-engine="${escapeHtml(cat.engine_number || '')}" data-mfg="${escapeHtml(cat.manufacture_year || '')}" data-year="${escapeHtml(cat.year || cat.manufacture_year || '')}" data-brand="${escapeHtml(cat.brand_name || '')}" data-model="${escapeHtml(cat.model_name || '')}" data-vtype="${escapeHtml(cat.type_name || '')}" data-series="${escapeHtml(cat.series_name || '')}" data-subseries="${escapeHtml(cat.sub_series_name || '')}" data-color="${escapeHtml(cat.color || '')}" data-usage="${escapeHtml(cat.usage_type || 'COMMERCIAL')}" data-region="${escapeHtml(cat.region_code || 'REGION_2')}" data-insp="${escapeHtml(cat.inspection_notes || '')}" ${isSel ? 'selected' : ''} ${isDup ? 'disabled' : ''}>${escapeHtml(cat.label)}${isDup ? ' (Already Selected)' : ''}</option>`;
-          }).join('')}
-        </select>
-        <input type="text" data-oidx="${i}" data-ofield="unit_desc" value="${escapeHtml(displayInsuredInterest)}" class="o-inp form-input text-xs font-semibold text-slate-800" placeholder="Brand / Model / Vehicle Type / Series / Sub Series / Plate No">
-        ${detailHint ? `<div class="text-[10px] text-slate-600 bg-slate-50 border border-slate-200 rounded px-2 py-1 mt-1 font-mono leading-relaxed">${escapeHtml(detailHint)}</div>` : ''}
-      `;
+      const displayInsuredInterest = isMotor ? formatInsuredInterestSummary(v) : (v.unit_desc || '');
+      const isRowActive = i === activeVehicleIdx;
 
       return `
-        <tr class="${isRowActive ? 'bg-blue-50/40' : ''}">
-          <td class="px-3 py-2 text-center text-slate-500 font-mono font-bold">${i + 1}</td>
-          <td class="px-3 py-2">${selectHtml}</td>
+        <tr data-rowidx="${i}" class="insured-obj-row cursor-pointer ${isRowActive ? 'bg-blue-50/70' : 'hover:bg-slate-50'}">
+          <td class="px-3 py-2 text-center text-slate-700 font-mono font-bold">${i + 1}</td>
+          <td class="px-3 py-2">
+            <input type="text" data-oidx="${i}" data-ofield="unit_desc" value="${escapeHtml(displayInsuredInterest)}" class="o-inp form-input text-xs font-semibold text-slate-800" placeholder="Brand - Model - Vehicle Type - Series - Sub Series - Plate No">
+          </td>
           <td class="px-3 py-2">
             <input type="text" inputmode="decimal" data-oidx="${i}" data-ofield="sum_insured" value="${escapeHtml(formatOptionalSumInsured(v.sum_insured))}" placeholder="" class="o-inp o-tsi form-input text-xs text-right font-mono">
           </td>
@@ -7762,50 +7880,32 @@ async function renderTxnRegistrationQuotationView(container) {
       `;
     }).join('');
 
-    tbody.querySelectorAll('.o-sel').forEach((sel) => {
-      sel.onchange = () => {
-        const idx = Number(sel.dataset.oidx);
-        const nextKey = sel.value;
-        if (nextKey && quotObjectRows.some((row, rIdx) => rIdx !== idx && row.object_key === nextKey)) {
-          showToast('Object is already selected in another row.', 'error');
-          renderInsuredObjects();
-          return;
-        }
-        const opt = sel.selectedOptions[0];
-        quotObjectRows[idx].object_key = nextKey;
-        if (opt && opt.value) {
-          quotObjectRows[idx].plate_number = opt.dataset.plate || '';
-          quotObjectRows[idx].chassis_number = opt.dataset.chassis || '';
-          quotObjectRows[idx].engine_number = opt.dataset.engine || '';
-          quotObjectRows[idx].manufacture_year = opt.dataset.mfg || '';
-          quotObjectRows[idx].year = opt.dataset.year || opt.dataset.mfg || '';
-          quotObjectRows[idx].brand_name = opt.dataset.brand || '';
-          quotObjectRows[idx].model_name = opt.dataset.model || '';
-          quotObjectRows[idx].type_name = opt.dataset.vtype || '';
-          quotObjectRows[idx].series_name = opt.dataset.series || '';
-          quotObjectRows[idx].sub_series_name = opt.dataset.subseries || '';
-          quotObjectRows[idx].color = opt.dataset.color || '';
-          quotObjectRows[idx].usage_type = opt.dataset.usage || 'COMMERCIAL';
-          quotObjectRows[idx].region_code = opt.dataset.region || 'REGION_2';
-          quotObjectRows[idx].inspection_notes = opt.dataset.insp || '';
-          quotObjectRows[idx].unit_desc = getCurrentRiskType() === 'vehicle'
-            ? formatInsuredInterestSummary(quotObjectRows[idx])
-            : (opt.dataset.label || '');
-          quotObjectRows[idx].qty = 1;
-          quotObjectRows[idx].sum_insured = opt.dataset.tsi !== undefined && opt.dataset.tsi !== '' ? Number(opt.dataset.tsi) : '';
-          quotObjectRows[idx].metaInfo = getCurrentRiskType() === 'vehicle'
-            ? buildMotorMetaString(quotObjectRows[idx])
-            : (opt.dataset.meta || '');
+    tbody.querySelectorAll('.insured-obj-row').forEach((tr) => {
+      tr.onclick = (e) => {
+        if (e.target.closest('.btn-odel')) return;
+        const idx = Number(tr.dataset.rowidx);
+        if (idx !== activeVehicleIdx) {
           activeVehicleIdx = idx;
+          updateMotorVehicleDetailForm();
+          bindMotorFieldListeners();
+          renderInsuredObjects();
+          renderCoverageBreakdown();
+          recalcFromObjectsAndCoverages();
         }
-        updateMotorVehicleDetailForm();
-        bindMotorFieldListeners();
-        renderInsuredObjects();
-        recalcFromObjectsAndCoverages();
       };
     });
 
     tbody.querySelectorAll('.o-inp').forEach((inp) => {
+      inp.onfocus = () => {
+        const idx = Number(inp.dataset.oidx);
+        if (idx !== activeVehicleIdx) {
+          activeVehicleIdx = idx;
+          updateMotorVehicleDetailForm();
+          bindMotorFieldListeners();
+          renderCoverageBreakdown();
+          recalcFromObjectsAndCoverages();
+        }
+      };
       inp.oninput = () => {
         const idx = Number(inp.dataset.oidx);
         const fld = inp.dataset.ofield;
@@ -7832,36 +7932,36 @@ async function renderTxnRegistrationQuotationView(container) {
     });
 
     tbody.querySelectorAll('.btn-odel').forEach((btn) => {
-      btn.onclick = () => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
         quotObjectRows.splice(Number(btn.dataset.odel), 1);
         if (quotObjectRows.length === 0) {
-          const firstCat = getObjectOptionsForRisk(getCurrentRiskType())[0];
           quotObjectRows.push({
-            object_key: firstCat?.key || '',
-            unit_desc: firstCat?.label || '',
+            object_key: '',
+            unit_desc: '',
             qty: 1,
             sum_insured: '',
-            metaInfo: firstCat?.metaInfo || '',
-            plate_number: firstCat?.plate_number || '',
-            chassis_number: firstCat?.chassis_number || '',
-            engine_number: firstCat?.engine_number || '',
-            manufacture_year: firstCat?.manufacture_year || '',
-            year: firstCat?.year || firstCat?.manufacture_year || '',
-            brand_name: firstCat?.brand_name || '',
-            model_name: firstCat?.model_name || '',
-            type_name: firstCat?.type_name || '',
-            series_name: firstCat?.series_name || '',
-            sub_series_name: firstCat?.sub_series_name || '',
-            color: firstCat?.color || '',
-            usage_type: firstCat?.usage_type || 'COMMERCIAL',
-            region_code: firstCat?.region_code || 'REGION_2',
-            inspection_notes: firstCat?.inspection_notes || '',
+            plate_number: '',
+            chassis_number: '',
+            engine_number: '',
+            manufacture_year: '',
+            brand_name: '',
+            model_name: '',
+            type_name: '',
+            series_name: '',
+            sub_series_name: '',
+            color: '',
+            usage_type: 'COMMERCIAL',
+            region_code: 'REGION_2',
+            inspection_notes: '',
+            coverages: makeDefaultCoverageRowForCob(getCurrentCobId()),
           });
         }
         activeVehicleIdx = 0;
         updateMotorVehicleDetailForm();
         bindMotorFieldListeners();
         renderInsuredObjects();
+        renderCoverageBreakdown();
         recalcFromObjectsAndCoverages();
       };
     });
@@ -7869,21 +7969,53 @@ async function renderTxnRegistrationQuotationView(container) {
 
   const renderCoverageBreakdown = () => {
     const tbody = document.getElementById('coverageBreakdownBody');
-    const rType = getCurrentRiskType();
-    const covCatalog = getCoverageCatalogForRisk(rType);
-    const chosenKeys = quotCoverageRows.map((x) => x.coverage_key);
+    const cobId = getCurrentCobId();
+    const covCatalog = getCoveragesForCob(cobId);
+    const activeItem = quotObjectRows[activeVehicleIdx] || quotObjectRows[0];
+    const itemCoverages = ensureItemCoverages(activeItem, cobId);
 
-    tbody.innerHTML = quotCoverageRows.map((c, i) => {
-      const otherSelected = new Set(chosenKeys.filter((_, idx) => idx !== i));
-      const optionsHtml = covCatalog.map((cat) => {
-        const isDup = otherSelected.has(cat.key);
-        const isCurr = c.coverage_key === cat.key;
-        return `<option value="${escapeHtml(cat.key)}" data-rate="${cat.defaultRate}" ${isCurr ? 'selected' : ''} ${isDup ? 'disabled' : ''}>${escapeHtml(cat.label)}${isDup ? ' (Already Selected)' : ''}</option>`;
-      }).join('');
+    const itemTitleLabel = isMotorCobSelected(cobId)
+      ? (formatInsuredInterestSummary(activeItem) || `Item #${activeVehicleIdx + 1}`)
+      : (activeItem?.unit_desc || `Item #${activeVehicleIdx + 1}`);
+    const titleEl = document.getElementById('activeItemCoverageTitle');
+    if (titleEl) titleEl.textContent = `${activeVehicleIdx + 1}. ${itemTitleLabel}`;
+
+    const chosenKeys = itemCoverages.map((x) => String(x.coverage_key || ''));
+    const chosenMainTypes = itemCoverages.map((x) => detectMainCoverType(x.coverage_opt));
+
+    tbody.innerHTML = itemCoverages.map((c, i) => {
+      const otherSelected = new Set(chosenKeys.filter((_, idx) => idx !== i).filter(Boolean));
+      const otherMainType = chosenMainTypes.find((mt, idx) => idx !== i && mt !== null) || null;
+      const currKey = String(c.coverage_key || '');
+      const hasMatchInCatalog = covCatalog.some((cat) => String(cat.id) === currKey || String(cat.code) === currKey);
+
+      const optionsHtml = [
+        `<option value="">-- Select Coverage --</option>`,
+        ...(!hasMatchInCatalog && c.coverage_opt
+          ? [`<option value="${escapeHtml(currKey || c.coverage_opt)}" selected>${escapeHtml(c.coverage_opt)}</option>`]
+          : []),
+        ...covCatalog.map((cat) => {
+          const catKey = String(cat.id);
+          const labelText = `${cat.code ? `${cat.code} - ` : ''}${cat.name}`;
+          const catMainType = detectMainCoverType(labelText);
+          const isDup = otherSelected.has(catKey) || otherSelected.has(String(cat.code || ''));
+          const isMainConflict = Boolean(
+            otherMainType &&
+            catMainType &&
+            ((otherMainType === 'COMP' && catMainType === 'TLO') || (otherMainType === 'TLO' && catMainType === 'COMP'))
+          );
+          const isCurr = currKey === catKey || currKey === String(cat.code || '') || c.coverage_opt === labelText;
+          const disabledAttr = (isDup || isMainConflict) ? 'disabled' : '';
+          const suffix = isDup
+            ? ' (Already Selected)'
+            : (isMainConflict ? ' (Cannot combine Comprehensive & TLO)' : '');
+          return `<option value="${escapeHtml(catKey)}" data-label="${escapeHtml(labelText)}" ${isCurr ? 'selected' : ''} ${disabledAttr}>${escapeHtml(labelText)}${suffix}</option>`;
+        }),
+      ].join('');
 
       return `
         <tr>
-          <td class="px-3 py-2 text-center text-slate-500">${i + 1}</td>
+          <td class="px-3 py-2 text-center text-slate-600 font-mono font-bold">${i + 1}</td>
           <td class="px-3 py-2">
             <select data-cidx="${i}" class="cov-sel form-input text-xs">${optionsHtml}</select>
           </td>
@@ -7902,16 +8034,32 @@ async function renderTxnRegistrationQuotationView(container) {
         const idx = Number(sel.dataset.cidx);
         const opt = sel.selectedOptions[0];
         const nextKey = sel.value;
-        if (quotCoverageRows.some((row, rIdx) => rIdx !== idx && row.coverage_key === nextKey)) {
-          showToast('Coverage already selected in another row.', 'error');
+        const nextLabel = opt && opt.value ? (opt.dataset.label || opt.textContent.replace(/\s*\((Already Selected|Cannot combine Comprehensive & TLO)\)$/, '')) : '';
+
+        if (nextKey && itemCoverages.some((row, rIdx) => rIdx !== idx && String(row.coverage_key) === String(nextKey))) {
+          showToast('Coverage already selected for this item.', 'error');
           renderCoverageBreakdown();
           return;
         }
-        quotCoverageRows[idx].coverage_key = nextKey;
-        quotCoverageRows[idx].coverage_opt = opt ? opt.textContent.replace(/\s*\(Already Selected\)$/, '') : nextKey;
-        if (opt && opt.dataset.rate !== undefined) {
-          quotCoverageRows[idx].rate = Number(opt.dataset.rate || 0);
+
+        const nextMainType = detectMainCoverType(nextLabel);
+        const existingOtherMain = itemCoverages
+          .filter((_, rIdx) => rIdx !== idx)
+          .map((r) => detectMainCoverType(r.coverage_opt))
+          .find((mt) => mt !== null);
+
+        if (
+          nextMainType &&
+          existingOtherMain &&
+          ((nextMainType === 'COMP' && existingOtherMain === 'TLO') || (nextMainType === 'TLO' && existingOtherMain === 'COMP'))
+        ) {
+          showToast('Jaminan Utama Comprehensive dan TLO tidak dapat dipilih bersamaan pada 1 item.', 'error');
+          renderCoverageBreakdown();
+          return;
         }
+
+        itemCoverages[idx].coverage_key = nextKey;
+        itemCoverages[idx].coverage_opt = nextLabel;
         renderCoverageBreakdown();
         recalcFromObjectsAndCoverages();
       };
@@ -7920,96 +8068,65 @@ async function renderTxnRegistrationQuotationView(container) {
     tbody.querySelectorAll('.cov-rate').forEach((inp) => {
       inp.oninput = () => {
         const idx = Number(inp.dataset.cidx);
-        quotCoverageRows[idx].rate = parseFormattedNumber(inp.value);
+        itemCoverages[idx].rate = parseFormattedNumber(inp.value);
         recalcFromObjectsAndCoverages();
       };
       inp.onblur = () => {
         const idx = Number(inp.dataset.cidx);
-        inp.value = formatEnglishDecimal(quotCoverageRows[idx].rate);
+        inp.value = formatEnglishDecimal(itemCoverages[idx].rate);
       };
     });
 
     tbody.querySelectorAll('.btn-covdel').forEach((btn) => {
       btn.onclick = () => {
-        quotCoverageRows.splice(Number(btn.dataset.cdel), 1);
-        if (quotCoverageRows.length === 0) {
-          const firstCov = getCoverageCatalogForRisk(getCurrentRiskType())[0];
-          quotCoverageRows.push({ coverage_key: firstCov.key, coverage_opt: firstCov.label, rate: firstCov.defaultRate });
-        }
+        itemCoverages.splice(Number(btn.dataset.cdel), 1);
+        ensureItemCoverages(activeItem, getCurrentCobId());
         renderCoverageBreakdown();
         recalcFromObjectsAndCoverages();
       };
     });
   };
 
+  populateCobDropdown('GI', '', '');
+  quotObjectRows.forEach((it) => ensureItemCoverages(it, getCurrentCobId()));
   updateMotorVehicleDetailForm();
   bindMotorFieldListeners();
   renderInsuredObjects();
   renderCoverageBreakdown();
 
   document.getElementById('btnAddObjectRow').onclick = () => {
-    const rType = getCurrentRiskType();
-    const objCatalog = getObjectOptionsForRisk(rType);
-    const usedKeys = new Set(quotObjectRows.map((x) => x.object_key).filter(Boolean));
-    const availableCat = objCatalog.find((cat) => !usedKeys.has(cat.key));
-    if (availableCat) {
-      quotObjectRows.push({
-        object_key: availableCat.key,
-        unit_desc: availableCat.label,
-        qty: 1,
-        sum_insured: '',
-        metaInfo: availableCat.metaInfo || '',
-        plate_number: availableCat.plate_number || '',
-        chassis_number: availableCat.chassis_number || '',
-        engine_number: availableCat.engine_number || '',
-        manufacture_year: availableCat.manufacture_year || '',
-        year: availableCat.year || availableCat.manufacture_year || '',
-        brand_name: availableCat.brand_name || '',
-        model_name: availableCat.model_name || '',
-        type_name: availableCat.type_name || '',
-        series_name: availableCat.series_name || '',
-        sub_series_name: availableCat.sub_series_name || '',
-        color: availableCat.color || '',
-        usage_type: availableCat.usage_type || 'COMMERCIAL',
-        region_code: availableCat.region_code || 'REGION_2',
-        inspection_notes: availableCat.inspection_notes || '',
-      });
-    } else {
-      const usedNames = new Set(quotObjectRows.map((x) => String(x.unit_desc || '').trim().toLowerCase()).filter(Boolean));
-      const baseLabel = `Additional ${rType.toUpperCase()} Object #${quotObjectRows.length + 1}`;
-      const uniqueLabel = usedNames.has(baseLabel.toLowerCase()) ? `${baseLabel} (${Date.now().toString().slice(-3)})` : baseLabel;
-      quotObjectRows.push({
-        object_key: '',
-        unit_desc: uniqueLabel,
-        qty: 1,
-        sum_insured: '',
-        metaInfo: '',
-        plate_number: '',
-        chassis_number: '',
-        engine_number: '',
-        manufacture_year: '',
-        year: '',
-        brand_name: '',
-        model_name: '',
-        type_name: '',
-        series_name: '',
-        sub_series_name: '',
-        color: '',
-        usage_type: 'COMMERCIAL',
-        region_code: 'REGION_2',
-        inspection_notes: '',
-      });
-    }
+    const cobId = getCurrentCobId();
+    quotObjectRows.push({
+      object_key: '',
+      unit_desc: '',
+      qty: 1,
+      sum_insured: '',
+      plate_number: '',
+      chassis_number: '',
+      engine_number: '',
+      manufacture_year: '',
+      brand_name: '',
+      model_name: '',
+      type_name: '',
+      series_name: '',
+      sub_series_name: '',
+      color: '',
+      usage_type: 'COMMERCIAL',
+      region_code: 'REGION_2',
+      inspection_notes: '',
+      coverages: makeDefaultCoverageRowForCob(cobId),
+    });
     activeVehicleIdx = quotObjectRows.length - 1;
     updateMotorVehicleDetailForm();
     bindMotorFieldListeners();
     renderInsuredObjects();
+    renderCoverageBreakdown();
     recalcFromObjectsAndCoverages();
   };
 
   document.getElementById('btnDelLastObjectRow').onclick = () => {
     if (quotObjectRows.length <= 1) {
-      showToast('At least 1 vehicle / insured interest row is required.', 'error');
+      showToast('At least 1 insured interest row is required.', 'error');
       return;
     }
     quotObjectRows.splice(activeVehicleIdx, 1);
@@ -8017,62 +8134,103 @@ async function renderTxnRegistrationQuotationView(container) {
     updateMotorVehicleDetailForm();
     bindMotorFieldListeners();
     renderInsuredObjects();
-    recalcFromObjectsAndCoverages();
-  };
-
-  document.getElementById('btnAddCoverageRow').onclick = () => {
-    const rType = getCurrentRiskType();
-    const covCatalog = getCoverageCatalogForRisk(rType);
-    const usedKeys = new Set(quotCoverageRows.map((x) => x.coverage_key));
-    const available = covCatalog.find((cat) => !usedKeys.has(cat.key));
-    if (!available) {
-      showToast('All available coverage options for this risk type have already been added.', 'error');
-      return;
-    }
-    quotCoverageRows.push({ coverage_key: available.key, coverage_opt: available.label, rate: available.defaultRate });
     renderCoverageBreakdown();
     recalcFromObjectsAndCoverages();
   };
 
-  const renderInstallmentRows = () => {
-    const tbody = document.getElementById('installmentTableBody');
-    tbody.innerHTML = quotInstallmentRows.map((r, i) => `
-      <tr>
-        <td class="px-3 py-2 text-center text-slate-500">${i + 1}</td>
-        <td class="px-3 py-2"><input type="text" data-iidx="${i}" data-ifield="label" value="${escapeHtml(r.label)}" class="i-inp form-input text-xs"></td>
-        <td class="px-3 py-2"><input type="date" data-iidx="${i}" data-ifield="due_date" value="${escapeHtml(r.due_date || '')}" class="i-inp form-input text-xs"></td>
-        <td class="px-3 py-2"><input type="text" inputmode="decimal" data-iidx="${i}" data-ifield="amount" value="${formatEnglishDecimal(r.amount)}" class="i-inp form-input text-xs text-right font-mono"></td>
-        <td class="px-3 py-2 text-center"><button type="button" data-idel="${i}" class="btn-idel text-red-600">&times;</button></td>
-      </tr>
-    `).join('');
-    tbody.querySelectorAll('.i-inp').forEach((inp) => {
-      inp.oninput = () => {
-        const idx = Number(inp.dataset.iidx);
-        const fld = inp.dataset.ifield;
-        quotInstallmentRows[idx][fld] = fld === 'amount' ? parseFormattedNumber(inp.value) : inp.value;
-      };
-      inp.onblur = () => {
-        const idx = Number(inp.dataset.iidx);
-        if (inp.dataset.ifield === 'amount') inp.value = formatEnglishDecimal(quotInstallmentRows[idx].amount);
-      };
+  document.getElementById('btnAddCoverageRow').onclick = () => {
+    const cobId = getCurrentCobId();
+    const activeItem = quotObjectRows[activeVehicleIdx] || quotObjectRows[0];
+    const itemCoverages = ensureItemCoverages(activeItem, cobId);
+    const covCatalog = getCoveragesForCob(cobId);
+    const usedKeys = new Set(itemCoverages.map((x) => String(x.coverage_key || '')).filter(Boolean));
+    const existingMain = itemCoverages.map((x) => detectMainCoverType(x.coverage_opt)).find((mt) => mt !== null) || null;
+
+    const available = covCatalog.find((cat) => {
+      if (usedKeys.has(String(cat.id)) || usedKeys.has(String(cat.code || ''))) return false;
+      const lbl = `${cat.code ? `${cat.code} - ` : ''}${cat.name}`;
+      const mt = detectMainCoverType(lbl);
+      if (existingMain && mt && ((existingMain === 'COMP' && mt === 'TLO') || (existingMain === 'TLO' && mt === 'COMP'))) {
+        return false;
+      }
+      return true;
     });
-    tbody.querySelectorAll('.btn-idel').forEach((btn) => {
-      btn.onclick = () => { quotInstallmentRows.splice(Number(btn.dataset.idel), 1); renderInstallmentRows(); };
-    });
+
+    if (available) {
+      itemCoverages.push({
+        coverage_key: String(available.id),
+        coverage_opt: `${available.code ? `${available.code} - ` : ''}${available.name}`,
+        rate: 0,
+      });
+    } else {
+      itemCoverages.push({ coverage_key: '', coverage_opt: '', rate: 0 });
+    }
+    renderCoverageBreakdown();
+    recalcFromObjectsAndCoverages();
   };
+
   renderInstallmentRows();
 
+  const applyAutoSplitInstallment = () => {
+    installmentManualEdited = true;
+    const count = Math.max(1, quotInstallmentRows.length);
+    const gross = parseFormattedNumber(document.getElementById('insPremi').value || document.getElementById('premium').value || 0);
+    const discPct = parseFormattedNumber(document.getElementById('insDiskonPct').value || 0);
+    const discAmt = parseFormattedNumber(document.getElementById('insDiskon').value || ((gross * discPct) / 100));
+    const policyFee = parseFormattedNumber(document.getElementById('insBiayaPolis').value || 0);
+    const stampDuty = parseFormattedNumber(document.getElementById('insMaterai').value || 0);
+    const extraFirst = Number((policyFee + stampDuty).toFixed(2));
+    const baseNetPremium = Math.max(0, Number((gross - discAmt).toFixed(2)));
+
+    if (count === 1) {
+      const totalSingle = Number((baseNetPremium + extraFirst).toFixed(2));
+      const prevRow = quotInstallmentRows[0] || {};
+      quotInstallmentRows = [{
+        label: prevRow.label || 'Installment #1',
+        due_date: prevRow.due_date || '',
+        amount: totalSingle,
+      }];
+      renderInstallmentRows();
+      return;
+    }
+
+    const perPart = Number((baseNetPremium / count).toFixed(2));
+    const remainder = Number((baseNetPremium - perPart * count).toFixed(2));
+
+    quotInstallmentRows = quotInstallmentRows.map((row, idx) => {
+      const isFirst = idx === 0;
+      const amt = isFirst
+        ? Number((perPart + remainder + extraFirst).toFixed(2))
+        : perPart;
+      return {
+        label: row.label || `Installment #${idx + 1}`,
+        due_date: row.due_date || '',
+        amount: amt,
+      };
+    });
+    renderInstallmentRows();
+  };
+
   document.getElementById('addInstallmentRow').onclick = () => {
+    if (quotInstallmentRows.length >= 12) {
+      showToast('Maksimum installment adalah 12x (Installment #1 s.d. Installment #12).', 'error');
+      return;
+    }
+    installmentManualEdited = true;
     quotInstallmentRows.push({ label: `Installment #${quotInstallmentRows.length + 1}`, due_date: '', amount: 0 });
     renderInstallmentRows();
   };
+  document.getElementById('autoSplitInstallment').onclick = () => {
+    applyAutoSplitInstallment();
+    showToast('Cicilan otomatis dibagi rata; biaya polis & materai dibebankan pada cicilan pertama.');
+  };
   document.getElementById('distributeInstallment').onclick = () => {
-    const totalPrem = parseFormattedNumber(document.getElementById('insPremi').value || document.getElementById('premium').value || 0);
-    const policyCost = parseFormattedNumber(document.getElementById('insBiayaPolis').value || 0) + parseFormattedNumber(document.getElementById('insMaterai').value || 0);
+    installmentManualEdited = false;
+    const totalPrem = parseFormattedNumber(document.getElementById('insTotalPremi').value || 0);
+    const fallbackPrem = parseFormattedNumber(document.getElementById('insPremi').value || document.getElementById('premium').value || 0);
+    const targetAmt = totalPrem > 0 ? totalPrem : fallbackPrem;
     quotInstallmentRows = [
-      { label: '1st Installment : 40% of Premium due plus policy cost', due_date: '', amount: Number((totalPrem * 0.4 + policyCost).toFixed(2)) },
-      { label: '2nd Installment : 30% of Premium', due_date: '', amount: Number((totalPrem * 0.3).toFixed(2)) },
-      { label: '3rd Installment : 30% of Premium', due_date: '', amount: Number((totalPrem * 0.3).toFixed(2)) },
+      { label: 'Installment #1', due_date: '', amount: Number(targetAmt.toFixed(2)) },
     ];
     renderInstallmentRows();
   };
@@ -8107,6 +8265,24 @@ async function renderTxnRegistrationQuotationView(container) {
   document.querySelectorAll('.ins-calc-field').forEach((el) => { el.oninput = recalcInsurance; });
   recalcFromObjectsAndCoverages();
 
+  const getTotalInsuranceSharePct = () => {
+    if (document.getElementById('coInsurance').value === 'Yes') {
+      return Number(quotCoinsRows.reduce((acc, c) => acc + parseFormattedNumber(c.share_pct), 0).toFixed(4));
+    }
+    return Number(parseFormattedNumber(document.getElementById('insShareSingle').value || 100).toFixed(4));
+  };
+
+  const updateCoinsTotalShareBadge = () => {
+    const badge = document.getElementById('coinsTotalShareBadge');
+    if (!badge) return;
+    const tot = getTotalInsuranceSharePct();
+    const isExact100 = Math.abs(tot - 100) < 0.001;
+    badge.textContent = `Total Share: ${formatEnglishDecimal(tot)}%`;
+    badge.className = isExact100
+      ? 'px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-emerald-100 text-emerald-800'
+      : 'px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-red-100 text-red-800';
+  };
+
   const renderCoinsRows = () => {
     const tbody = document.getElementById('coinsuranceTableBody');
     const chosenInsIds = quotCoinsRows.map((x) => String(x.insurer_id || '')).filter(Boolean);
@@ -8127,20 +8303,38 @@ async function renderTxnRegistrationQuotationView(container) {
       `;
     }).join('');
     tbody.querySelectorAll('.c-inp').forEach((inp) => {
+      inp.oninput = () => {
+        const idx = Number(inp.dataset.cidx);
+        const fld = inp.dataset.cfield;
+        if (fld === 'share_pct') {
+          quotCoinsRows[idx].share_pct = parseFormattedNumber(inp.value);
+          updateCoinsTotalShareBadge();
+        }
+      };
       inp.onchange = () => {
         const idx = Number(inp.dataset.cidx);
         const fld = inp.dataset.cfield;
         quotCoinsRows[idx][fld] = fld === 'share_pct' ? parseFormattedNumber(inp.value) : inp.value;
-        if (fld === 'insurer_id') renderCoinsRows();
+        if (fld === 'insurer_id') {
+          const foundIns = allInsurers.find((ins) => String(ins.id) === String(inp.value));
+          quotCoinsRows[idx].insurer_name = foundIns ? foundIns.name : '';
+          renderCoinsRows();
+        } else {
+          updateCoinsTotalShareBadge();
+        }
       };
       inp.onblur = () => {
         const idx = Number(inp.dataset.cidx);
-        if (inp.dataset.cfield === 'share_pct') inp.value = formatEnglishDecimal(quotCoinsRows[idx].share_pct);
+        if (inp.dataset.cfield === 'share_pct') {
+          inp.value = formatEnglishDecimal(quotCoinsRows[idx].share_pct);
+          updateCoinsTotalShareBadge();
+        }
       };
     });
     tbody.querySelectorAll('.btn-cdel').forEach((btn) => {
       btn.onclick = () => { quotCoinsRows.splice(Number(btn.dataset.cdel), 1); renderCoinsRows(); };
     });
+    updateCoinsTotalShareBadge();
   };
 
   document.getElementById('coInsurance').onchange = (e) => {
@@ -8149,12 +8343,12 @@ async function renderTxnRegistrationQuotationView(container) {
     document.getElementById('singleInsurerCol').classList.toggle('hidden', isMulti);
     document.getElementById('singleShareCol').classList.toggle('hidden', isMulti);
     if (isMulti && quotCoinsRows.length === 0) {
-      quotCoinsRows = [{ insurer_id: '', share_pct: 60 }, { insurer_id: '', share_pct: 40 }];
+      quotCoinsRows = [{ insurer_id: '', insurer_name: '', share_pct: 60 }, { insurer_id: '', insurer_name: '', share_pct: 40 }];
       renderCoinsRows();
     }
   };
   document.getElementById('addCoinsuranceRow').onclick = () => {
-    quotCoinsRows.push({ insurer_id: '', share_pct: 0 });
+    quotCoinsRows.push({ insurer_id: '', insurer_name: '', share_pct: 0 });
     renderCoinsRows();
   };
 
@@ -8182,51 +8376,181 @@ async function renderTxnRegistrationQuotationView(container) {
     renderAttachmentsList();
   };
 
+  // Sync active form inputs into quotObjectRows before building slip preview
+  const commitActiveVehicleFormToState = () => {
+    if (!quotObjectRows[activeVehicleIdx]) return;
+    const item = quotObjectRows[activeVehicleIdx];
+    const plateEl = document.getElementById('mvPlateNumber');
+    if (plateEl) item.plate_number = plateEl.value.trim();
+    const chasEl = document.getElementById('mvChassisNumber');
+    if (chasEl) item.chassis_number = chasEl.value.trim();
+    const engEl = document.getElementById('mvEngineNumber');
+    if (engEl) item.engine_number = engEl.value.trim();
+    const yrEl = document.getElementById('mvManufactureYear');
+    if (yrEl) item.manufacture_year = yrEl.value.trim();
+    const brEl = document.getElementById('mvBrandName');
+    if (brEl) item.brand_name = brEl.value.trim();
+    const mdEl = document.getElementById('mvModelName');
+    if (mdEl) item.model_name = mdEl.value.trim();
+    const tpEl = document.getElementById('mvTypeName');
+    if (tpEl) item.type_name = tpEl.value.trim();
+    const srEl = document.getElementById('mvSeriesName');
+    if (srEl) item.series_name = srEl.value.trim();
+    const ssEl = document.getElementById('mvSubSeriesName');
+    if (ssEl) item.sub_series_name = ssEl.value.trim();
+    const clEl = document.getElementById('mvColor');
+    if (clEl) item.color = clEl.value.trim();
+    const usEl = document.getElementById('mvUsageType');
+    if (usEl) item.usage_type = usEl.value;
+    const rgEl = document.getElementById('mvRegion');
+    if (rgEl) item.region_code = rgEl.value;
+    const inEl = document.getElementById('mvInspectionNotes');
+    if (inEl) item.inspection_notes = inEl.value.trim();
+    if (isMotorCobSelected(getCurrentCobId())) {
+      item.unit_desc = formatInsuredInterestSummary(item);
+    }
+  };
+
   const buildQuotationSlipHtml = () => {
+    commitActiveVehicleFormToState();
+
     const regNoVal = document.getElementById('regNo').value || 'AUTO-REG-2026';
     const clientSel = document.getElementById('client');
     const clientOpt = clientSel.selectedOptions[0];
     const clientNameRaw = clientOpt && clientOpt.value ? clientOpt.textContent.replace(/^CUS-\d+\s+—\s+/, '') : 'PT. Kencana Nusantara Logistik';
+    const qqVal = document.getElementById('clientQQ').value.trim();
+    const insuredDisplayName = qqVal && qqVal !== '-'
+      ? `${escapeHtml(clientNameRaw)} QQ ${escapeHtml(qqVal)}`
+      : escapeHtml(clientNameRaw);
+
+    const formatSlipPeriodDateEn = (isoStr) => {
+      if (!isoStr) return '';
+      const m = String(isoStr).slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) return String(isoStr);
+      const monthsEn = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      const monIdx = Math.max(0, Math.min(11, Number(m[2]) - 1));
+      const dayNum = Number(m[3]);
+      return `${dayNum} ${monthsEn[monIdx]} ${m[1]}`;
+    };
     const incDate = document.getElementById('periode').value;
     const expDate = document.getElementById('conversionTo').value;
-    const periodText = incDate && expDate ? `${incDate} to ${expDate}` : (incDate || 'T.B.A');
+    const periodText = incDate && expDate
+      ? `${formatSlipPeriodDateEn(incDate)}   to  ${formatSlipPeriodDateEn(expDate)}  (12:00  PM local time on the stated dates.)`
+      : (incDate ? `${formatSlipPeriodDateEn(incDate)}  (12:00  PM local time on the stated date.)` : 'T.B.A');
     const poolLoc = document.getElementById('address').value.trim() || 'As Above';
     const currCode = document.getElementById('currency').value || 'IDR';
-    const headerRate = parseFormattedNumber(document.getElementById('rate').value || 0);
+    const cobId = getCurrentCobId();
+    const isMotor = isMotorCobSelected(cobId);
+    const cobTitleSlip = escapeHtml(document.getElementById('cobName').value || 'Motor Vehicle Insurance');
 
-    const interestItemsHtml = quotObjectRows.length > 0
-      ? quotObjectRows.map((v) => {
-          const descText = getCurrentRiskType() === 'vehicle' ? formatInsuredInterestSummary(v) : (v.unit_desc || 'Motor Vehicle');
-          const mInfo = v.metaInfo || v.meta_info || '';
-          return `<li>${escapeHtml(descText)}${parseFormattedNumber(v.sum_insured) > 0 ? ` (TSI: ${currCode} ${formatEnglishDecimal(v.sum_insured)})` : ''}${mInfo ? `<div style="font-size:11px;color:#475569;">${escapeHtml(mInfo)}</div>` : ''}</li>`;
+    const interestDetailBlocksHtml = quotObjectRows.length > 0
+      ? quotObjectRows.map((v, idx) => {
+          const itemNo = idx + 1;
+          const tsiNum = parseFormattedNumber(v.sum_insured);
+          const tsiStr = `${currCode}. ${formatSlipCommaDecimal(tsiNum)}`;
+          const regionFullLabel = formatRegionDisplayLabel(v.region_code);
+          const inspNotesVal = String(v.inspection_notes || '').trim() || '-';
+          if (isMotor) {
+            return `
+              <div style="border:1px solid #111827;background:rgba(255,255,255,0.92);margin-bottom:10px;">
+                <div style="background:#f1f5f9;font-weight:bold;padding:4px 8px;border-bottom:1px solid #111827;font-size:12px;">Item#${itemNo} - Detail</div>
+                <table style="width:100%;border-collapse:collapse;font-size:12px;">
+                  <tr><td style="width:28%;padding:2px 8px;border-bottom:1px solid #e2e8f0;">Plate No.</td><td style="width:4%;padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.plate_number || '-')}</td></tr>
+                  <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Brand</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.brand_name || '-')}</td></tr>
+                  <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Model</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.model_name || '-')}</td></tr>
+                  <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Type Vehicle</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.type_name || '-')}</td></tr>
+                  <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Series</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.series_name || '-')}</td></tr>
+                  <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Sub Series</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.sub_series_name || '-')}</td></tr>
+                  <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Sum Insured</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;font-weight:bold;">${escapeHtml(tsiStr)}</td></tr>
+                  <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Region</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(regionFullLabel)}</td></tr>
+                  <tr><td style="padding:2px 8px;">Inspection Notes</td><td style="padding:2px 4px;">:</td><td style="padding:2px 8px;">${escapeHtml(inspNotesVal)}</td></tr>
+                </table>
+              </div>
+            `;
+          }
+          return `
+            <div style="border:1px solid #111827;background:rgba(255,255,255,0.92);margin-bottom:10px;">
+              <div style="background:#f1f5f9;font-weight:bold;padding:4px 8px;border-bottom:1px solid #111827;font-size:12px;">Item#${itemNo} - Detail</div>
+              <table style="width:100%;border-collapse:collapse;font-size:12px;">
+                <tr><td style="width:28%;padding:2px 8px;border-bottom:1px solid #e2e8f0;">Insured Interest</td><td style="width:4%;padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.unit_desc || '-')}</td></tr>
+                <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Sum Insured</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;font-weight:bold;">${escapeHtml(tsiStr)}</td></tr>
+                <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Region</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(regionFullLabel)}</td></tr>
+                <tr><td style="padding:2px 8px;">Inspection Notes</td><td style="padding:2px 4px;">:</td><td style="padding:2px 8px;">${escapeHtml(inspNotesVal)}</td></tr>
+              </table>
+            </div>
+          `;
         }).join('')
-      : '<li>As per attached schedule</li>';
+      : '';
 
-    const coverageHtml = quotCoverageRows.length > 0
-      ? quotCoverageRows.map((c) => `<div>${escapeHtml(c.coverage_opt)}</div>`).join('')
-      : '<div>Option I : Total Loss Only + Extended Cover</div><div>Option II : Comprehensive + Extended Cover</div>';
+    const coverageDetailBlocksHtml = quotObjectRows.map((v, idx) => {
+      const itemNo = idx + 1;
+      const itemTsi = parseFormattedNumber(v.sum_insured);
+      const itemCovs = ensureItemCoverages(v, cobId).filter((c) => c.coverage_opt);
+      const rowsHtml = itemCovs.length > 0
+        ? itemCovs.map((c) => {
+            const covPrem = (itemTsi * parseFormattedNumber(c.rate)) / 100;
+            return `
+              <tr>
+                <td style="padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;border-right:1px solid #111827;">${escapeHtml(c.coverage_opt)}</td>
+                <td style="width:10%;padding:3px 6px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;text-align:center;">${escapeHtml(currCode)}.</td>
+                <td style="width:24%;padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-right:1px solid #111827;text-align:right;font-family:'Times New Roman',serif;">${formatSlipCommaDecimal(covPrem)}</td>
+              </tr>
+            `;
+          }).join('')
+        : `
+            <tr>
+              <td style="padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;border-right:1px solid #111827;">As per quotation schedule</td>
+              <td style="width:10%;padding:3px 6px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;text-align:center;">${escapeHtml(currCode)}.</td>
+              <td style="width:24%;padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-right:1px solid #111827;text-align:right;">0,00</td>
+            </tr>
+          `;
+      return `
+        <table style="width:100%;border-collapse:collapse;background:rgba(255,255,255,0.92);margin-bottom:10px;font-size:12px;">
+          <thead>
+            <tr style="background:#f1f5f9;">
+              <th style="padding:4px 8px;border:1px solid #111827;text-align:left;">Item#${itemNo} - Coverage</th>
+              <th colspan="2" style="padding:4px 8px;border:1px solid #111827;text-align:center;">Premium</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      `;
+    }).join('');
 
-    const rateHtml = quotCoverageRows.length > 0
-      ? quotCoverageRows.map((c) => `<div>${escapeHtml(c.coverage_opt)}: <strong>${formatEnglishDecimal(c.rate)}%</strong></div>`).join('')
-      : (headerRate > 0 ? `${formatEnglishDecimal(headerRate)}% per annum` : 'As per OJK Tariff / Quotation Schedule');
+    const formatTotalItemRateSlip = (rateNum) => {
+      const n = Number(rateNum || 0);
+      if (!Number.isFinite(n)) return '0%';
+      const rounded = Number(n.toFixed(4));
+      return `${String(rounded).replace('.', ',')}%`;
+    };
 
-    let securityText = 'To Be Advised (T.B.A)';
+    const premiumRateLinesHtml = quotObjectRows.map((v, idx) => {
+      const itemNo = idx + 1;
+      const itemCovs = ensureItemCoverages(v, cobId);
+      const totalItemRate = itemCovs.reduce((acc, c) => acc + parseFormattedNumber(c.rate), 0);
+      return `<div>Item #${itemNo} : ${formatTotalItemRateSlip(totalItemRate)}</div>`;
+    }).join('');
+
+    let securityHtml = '<div>To Be Advised (T.B.A)</div>';
     if (document.getElementById('coInsurance').value === 'Yes' && quotCoinsRows.length > 0) {
-      securityText = quotCoinsRows.map((c, idx) => {
+      securityHtml = quotCoinsRows.map((c, idx) => {
         const found = allInsurers.find((ins) => String(ins.id) === String(c.insurer_id));
-        return `${found ? found.name : 'Insurer'} (${formatEnglishDecimal(c.share_pct)}% - ${idx === 0 ? 'Leader' : 'Member'})`;
-      }).join('; ');
+        const insTitle = (found ? found.name : c.insurer_name) || 'Insurer';
+        const lineText = `${insTitle} (${formatEnglishDecimal(c.share_pct)}% - ${idx === 0 ? 'Leader' : 'Member'})`;
+        return `<p style="margin:0 0 4px 0;">${escapeHtml(lineText)}</p>`;
+      }).join('');
     } else {
       const sOpt = document.getElementById('insCompanySingle').selectedOptions[0];
-      if (sOpt && sOpt.value) securityText = `${sOpt.textContent} (100.00%)`;
+      if (sOpt && sOpt.value) {
+        securityHtml = `<p style="margin:0;">${escapeHtml(sOpt.textContent)} (100.00%)</p>`;
+      }
     }
 
     const grossPrem = parseFormattedNumber(document.getElementById('insPremi').value || document.getElementById('premium').value || 0);
     const polFee = parseFormattedNumber(document.getElementById('insBiayaPolis').value || 0);
     const stampDuty = parseFormattedNumber(document.getElementById('insMaterai').value || 0);
     const discAmt = parseFormattedNumber(document.getElementById('insDiskon').value || 0);
-    const totalPremiVal = parseFormattedNumber(document.getElementById('insTotalPremi').value || (grossPrem - discAmt + polFee + stampDuty));
-    const totalPay = parseFormattedNumber(document.getElementById('insTotalPayable').value || totalPremiVal);
+    const totalPremiDue = parseFormattedNumber(document.getElementById('insTotalPremi').value || (grossPrem - discAmt + polFee + stampDuty));
 
     const extLines = escapeHtml(document.getElementById('wqExtendedCoverage').value).replace(/\n/g, '<br>');
     const dedLines = escapeHtml(document.getElementById('wqDeductible').value).replace(/\n/g, '<br>');
@@ -8234,135 +8558,171 @@ async function renderTxnRegistrationQuotationView(container) {
     const terrLimit = escapeHtml(document.getElementById('wqTerritorial').value);
     const exclPerils = escapeHtml(document.getElementById('wqExcludePerils').value);
     const slipDate = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
+    const bgUrl = `assets/background_sau.jpg?v=${Date.now()}`;
 
     return `
-      <div id="printableQuotationSlip" style="font-family:'Times New Roman',Georgia,serif;color:#111827;max-width:820px;margin:0 auto;line-height:1.45;font-size:13px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #1e3a8a;padding-bottom:10px;margin-bottom:14px;">
-          <div>
-            <div style="font-size:18px;font-weight:bold;color:#1e3a8a;letter-spacing:0.5px;">SINERGI ADI UTAMA</div>
-            <div style="font-size:11px;color:#475569;">Insurance Brokers & Consultants</div>
-          </div>
-          <div style="text-align:right;">
-            <div style="font-size:14px;font-weight:bold;color:#312e81;">PT SINERGI ADI UTAMA</div>
-            <div style="font-size:11px;color:#475569;">Insurance Brokers & Consultants</div>
-          </div>
-        </div>
+      <div id="printableQuotationSlip" style="position:relative;font-family:'Times New Roman',Georgia,serif;color:#111827;max-width:794px;min-height:1123px;margin:0 auto;padding:42px 54px;line-height:1.45;font-size:13px;background-color:#ffffff;background-image:url('${bgUrl}');background-repeat:no-repeat;background-position:top center;background-size:100% 100%;-webkit-print-color-adjust:exact;print-color-adjust:exact;">
+        <div style="position:relative;z-index:1;">
+          <div style="height:110px;"></div>
 
-        <div style="text-align:center;margin-bottom:16px;">
-          <div style="font-size:16px;font-weight:bold;text-decoration:underline;letter-spacing:1px;">QUOTATION SLIP</div>
-          <div style="font-size:12px;margin-top:2px;">No Reg. <strong>${escapeHtml(regNoVal)}</strong></div>
-        </div>
-
-        <table style="width:100%;border-collapse:collapse;vertical-align:top;">
-          <tr>
-            <td style="width:28%;padding:5px 4px;font-weight:bold;vertical-align:top;">Type of Insurance</td>
-            <td style="width:2%;padding:5px 2px;vertical-align:top;">:</td>
-            <td style="width:70%;padding:5px 4px;vertical-align:top;">Motor Vehicle Insurance</td>
-          </tr>
-          <tr>
-            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">The Insured</td>
-            <td style="padding:5px 2px;vertical-align:top;">:</td>
-            <td style="padding:5px 4px;vertical-align:top;"><strong>${escapeHtml(clientNameRaw)}</strong> and/or their associated and/or affiliated and/or interrelated and/or subsidiary companies and/or corporations and/or other companies owned / operated / managed / controlled by the aforementioned company (ies) as they now are or may hereinafter be created and/or constituted for their respective rights and interest may appear hereinafter known as the Insured.</td>
-          </tr>
-          <tr>
-            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Period of Insurance</td>
-            <td style="padding:5px 2px;vertical-align:top;">:</td>
-            <td style="padding:5px 4px;vertical-align:top;">${escapeHtml(periodText)}</td>
-          </tr>
-          <tr>
-            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Interest Insured</td>
-            <td style="padding:5px 2px;vertical-align:top;">:</td>
-            <td style="padding:5px 4px;vertical-align:top;">Detail as below:<ul style="margin:4px 0 0 18px;padding:0;">${interestItemsHtml}</ul></td>
-          </tr>
-          <tr>
-            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Pool Location</td>
-            <td style="padding:5px 2px;vertical-align:top;">:</td>
-            <td style="padding:5px 4px;vertical-align:top;">${escapeHtml(poolLoc)}</td>
-          </tr>
-          <tr>
-            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Coverage</td>
-            <td style="padding:5px 2px;vertical-align:top;">:</td>
-            <td style="padding:5px 4px;vertical-align:top;">${coverageHtml}</td>
-          </tr>
-          <tr>
-            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Territorial Limit</td>
-            <td style="padding:5px 2px;vertical-align:top;">:</td>
-            <td style="padding:5px 4px;vertical-align:top;">${terrLimit}</td>
-          </tr>
-          <tr>
-            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Extended Coverage</td>
-            <td style="padding:5px 2px;vertical-align:top;">:</td>
-            <td style="padding:5px 4px;vertical-align:top;">${extLines}</td>
-          </tr>
-          <tr>
-            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Deductible</td>
-            <td style="padding:5px 2px;vertical-align:top;">:</td>
-            <td style="padding:5px 4px;vertical-align:top;">${dedLines}</td>
-          </tr>
-          <tr>
-            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Additional Clauses</td>
-            <td style="padding:5px 2px;vertical-align:top;">:</td>
-            <td style="padding:5px 4px;vertical-align:top;">${clauseLines}</td>
-          </tr>
-          <tr>
-            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Exclude Perils</td>
-            <td style="padding:5px 2px;vertical-align:top;">:</td>
-            <td style="padding:5px 4px;vertical-align:top;">${exclPerils}</td>
-          </tr>
-          <tr>
-            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Premium Rate</td>
-            <td style="padding:5px 2px;vertical-align:top;">:</td>
-            <td style="padding:5px 4px;vertical-align:top;">${rateHtml}</td>
-          </tr>
-          <tr>
-            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Security</td>
-            <td style="padding:5px 2px;vertical-align:top;">:</td>
-            <td style="padding:5px 4px;vertical-align:top;">${escapeHtml(securityText)}</td>
-          </tr>
-          <tr>
-            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Premium Calculation</td>
-            <td style="padding:5px 2px;vertical-align:top;">:</td>
-            <td style="padding:5px 4px;vertical-align:top;">
-              <div>Gross Premium : ${currCode} ${formatEnglishDecimal(grossPrem)}</div>
-              <div>Discount : (${currCode} ${formatEnglishDecimal(discAmt)})</div>
-              <div>Policy Fee : ${currCode} ${formatEnglishDecimal(polFee)}</div>
-              <div>Stamp Duty : ${currCode} ${formatEnglishDecimal(stampDuty)}</div>
-              <div>Total Premi : ${currCode} ${formatEnglishDecimal(totalPremiVal)}</div>
-              <div style="font-weight:bold;border-top:1px solid #cbd5e1;margin-top:3px;padding-top:3px;">Total Premium Payable : ${currCode} ${formatEnglishDecimal(totalPay)}</div>
-            </td>
-          </tr>
-        </table>
-
-        <div style="display:flex;justify-content:space-between;margin-top:36px;padding-top:12px;">
-          <div style="width:42%;">
-            <div>Confirmed and Accepted by:</div>
-            <div style="height:64px;"></div>
-            <div style="border-top:1px solid #111827;padding-top:4px;font-weight:bold;">${escapeHtml(clientNameRaw)}</div>
+          <div style="text-align:center;margin-bottom:18px;">
+            <div style="font-size:16px;font-weight:bold;text-decoration:underline;letter-spacing:1px;">QUOTATION SLIP</div>
+            <div style="font-size:12px;margin-top:2px;">No Reg. <strong>${escapeHtml(regNoVal)}</strong></div>
           </div>
-          <div style="width:42%;text-align:center;">
-            <div>Jakarta, ${escapeHtml(slipDate)}</div>
-            <div>Signed for and behalf of</div>
-            <div style="font-weight:bold;text-decoration:underline;">PT Sinergi Adi Utama</div>
-            <div style="height:52px;"></div>
-            <div style="border-top:1px solid #111827;padding-top:4px;">Authorized Signatory</div>
-          </div>
-        </div>
 
-        <div style="text-align:center;margin-top:28px;padding-top:8px;border-top:1px solid #cbd5e1;font-size:11px;color:#475569;">
-          Ruko Pasar Minggu Center No 26H, Jl. Raya Pasar Minggu - Pasar Minggu, Jakarta Selatan 12520
+          <table style="width:100%;border-collapse:collapse;vertical-align:top;">
+            <tr>
+              <td style="width:26%;padding:5px 4px;font-weight:bold;vertical-align:top;">Type of Insurance</td>
+              <td style="width:2%;padding:5px 2px;vertical-align:top;">:</td>
+              <td style="width:72%;padding:5px 4px;vertical-align:top;">${cobTitleSlip}</td>
+            </tr>
+            <tr>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Insured Name</td>
+              <td style="padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;vertical-align:top;"><strong>${insuredDisplayName}</strong> and/or their associated and/or affiliated and/or interrelated and/or subsidiary companies and/or corporations and/or other companies owned / operated / managed / controlled by the aforementioned company (ies) as they now are or may hereinafter be created and/or constituted for their respective rights and interest may appear hereinafter known as the Insured.</td>
+            </tr>
+            <tr>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Period of Insurance</td>
+              <td style="padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;vertical-align:top;">${escapeHtml(periodText)}</td>
+            </tr>
+            <tr>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Insured Interest</td>
+              <td style="padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;vertical-align:top;">
+                <div style="margin-bottom:6px;">Detail as below:</div>
+                ${interestDetailBlocksHtml}
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Pool Location</td>
+              <td style="padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;vertical-align:top;">${escapeHtml(poolLoc)}</td>
+            </tr>
+            <tr>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Coverage</td>
+              <td style="padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;vertical-align:top;">
+                <div style="margin-bottom:6px;">Detail Coverages and Premium as below:</div>
+                ${coverageDetailBlocksHtml}
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Territorial Limit</td>
+              <td style="padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;vertical-align:top;">${terrLimit}</td>
+            </tr>
+            <tr>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Extended Coverage</td>
+              <td style="padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;vertical-align:top;">${extLines}</td>
+            </tr>
+            <tr>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Deductible</td>
+              <td style="padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;vertical-align:top;">${dedLines}</td>
+            </tr>
+            <tr>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Additional Clauses</td>
+              <td style="padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;vertical-align:top;">${clauseLines}</td>
+            </tr>
+            <tr>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Exclude Perils</td>
+              <td style="padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;vertical-align:top;">${exclPerils}</td>
+            </tr>
+            <tr>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Premium Rate</td>
+              <td style="padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;vertical-align:top;">${premiumRateLinesHtml}</td>
+            </tr>
+            <tr>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Security</td>
+              <td style="padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;vertical-align:top;">${securityHtml}</td>
+            </tr>
+            <tr>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Premium Calculation</td>
+              <td style="padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;vertical-align:top;">
+                <div style="margin-bottom:6px;">Premium calculation summarize as below:</div>
+                <table style="width:100%;border-collapse:collapse;background:rgba(255,255,255,0.92);font-size:12px;">
+                  <thead>
+                    <tr style="background:#f1f5f9;">
+                      <th colspan="3" style="padding:4px 8px;border:1px solid #111827;text-align:left;">Premium Calculation</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td style="padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;border-right:1px solid #111827;">Premium</td>
+                      <td style="width:10%;padding:3px 6px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;text-align:center;">${escapeHtml(currCode)}.</td>
+                      <td style="width:26%;padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-right:1px solid #111827;text-align:right;">${formatSlipCommaDecimal(grossPrem)}</td>
+                    </tr>
+                    ${discAmt > 0 ? `
+                    <tr>
+                      <td style="padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;border-right:1px solid #111827;">Discount</td>
+                      <td style="padding:3px 6px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;text-align:center;">${escapeHtml(currCode)}.</td>
+                      <td style="padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-right:1px solid #111827;text-align:right;">${formatSlipCommaDecimal(discAmt)}</td>
+                    </tr>
+                    ` : ''}
+                    <tr>
+                      <td style="padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;border-right:1px solid #111827;">Policy Cost</td>
+                      <td style="padding:3px 6px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;text-align:center;">${escapeHtml(currCode)}.</td>
+                      <td style="padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-right:1px solid #111827;text-align:right;">${formatSlipCommaDecimal(polFee)}</td>
+                    </tr>
+                    <tr>
+                      <td style="padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;border-right:1px solid #111827;">Stamp Duty</td>
+                      <td style="padding:3px 6px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;text-align:center;">${escapeHtml(currCode)}.</td>
+                      <td style="padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-right:1px solid #111827;text-align:right;">${formatSlipCommaDecimal(stampDuty)}</td>
+                    </tr>
+                    <tr style="font-weight:bold;">
+                      <td style="padding:4px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;border-right:1px solid #111827;">Total Premium Due</td>
+                      <td style="padding:4px 6px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;text-align:center;">${escapeHtml(currCode)}.</td>
+                      <td style="padding:4px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-right:1px solid #111827;text-align:right;">${formatSlipCommaDecimal(totalPremiDue)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </td>
+            </tr>
+          </table>
+
+          <div style="display:flex;justify-content:space-between;margin-top:36px;padding-top:12px;">
+            <div style="width:42%;">
+              <div>Confirmed and Accepted by:</div>
+              <div style="height:64px;"></div>
+              <div style="border-top:1px solid #111827;padding-top:4px;font-weight:bold;">${insuredDisplayName}</div>
+            </div>
+            <div style="width:42%;text-align:center;">
+              <div>Jakarta, ${escapeHtml(slipDate)}</div>
+              <div>Signed for and behalf of</div>
+              <div style="font-weight:bold;text-decoration:underline;">PT Sinergi Adi Utama Insurance Brokers</div>
+              <div style="height:52px;"></div>
+              <div style="border-top:1px solid #111827;padding-top:4px;">Authorized Signatory</div>
+            </div>
+          </div>
         </div>
       </div>
     `;
   };
 
+  const renderSlipPreviewFresh = () => {
+    const box = document.getElementById('quotationSlipPreviewBox');
+    if (box) {
+      box.innerHTML = '';
+      box.innerHTML = buildQuotationSlipHtml();
+    }
+  };
+
   const openPrintWindowForSlip = () => {
     const slipHtml = buildQuotationSlipHtml();
+    const originBase = window.location.origin ? `${window.location.origin}/` : '';
     const w = window.open('', '_blank', 'width=920,height=800');
     if (!w) {
       showToast('Pop-up blocked by browser. Use tab "6. Quot. Client" to preview.', 'error');
       return;
     }
-    w.document.write(`<!DOCTYPE html><html><head><title>Quotation Slip - Motor Vehicle Insurance</title></head><body style="padding:24px;">${slipHtml}<script>window.onload=function(){window.print();};</script></body></html>`);
+    w.document.write(`<!DOCTYPE html><html><head><title>Quotation Slip - Motor Vehicle Insurance</title>${originBase ? `<base href="${originBase}">` : ''}<style>@page{size:A4;margin:0;}body{margin:0;padding:0;background:#fff;}</style></head><body>${slipHtml}<script>window.onload=function(){window.print();};</script></body></html>`);
     w.document.close();
   };
 
@@ -8377,11 +8737,6 @@ async function renderTxnRegistrationQuotationView(container) {
       } else {
         btn.className = 'tab-item px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-blue-50';
       }
-      if (btn.dataset.tab === 'tab-risk') {
-        btn.style.display = 'inline-flex';
-        btn.style.alignItems = 'center';
-        btn.style.gap = '6px';
-      }
     });
 
     const activeBtn = document.querySelector(`.tab-item[data-tab="${tabId}"]`);
@@ -8389,69 +8744,13 @@ async function renderTxnRegistrationQuotationView(container) {
       activeBtn.className = 'tab-item active px-3.5 py-2 rounded-lg text-xs font-bold bg-blue-700 text-white';
     }
     if (tabId === 'tab-quotclient') {
-      document.getElementById('quotationSlipPreviewBox').innerHTML = buildQuotationSlipHtml();
+      renderSlipPreviewFresh();
     }
   };
 
   document.querySelectorAll('.tab-item').forEach((btn) => {
-    btn.onclick = (e) => {
-      if (btn.dataset.tab === 'tab-risk') {
-        e.stopPropagation();
-        document.getElementById('tab-risk-dropdown').classList.toggle('hidden');
-      }
+    btn.onclick = () => {
       activateTab(btn.dataset.tab);
-    };
-  });
-
-  document.querySelectorAll('.risk-type-opt').forEach((opt) => {
-    opt.onclick = (e) => {
-      e.stopPropagation();
-      const nextType = opt.dataset.riskType;
-      const niceLabel = opt.textContent.trim();
-      document.getElementById('selectedRiskType').value = nextType;
-      document.getElementById('riskTypeLabel').textContent = niceLabel;
-      document.getElementById('activeCoverageContextLabel').textContent = niceLabel;
-      document.getElementById('tab-risk-dropdown').classList.add('hidden');
-
-      syncCobAndSubCobForRiskType(nextType);
-
-      const objList = getObjectOptionsForRisk(nextType);
-      const firstObj = objList[0] || RISK_OBJECT_CATALOG_BY_TYPE.vehicle[0];
-      const firstCov = getCoverageCatalogForRisk(nextType)[0];
-      activeVehicleIdx = 0;
-      quotObjectRows = [{
-        object_key: firstObj.key,
-        unit_desc: firstObj.label,
-        qty: 1,
-        sum_insured: '',
-        metaInfo: firstObj.metaInfo || '',
-        plate_number: firstObj.plate_number || '',
-        chassis_number: firstObj.chassis_number || '',
-        engine_number: firstObj.engine_number || '',
-        manufacture_year: firstObj.manufacture_year || '',
-        year: firstObj.year || firstObj.manufacture_year || '',
-        brand_name: firstObj.brand_name || '',
-        model_name: firstObj.model_name || '',
-        type_name: firstObj.type_name || '',
-        series_name: firstObj.series_name || '',
-        sub_series_name: firstObj.sub_series_name || '',
-        color: firstObj.color || '',
-        usage_type: firstObj.usage_type || 'COMMERCIAL',
-        region_code: firstObj.region_code || 'REGION_2',
-        inspection_notes: firstObj.inspection_notes || '',
-      }];
-      quotCoverageRows = [{
-        coverage_key: firstCov.key,
-        coverage_opt: firstCov.label,
-        rate: firstCov.defaultRate,
-      }];
-
-      updateMotorVehicleDetailForm();
-      bindMotorFieldListeners();
-      renderInsuredObjects();
-      renderCoverageBreakdown();
-      recalcFromObjectsAndCoverages();
-      activateTab('tab-risk');
     };
   });
 
@@ -8464,15 +8763,66 @@ async function renderTxnRegistrationQuotationView(container) {
   };
   document.getElementById('btnPrintSlipInsideTab').onclick = openPrintWindowForSlip;
 
+  const buildNormalizedInsurersPayload = () => {
+    if (document.getElementById('coInsurance').value === 'Yes') {
+      return quotCoinsRows.map((c) => {
+        const found = allInsurers.find((ins) => String(ins.id) === String(c.insurer_id));
+        return {
+          insurer_id: c.insurer_id,
+          insurer_name: found ? found.name : (c.insurer_name || ''),
+          share_pct: parseFormattedNumber(c.share_pct),
+        };
+      });
+    }
+    const singleId = document.getElementById('insCompanySingle').value;
+    const foundSingle = allInsurers.find((ins) => String(ins.id) === String(singleId));
+    return [{
+      insurer_id: singleId,
+      insurer_name: foundSingle ? foundSingle.name : '',
+      share_pct: 100,
+    }];
+  };
+
   const submitQuotationForm = async (forceStatus = null) => {
+    const totalSharePct = getTotalInsuranceSharePct();
+    if (Math.abs(totalSharePct - 100) >= 0.001) {
+      activateTab('tab-insurance');
+      updateCoinsTotalShareBadge();
+      showToast(`Warning: Total Share pada tab Insurance adalah ${formatEnglishDecimal(totalSharePct)}%. Jumlah share harus tepat 100.00% sebelum disimpan.`, 'error');
+      return;
+    }
+    if (quotInstallmentRows.length > 12) {
+      activateTab('tab-installment');
+      showToast('Warning: Maksimum jumlah installment adalah 12x (Installment #1 s.d. Installment #12).', 'error');
+      return;
+    }
     if (forceStatus) {
       document.getElementById('status').value = forceStatus;
       document.getElementById('closingStatus').value = forceStatus;
     }
     refreshQuotationLateField();
+    commitActiveVehicleFormToState();
+
+    const cobId = getCurrentCobId();
+    const isMotor = isMotorCobSelected(cobId);
+    const normalizedObjects = quotObjectRows.map((o) => {
+      const desc = isMotor ? (formatInsuredInterestSummary(o) || o.unit_desc || '') : (o.unit_desc || '');
+      const itemCovs = ensureItemCoverages(o, cobId).map((c) => ({
+        coverage_key: String(c.coverage_key || ''),
+        coverage_opt: String(c.coverage_opt || ''),
+        rate: parseFormattedNumber(c.rate),
+      }));
+      return {
+        ...o,
+        unit_desc: desc,
+        qty: 1,
+        sum_insured: parseFormattedNumber(o.sum_insured),
+        coverages: itemCovs,
+      };
+    });
 
     const seenObjs = new Set();
-    for (const o of quotObjectRows) {
+    for (const o of normalizedObjects) {
       const k = String(o.unit_desc || '').trim().toLowerCase();
       if (k && seenObjs.has(k)) {
         showToast(`Duplicate Insured Interest found: "${o.unit_desc}". Please make each object unique.`, 'error');
@@ -8481,10 +8831,19 @@ async function renderTxnRegistrationQuotationView(container) {
       if (k) seenObjs.add(k);
     }
 
-    const normalizedObjects = quotObjectRows.map((o) => ({
-      ...o,
-      qty: 1,
-      sum_insured: parseFormattedNumber(o.sum_insured),
+    const flattenedCoverages = normalizedObjects.flatMap((o, idx) =>
+      (o.coverages || []).map((c) => ({
+        item_index: idx,
+        coverage_key: c.coverage_key,
+        coverage_opt: c.coverage_opt,
+        rate: c.rate,
+      }))
+    );
+
+    const normalizedInstallments = quotInstallmentRows.map((r) => ({
+      label: String(r.label || ''),
+      due_date: r.due_date || '',
+      amount: parseFormattedNumber(r.amount),
     }));
 
     const editId = document.getElementById('quotationId').value;
@@ -8519,12 +8878,10 @@ async function renderTxnRegistrationQuotationView(container) {
       wpc_insurance: document.getElementById('wpcInsurance').value,
       risk_type: document.getElementById('selectedRiskType').value,
       vehicle_breakdown: normalizedObjects,
-      coverage_breakdown: quotCoverageRows,
-      installments: quotInstallmentRows,
+      coverage_breakdown: flattenedCoverages,
+      installments: normalizedInstallments,
       co_insurance: document.getElementById('coInsurance').value,
-      insurers: document.getElementById('coInsurance').value === 'Yes'
-        ? quotCoinsRows
-        : [{ insurer_id: document.getElementById('insCompanySingle').value, share_pct: 100 }],
+      insurers: buildNormalizedInsurersPayload(),
       premium_details: {
         gross_premium: parseFormattedNumber(document.getElementById('insPremi').value),
         policy_fee: parseFormattedNumber(document.getElementById('insBiayaPolis').value),
@@ -8584,21 +8941,25 @@ async function renderTxnRegistrationQuotationView(container) {
     expiryManual = true;
     wpcClientManual = true;
     wpcInsManual = true;
-
-    const rType = item.risk_type || 'vehicle';
-    document.getElementById('selectedRiskType').value = rType;
-    document.getElementById('riskTypeLabel').textContent = rType === 'property' ? 'Property Risk' : (rType === 'vessel' ? 'Marine Hull' : (rType === 'health' ? 'Employee Benefit' : 'Vehicle Risk'));
+    installmentManualEdited = true;
 
     document.getElementById('quotationId').value = item.id;
     document.getElementById('regNo').value = item.reg_no || '';
     document.getElementById('quotationYear').value = item.quotation_year || todayIso.slice(0, 4);
-    document.getElementById('typeIns').value = item.type_ins || 'GI';
-    syncCobAndSubCobForRiskType(rType, item.cob_id, item.sub_cob_id);
+    const insTypeVal = item.type_ins || 'GI';
+    document.getElementById('typeIns').value = insTypeVal;
+    populateCobDropdown(insTypeVal, item.cob_id, item.sub_cob_id);
+
+    const cobLabel = document.getElementById('cobName').value || '-';
+    document.getElementById('activeCobContextLabel').textContent = cobLabel;
+    document.getElementById('activeCoverageContextLabel').textContent = cobLabel;
+    document.getElementById('selectedRiskType').value = isMotorCobSelected(item.cob_id) ? 'vehicle' : (item.risk_type || 'general');
+
     document.getElementById('endors').value = item.endors || '';
     document.getElementById('client').value = item.client_id || '';
     document.getElementById('clientQQ').value = item.client_qq || '';
     const clientObj = allCustomers.find((c) => String(c.id) === String(item.client_id));
-    document.getElementById('address').value = item.address || (clientObj ? (clientObj.address || '') : '');
+    document.getElementById('address').value = item.address || (clientObj ? buildFullClientAddress(clientObj) : '');
     document.getElementById('marketing').value = item.marketing_id || '';
     document.getElementById('agent').value = item.agent_id || '';
     document.getElementById('paymentType').value = item.payment_type || 'Indirect';
@@ -8618,16 +8979,21 @@ async function renderTxnRegistrationQuotationView(container) {
     document.getElementById('endorsNota').value = item.endors_nota || '';
     document.getElementById('wpcInsurance').value = item.wpc_insurance ? String(item.wpc_insurance).slice(0, 10) : defaultWpcInsIso;
 
+    const legacyCovs = Array.isArray(item.coverage_breakdown) ? item.coverage_breakdown : [];
     if (Array.isArray(item.vehicle_breakdown) && item.vehicle_breakdown.length > 0) {
-      quotObjectRows = item.vehicle_breakdown.map((v) => ({
-        ...v,
-        qty: 1,
-        sum_insured: Number(v.sum_insured || 0) > 0 ? Number(v.sum_insured) : '',
-      }));
+      quotObjectRows = item.vehicle_breakdown.map((v, idx) => {
+        const itemSpecificCovs = Array.isArray(v.coverages) && v.coverages.length > 0
+          ? v.coverages
+          : legacyCovs.filter((c) => Number(c.item_index ?? 0) === idx);
+        return {
+          ...v,
+          qty: 1,
+          sum_insured: Number(v.sum_insured || 0) > 0 ? Number(v.sum_insured) : '',
+          coverages: itemSpecificCovs.length > 0 ? itemSpecificCovs : makeDefaultCoverageRowForCob(item.cob_id),
+        };
+      });
     }
-    if (Array.isArray(item.coverage_breakdown) && item.coverage_breakdown.length > 0) {
-      quotCoverageRows = item.coverage_breakdown;
-    }
+
     activeVehicleIdx = 0;
     updateMotorVehicleDetailForm();
     bindMotorFieldListeners();
@@ -8635,18 +9001,43 @@ async function renderTxnRegistrationQuotationView(container) {
     renderCoverageBreakdown();
 
     if (Array.isArray(item.installments) && item.installments.length > 0) {
-      quotInstallmentRows = item.installments;
+      quotInstallmentRows = item.installments.map((r) => ({
+        label: r.label || '',
+        due_date: r.due_date || '',
+        amount: parseFormattedNumber(r.amount),
+      }));
       renderInstallmentRows();
     }
+
     document.getElementById('coInsurance').value = item.co_insurance || 'No';
     if (item.co_insurance === 'Yes' && Array.isArray(item.insurers)) {
-      quotCoinsRows = item.insurers;
+      quotCoinsRows = item.insurers.map((ins) => {
+        const foundIns = allInsurers.find((m) => String(m.id) === String(ins.insurer_id));
+        return {
+          insurer_id: ins.insurer_id || '',
+          insurer_name: foundIns ? foundIns.name : (ins.insurer_name || ''),
+          share_pct: parseFormattedNumber(ins.share_pct),
+        };
+      });
       document.getElementById('multiInsuranceSection').classList.remove('hidden');
       document.getElementById('singleInsurerCol').classList.add('hidden');
       document.getElementById('singleShareCol').classList.add('hidden');
       renderCoinsRows();
-    } else if (Array.isArray(item.insurers) && item.insurers[0]) {
-      document.getElementById('insCompanySingle').value = item.insurers[0].insurer_id || '';
+    } else {
+      document.getElementById('multiInsuranceSection').classList.add('hidden');
+      document.getElementById('singleInsurerCol').classList.remove('hidden');
+      document.getElementById('singleShareCol').classList.remove('hidden');
+      if (Array.isArray(item.insurers) && item.insurers[0]) {
+        const firstIns = item.insurers[0];
+        let matchedVal = firstIns.insurer_id ? String(firstIns.insurer_id) : '';
+        if (!matchedVal && firstIns.insurer_name) {
+          const byName = allInsurers.find((m) => String(m.name).trim().toLowerCase() === String(firstIns.insurer_name).trim().toLowerCase());
+          if (byName) matchedVal = String(byName.id);
+        }
+        document.getElementById('insCompanySingle').value = matchedVal;
+      } else {
+        document.getElementById('insCompanySingle').value = '';
+      }
     }
 
     const pd = item.premium_details || {};
@@ -8656,7 +9047,7 @@ async function renderTxnRegistrationQuotationView(container) {
     document.getElementById('insDiskonPct').value = formatEnglishDecimal(pd.discount_pct ?? 0);
     document.getElementById('insBrokeragePct').value = formatEnglishDecimal(pd.brokerage_pct ?? 15);
     document.getElementById('insPphPct').value = formatEnglishDecimal(pd.pph_pct ?? 2);
-    document.getElementById('insPpnPct').value = formatEnglishDecimal(pd.ppn_pct ?? 1.1);
+    document.getElementById('insPpnPct').value = formatEnglishDecimal(pd.ppn_pct ?? 2.2);
     recalcInsurance();
 
     const wc = item.wording_clauses || {};
@@ -8678,23 +9069,37 @@ async function renderTxnRegistrationQuotationView(container) {
     document.getElementById('quotModeBadge').textContent = `Mode: Edit (${item.reg_no} • v${item.version_no || 1})`;
     if (openSlipAfter) {
       activateTab('tab-quotclient');
+      renderSlipPreviewFresh();
       openPrintWindowForSlip();
     } else {
       document.getElementById('quotationForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   };
 
+  const fetchLatestRecordAndLoad = async (quotId, openSlipAfter) => {
+    try {
+      const res = await apiRequest(`/master/quotation-records?page=1&limit=100&_ts=${Date.now()}`, { cache: 'no-store' });
+      const freshRows = res.data || [];
+      quotMgmtRowsCache = freshRows;
+      const freshItem = freshRows.find((x) => String(x.id) === String(quotId));
+      if (freshItem) {
+        loadQuotationRecordIntoForm(freshItem, openSlipAfter);
+        return;
+      }
+    } catch {}
+    const cached = quotMgmtRowsCache.find((x) => String(x.id) === String(quotId));
+    if (cached) loadQuotationRecordIntoForm(cached, openSlipAfter);
+  };
+
   document.querySelectorAll('.btn-edit-quot').forEach((btn) => {
     btn.onclick = () => {
-      const found = quotMgmtRowsCache.find((x) => String(x.id) === String(btn.dataset.editQuot));
-      if (found) loadQuotationRecordIntoForm(found, false);
+      fetchLatestRecordAndLoad(btn.dataset.editQuot, false);
     };
   });
 
   document.querySelectorAll('.btn-slip-quot').forEach((btn) => {
     btn.onclick = () => {
-      const found = quotMgmtRowsCache.find((x) => String(x.id) === String(btn.dataset.slipQuot));
-      if (found) loadQuotationRecordIntoForm(found, true);
+      fetchLatestRecordAndLoad(btn.dataset.slipQuot, true);
     };
   });
 
@@ -8722,8 +9127,34 @@ async function renderTxnRegistrationQuotationView(container) {
     };
   });
 
-  document.getElementById('btnNewQuotTop').onclick = () => renderTxnRegistrationQuotationView(container);
-  document.getElementById('btnResetQuotForm').onclick = () => renderTxnRegistrationQuotationView(container);
+  const resetQuotationStateAndView = () => {
+    installmentManualEdited = false;
+    quotInstallmentRows = [{ label: 'Installment #1', due_date: '', amount: 0 }];
+    quotObjectRows = [{
+      object_key: '',
+      unit_desc: '',
+      qty: 1,
+      sum_insured: '',
+      plate_number: '',
+      chassis_number: '',
+      engine_number: '',
+      manufacture_year: '',
+      brand_name: '',
+      model_name: '',
+      type_name: '',
+      series_name: '',
+      sub_series_name: '',
+      color: '',
+      usage_type: 'COMMERCIAL',
+      region_code: 'REGION_2',
+      inspection_notes: '',
+      coverages: [],
+    }];
+    renderTxnRegistrationQuotationView(container);
+  };
+
+  document.getElementById('btnNewQuotTop').onclick = resetQuotationStateAndView;
+  document.getElementById('btnResetQuotForm').onclick = resetQuotationStateAndView;
 
   let searchTimer = null;
   document.getElementById('searchInput').oninput = (e) => {

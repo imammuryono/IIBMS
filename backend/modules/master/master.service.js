@@ -86,7 +86,7 @@ async function getAllLookups(companyId) {
     pool.query('SELECT id, code, occ_code_2, occ_code_3, occ_code_46, name, class1_low, class1_high, class2_low, class2_high, class3_low, class3_high, version_no, is_active FROM occupations WHERE company_id = ? AND is_active = 1 ORDER BY code', [companyId]),
     pool.query('SELECT id, code, name, module, is_active FROM document_types WHERE company_id = ? AND is_active = 1 ORDER BY id', [companyId]),
     pool.query('SELECT id, insurer_code, name, branch_name, ojk_code, email, marketing_email, phone, address, is_active FROM insurance_companies WHERE company_id = ? AND is_active = 1 ORDER BY name', [companyId]),
-    pool.query('SELECT id, customer_code, customer_type, category, name, identity_type, identity_no, npwp, address, kyc_status FROM customers WHERE company_id = ? AND is_active = 1 ORDER BY name', [companyId]),
+    pool.query('SELECT id, customer_code, customer_type, category, name, identity_type, identity_no, npwp, address, city, province, postal_code, kyc_status FROM customers WHERE company_id = ? AND is_active = 1 ORDER BY name', [companyId]),
   ]);
 
   let motorRiskItems = [];
