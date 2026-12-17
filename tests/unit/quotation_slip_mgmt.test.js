@@ -19,3 +19,17 @@ test('validateQuotationRecordPayload supports separated insured object and cover
   assert.equal(clean.vehicle_breakdown.length, 1);
   assert.equal(clean.coverage_breakdown.length, 1);
 });
+
+test('validateQuotationRecordPayload preserves quotation_late and status fields', () => {
+  const clean = validateQuotationRecordPayload({
+    type_ins: 'GI',
+    cob: '1',
+    sub_cob: '1',
+    client: '1',
+    effective_date: '2026-12-13',
+    quotation_late: '5 hari (Open)',
+    status: 'Not Closed',
+  });
+  assert.equal(clean.quotation_late, '5 hari (Open)');
+  assert.equal(clean.status, 'Not Closed');
+});

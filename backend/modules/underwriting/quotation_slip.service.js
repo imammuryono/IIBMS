@@ -17,7 +17,21 @@ function validateQuotationRecordPayload(payload) {
   const subCobId = Number(payload.sub_cob || payload.sub_cob_id || 0);
   const clientId = Number(payload.client || payload.client_id || 0);
   const effectiveDate = String(payload.effective_date || '').trim();
-  const status = String(payload.status || 'Not Closed').trim();
+  const rawClosingStatus = String(payload.closing_status || '').trim();
+  const rawStatus = String(payload.status || 'Not Closed').trim();
+  const policyNoVal = payload.policy_no ? String(payload.policy_no).trim() : '';
+
+  let closingStatus = rawClosingStatus || (rawStatus === 'Closed' ? 'Closed' : 'Not Closed');
+  let status = rawStatus || 'Not Closed';
+
+  const isClosingProduction = closingStatus === 'Closed' && status !== 'Re Open';
+  if (isClosingProduction || status === 'Closed') {
+    if (!policyNoVal || policyNoVal === '-') {
+      throw new AppError(422, 'ERR_POLICY_NO_REQUIRED', 'Policy No. must be filled before setting Closing Status to Closed.', [{ field: 'policy_no' }]);
+    }
+    closingStatus = 'Closed';
+    status = 'Closed';
+  }
 
   if (!cobId || cobId <= 0) {
     throw new AppError(422, 'ERR_VALIDATION_FAILED', 'COB wajib dipilih.', [{ field: 'cob' }]);
@@ -63,11 +77,11 @@ function validateQuotationRecordPayload(payload) {
     expiry_date: payload.conversion_to || null,
     currency_code: String(payload.currency || 'IDR').trim().toUpperCase(),
     rate_pct: Number(payload.rate || 0),
-    policy_no: payload.policy_no ? String(payload.policy_no).trim() : null,
+    policy_no: policyNoVal && policyNoVal !== '-' ? policyNoVal : null,
     effective_date: effectiveDate,
     wpc_client: payload.wpc_client || null,
     quotation_late: payload.quotation_late ? String(payload.quotation_late).trim() : null,
-    closing_status: String(payload.closing_status || status || 'Not Closed').trim(),
+    closing_status: closingStatus,
     status,
     premium_amount: Number(payload.premium_num ?? 0),
     tsi_amount: Number(payload.tsi_num ?? 0),
@@ -105,15 +119,19 @@ async function listQuotationRecords(companyId, { page = 1, limit = 15, search = 
   const params = [companyId];
   let where = 'WHERE qr.company_id = ?';
 
-  if (status_filter === 'CLOSED') {
-    where += " AND qr.is_active = 1 AND (qr.status = 'Closed' OR qr.closing_status = 'Closed')";
+  if (status_filter === 'ALL_ACTIVE') {
+    where += ' AND qr.is_active = 1';
+  } else if (status_filter === 'OPEN_LIST') {
+    where += " AND qr.is_active = 1 AND NOT (qr.closing_status = 'Closed' AND qr.status = 'Closed')";
+  } else if (status_filter === 'CLOSED') {
+    where += " AND qr.is_active = 1 AND qr.closing_status = 'Closed' AND qr.status = 'Closed'";
   } else if (status_filter === 'DELETED') {
     where += ' AND qr.is_active = 0';
   }
   if (search) {
-    where += ' AND (qr.reg_no LIKE ? OR c.name LIKE ? OR l.name LIKE ? OR l.code LIKE ?)';
+    where += ' AND (qr.reg_no LIKE ? OR qr.policy_no LIKE ? OR c.name LIKE ? OR qr.client_qq LIKE ? OR l.name LIKE ? OR l.code LIKE ?)';
     const q = `%${search}%`;
-    params.push(q, q, q, q);
+    params.push(q, q, q, q, q, q);
   }
 
   const [[{ total }]] = await pool.query(
@@ -167,9 +185,31 @@ async function listQuotationRecords(companyId, { page = 1, limit = 15, search = 
     [companyId]
   );
 
+  let billingNotesByQuot = new Map();
+  if (rows.length > 0) {
+    try {
+      const ids = rows.map((r) => r.id);
+      const [bnRows] = await pool.query(
+        'SELECT quotation_record_id, note_type, note_number, total_amount, version_no, status FROM quotation_billing_notes WHERE company_id = ? AND quotation_record_id IN (?)',
+        [companyId, ids]
+      );
+      for (const bn of bnRows) {
+        if (!billingNotesByQuot.has(bn.quotation_record_id)) {
+          billingNotesByQuot.set(bn.quotation_record_id, {});
+        }
+        const entry = billingNotesByQuot.get(bn.quotation_record_id);
+        if (bn.note_type === 'DEBIT_NOTE') entry.dn_number = bn.note_number;
+        if (bn.note_type === 'CREDIT_NOTE') entry.cn_number = bn.note_number;
+      }
+    } catch {}
+  }
+
   return {
     rows: rows.map((r) => ({
       ...r,
+      dn_number: billingNotesByQuot.get(r.id)?.dn_number || null,
+      cn_number: billingNotesByQuot.get(r.id)?.cn_number || null,
+      quotation_late: formatQuotationLateFromDates(r.created_at, r.status, r.closed_at),
       vehicle_breakdown: safeParseJson(r.vehicle_breakdown_json, []),
       coverage_breakdown: safeParseJson(r.coverage_breakdown_json, []),
       installments: safeParseJson(r.installments_json, []),
@@ -186,6 +226,23 @@ async function listQuotationRecords(companyId, { page = 1, limit = 15, search = 
       recent_versions: recentVersions,
     },
   };
+}
+
+function formatQuotationLateFromDates(createdDateInput, statusStr, closedDateInput = null) {
+  if (!createdDateInput) return '0 hari (Open)';
+  const start = new Date(`${String(createdDateInput).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(start.getTime())) return '0 hari (Open)';
+  const isClosed = String(statusStr || '').toLowerCase() === 'closed';
+  let end;
+  if (isClosed && closedDateInput) {
+    const c = new Date(`${String(closedDateInput).slice(0, 10)}T00:00:00`);
+    end = Number.isNaN(c.getTime()) ? new Date() : c;
+  } else {
+    const now = new Date();
+    end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }
+  const diffDays = Math.max(0, Math.floor((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
+  return isClosed ? `${diffDays} hari (Closed)` : `${diffDays} hari (Open)`;
 }
 
 async function createQuotationRecord(companyId, userId, payload) {
@@ -211,7 +268,7 @@ async function createQuotationRecord(companyId, userId, payload) {
         companyId, regNo, clean.quotation_year, clean.type_ins, clean.cob_id, clean.sub_cob_id, clean.endors,
         clean.client_id, clean.client_qq, clean.address, clean.marketing_id, clean.agent_id, clean.payment_type,
         clean.accept_flag, clean.inception_date, clean.expiry_date, clean.currency_code, clean.rate_pct,
-        clean.policy_no, clean.effective_date, clean.wpc_client, clean.quotation_late, clean.closing_status, clean.status,
+        clean.policy_no, clean.effective_date, clean.wpc_client, formatQuotationLateFromDates(new Date().toISOString().slice(0, 10), clean.status, isClosed ? new Date().toISOString().slice(0, 10) : null), clean.closing_status, clean.status,
         clean.premium_amount, clean.tsi_amount, clean.rate_type, clean.endors_nota, clean.wpc_insurance, clean.risk_type,
         JSON.stringify(clean.vehicle_breakdown), JSON.stringify(clean.coverage_breakdown),
         JSON.stringify(clean.installments), clean.co_insurance, JSON.stringify(clean.insurers),
@@ -220,7 +277,11 @@ async function createQuotationRecord(companyId, userId, payload) {
       ]
     );
 
-    const created = { id: res.insertId, reg_no: regNo, version_no: 1, ...clean };
+    let billingNotes = null;
+    if (clean.closing_status === 'Closed' && clean.status === 'Closed') {
+      billingNotes = await upsertQuotationBillingNotes(conn, companyId, userId, res.insertId, regNo, clean);
+    }
+    const created = { id: res.insertId, reg_no: regNo, version_no: 1, billing_notes: billingNotes, ...clean };
     await recordAudit(conn, {
       companyId,
       userId,
@@ -267,7 +328,7 @@ async function updateQuotationRecord(companyId, userId, id, payload) {
         clean.quotation_year, clean.type_ins, clean.cob_id, clean.sub_cob_id, clean.endors, clean.client_id, clean.client_qq,
         clean.address, clean.marketing_id, clean.agent_id, clean.payment_type, clean.accept_flag, clean.inception_date,
         clean.expiry_date, clean.currency_code, clean.rate_pct, clean.policy_no, clean.effective_date, clean.wpc_client,
-        clean.quotation_late, clean.closing_status, clean.status, clean.premium_amount, clean.tsi_amount, clean.rate_type,
+        formatQuotationLateFromDates(existing.created_at || new Date().toISOString().slice(0, 10), clean.status, existing.closed_at || (isClosed ? new Date().toISOString().slice(0, 10) : null)), clean.closing_status, clean.status, clean.premium_amount, clean.tsi_amount, clean.rate_type,
         clean.endors_nota, clean.wpc_insurance, clean.risk_type, JSON.stringify(clean.vehicle_breakdown),
         JSON.stringify(clean.coverage_breakdown), JSON.stringify(clean.installments), clean.co_insurance,
         JSON.stringify(clean.insurers), JSON.stringify(clean.premium_details), JSON.stringify(clean.wording_clauses),
@@ -276,7 +337,11 @@ async function updateQuotationRecord(companyId, userId, id, payload) {
       ]
     );
 
-    const updated = { id: Number(id), reg_no: existing.reg_no, version_no: nextVersion, ...clean };
+    let billingNotes = null;
+    if (clean.closing_status === 'Closed' && clean.status === 'Closed') {
+      billingNotes = await upsertQuotationBillingNotes(conn, companyId, userId, Number(id), existing.reg_no, clean);
+    }
+    const updated = { id: Number(id), reg_no: existing.reg_no, version_no: nextVersion, billing_notes: billingNotes, ...clean };
     await recordAudit(conn, {
       companyId,
       userId,
@@ -364,6 +429,306 @@ async function restoreQuotationRecord(companyId, userId, id) {
   }
 }
 
+
+async function generateBillingNoteNumber(conn, companyId, noteType, effectiveDate) {
+  const dt = effectiveDate ? new Date(effectiveDate) : new Date();
+  const ym = `${dt.getFullYear()}${String(dt.getMonth() + 1).padStart(2, '0')}`;
+  const prefix = noteType === 'DEBIT_NOTE' ? `DN/${ym}/` : `CN/${ym}/`;
+  const [maxRows] = await conn.query(
+    `SELECT MAX(CAST(SUBSTRING_INDEX(note_number, '/', -1) AS UNSIGNED)) AS max_seq
+     FROM quotation_billing_notes WHERE company_id = ? AND note_number LIKE ?`,
+    [companyId, `${prefix}%`]
+  );
+  const seq = String(Number(maxRows[0]?.max_seq || 0) + 1).padStart(4, '0');
+  return `${prefix}${seq}`;
+}
+
+async function upsertQuotationBillingNotes(conn, companyId, userId, quotationId, regNo, clean) {
+  const pd = clean.premium_details || {};
+  const gross = Number(pd.gross_premium ?? clean.premium_amount ?? 0);
+  const discPct = Number(pd.discount_pct ?? 0);
+  const discAmt = Number(((gross * discPct) / 100).toFixed(2));
+  const afterDisc = gross - discAmt;
+  const polFee = Number(pd.policy_fee ?? 0);
+  const stamp = Number(pd.stamp_duty ?? 0);
+  const dnTotal = Number((afterDisc + polFee + stamp).toFixed(2));
+
+  const brokPct = Number(pd.brokerage_pct ?? 0);
+  const brokAmt = Number(((afterDisc * brokPct) / 100).toFixed(2));
+  const pphPct = Number(pd.pph_pct ?? 0);
+  const ppnPct = Number(pd.ppn_pct ?? 0);
+  const whtAmt = Number(((brokAmt * pphPct) / 100).toFixed(2));
+  const vatAmt = Number(((brokAmt * ppnPct) / 100).toFixed(2));
+  const cnTotal = Number(brokAmt.toFixed(2));
+
+  const insurerName = Array.isArray(clean.insurers) && clean.insurers.length > 0
+    ? clean.insurers.map((i) => i.insurer_name).filter(Boolean).join(', ').slice(0, 200)
+    : 'Insurer';
+
+  const resultNotes = {};
+  for (const noteType of ['DEBIT_NOTE', 'CREDIT_NOTE']) {
+    const totalAmt = noteType === 'DEBIT_NOTE' ? dnTotal : cnTotal;
+    const [existingRows] = await conn.query(
+      'SELECT id, note_number, version_no FROM quotation_billing_notes WHERE company_id = ? AND quotation_record_id = ? AND note_type = ? FOR UPDATE',
+      [companyId, quotationId, noteType]
+    );
+    if (existingRows.length > 0) {
+      const ex = existingRows[0];
+      const nextVer = Number(ex.version_no || 1) + 1;
+      await conn.query(
+        `UPDATE quotation_billing_notes
+         SET policy_no = ?, client_id = ?, insurer_name = ?, currency_code = ?,
+             gross_premium = ?, discount_pct = ?, discount_amount = ?, policy_fee = ?, stamp_duty = ?,
+             brokerage_pct = ?, brokerage_amount = ?, wht_amount = ?, vat_amount = ?, total_amount = ?,
+             status = 'ISSUED', version_no = ?, print_count = 0, last_printed_at = NULL, last_printed_by = NULL,
+             rolled_back_at = NULL, rolled_back_by = NULL, rollback_reason = NULL, issued_by = ?, issued_at = NOW()
+         WHERE id = ?`,
+        [
+          clean.policy_no, clean.client_id, insurerName, clean.currency_code,
+          gross, discPct, discAmt, polFee, stamp,
+          brokPct, brokAmt, whtAmt, vatAmt, totalAmt,
+          nextVer, userId, ex.id,
+        ]
+      );
+      resultNotes[noteType] = {
+        id: ex.id,
+        note_type: noteType,
+        note_number: ex.note_number,
+        policy_no: clean.policy_no,
+        currency_code: clean.currency_code,
+        discount_pct: discPct,
+        discount_amount: discAmt,
+        total_amount: totalAmt,
+        version_no: nextVer,
+        print_count: 0,
+        status: 'ISSUED',
+      };
+    } else {
+      const noteNo = await generateBillingNoteNumber(conn, companyId, noteType, clean.effective_date);
+      const [insRes] = await conn.query(
+        `INSERT INTO quotation_billing_notes
+         (company_id, quotation_record_id, note_type, note_number, reg_no, policy_no, client_id, insurer_name, currency_code,
+          gross_premium, discount_pct, discount_amount, policy_fee, stamp_duty, brokerage_pct, brokerage_amount,
+          wht_amount, vat_amount, total_amount, status, version_no, issued_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ISSUED', 1, ?)`,
+        [
+          companyId, quotationId, noteType, noteNo, regNo, clean.policy_no, clean.client_id, insurerName, clean.currency_code,
+          gross, discPct, discAmt, polFee, stamp, brokPct, brokAmt,
+          whtAmt, vatAmt, totalAmt, userId,
+        ]
+      );
+      resultNotes[noteType] = {
+        id: insRes.insertId,
+        note_type: noteType,
+        note_number: noteNo,
+        policy_no: clean.policy_no,
+        currency_code: clean.currency_code,
+        discount_pct: discPct,
+        discount_amount: discAmt,
+        total_amount: totalAmt,
+        version_no: 1,
+        print_count: 0,
+        status: 'ISSUED',
+      };
+    }
+  }
+
+  await recordAudit(conn, {
+    companyId,
+    userId,
+    module: 'underwriting',
+    action: 'ISSUE_DEBIT_CREDIT_NOTES',
+    entityType: 'quotation_billing_notes',
+    entityId: quotationId,
+    transactionRef: regNo,
+    afterData: resultNotes,
+  });
+  return resultNotes;
+}
+
+async function rollbackQuotationRecord(companyId, userId, id, reason = '') {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.query(
+      'SELECT * FROM quotation_records WHERE company_id = ? AND id = ? AND is_active = 1 FOR UPDATE',
+      [companyId, id]
+    );
+    if (rows.length === 0) {
+      throw new AppError(404, 'ERR_NOT_FOUND', 'Quotation record not found.');
+    }
+    const existing = rows[0];
+    if (existing.closing_status !== 'Closed' || existing.status !== 'Closed') {
+      throw new AppError(422, 'ERR_ROLLBACK_NOT_ALLOWED', 'Only quotations with Closing Status = Closed and Status = Closed can be rolled back.');
+    }
+    const nextVersion = Number(existing.version_no || 1) + 1;
+    await conn.query(
+      `UPDATE quotation_records
+       SET closing_status = 'Closed', status = 'Re Open', version_no = ?, updated_by = ?
+       WHERE company_id = ? AND id = ?`,
+      [nextVersion, userId, companyId, id]
+    );
+    const cleanReason = String(reason || '').trim() || 'Correction requested';
+    let rolledBackNotes = [];
+    try {
+      const [bnRows] = await conn.query(
+        'SELECT id, note_type, note_number, status, version_no FROM quotation_billing_notes WHERE company_id = ? AND quotation_record_id = ? FOR UPDATE',
+        [companyId, id]
+      );
+      if (bnRows.length > 0) {
+        await conn.query(
+          `UPDATE quotation_billing_notes
+           SET status = 'ROLLED_BACK', rolled_back_at = NOW(), rolled_back_by = ?, rollback_reason = ?
+           WHERE company_id = ? AND quotation_record_id = ?`,
+          [userId, cleanReason, companyId, id]
+        );
+        rolledBackNotes = bnRows.map((b) => ({
+          id: b.id,
+          note_type: b.note_type,
+          note_number: b.note_number,
+          before_status: b.status,
+          after_status: 'ROLLED_BACK',
+        }));
+        await recordAudit(conn, {
+          companyId,
+          userId,
+          module: 'underwriting',
+          action: 'ROLLBACK_DEBIT_CREDIT_NOTES',
+          entityType: 'quotation_billing_notes',
+          entityId: Number(id),
+          transactionRef: existing.reg_no,
+          beforeData: { notes: bnRows.map((b) => ({ note_number: b.note_number, status: b.status })) },
+          afterData: { notes: rolledBackNotes, reason: cleanReason },
+        });
+      }
+    } catch {}
+
+    await recordAudit(conn, {
+      companyId,
+      userId,
+      module: 'underwriting',
+      action: 'ROLLBACK_QUOTATION_RECORD',
+      entityType: 'quotation_records',
+      entityId: Number(id),
+      transactionRef: existing.reg_no,
+      beforeData: { closing_status: existing.closing_status, status: existing.status, version_no: existing.version_no },
+      afterData: { closing_status: 'Closed', status: 'Re Open', version_no: nextVersion, reason: cleanReason, rolled_back_notes: rolledBackNotes },
+    });
+    await conn.commit();
+    return {
+      id: Number(id),
+      reg_no: existing.reg_no,
+      closing_status: 'Closed',
+      status: 'Re Open',
+      version_no: nextVersion,
+      rolled_back_notes: rolledBackNotes,
+    };
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+async function listQuotationBillingNotes(companyId, { page = 1, limit = 50, search = '', note_type = '' }) {
+  const safeLimit = Math.min(Math.max(Number(limit) || 50, 1), 100);
+  const offset = (Math.max(Number(page) || 1, 1) - 1) * safeLimit;
+  const params = [companyId];
+  let where = 'WHERE qbn.company_id = ?';
+
+  if (note_type === 'DEBIT_NOTE' || note_type === 'CREDIT_NOTE') {
+    where += ' AND qbn.note_type = ?';
+    params.push(note_type);
+  }
+  if (search) {
+    where += ' AND (qbn.note_number LIKE ? OR qbn.reg_no LIKE ? OR qbn.policy_no LIKE ? OR c.name LIKE ? OR qbn.insurer_name LIKE ?)';
+    const q = `%${search}%`;
+    params.push(q, q, q, q, q);
+  }
+
+  try {
+    const [[{ total }]] = await pool.query(
+      `SELECT COUNT(*) AS total FROM quotation_billing_notes qbn LEFT JOIN customers c ON c.id = qbn.client_id ${where}`,
+      params
+    );
+    const [rows] = await pool.query(
+      `SELECT qbn.*, c.name AS client_name, qr.client_qq AS client_qq
+       FROM quotation_billing_notes qbn
+       LEFT JOIN customers c ON c.id = qbn.client_id
+       LEFT JOIN quotation_records qr ON qr.id = qbn.quotation_record_id
+       ${where}
+       ORDER BY qbn.id DESC
+       LIMIT ? OFFSET ?`,
+      [...params, safeLimit, offset]
+    );
+    return { rows, meta: { page: Number(page) || 1, limit: safeLimit, total } };
+  } catch {
+    return { rows: [], meta: { page: 1, limit: safeLimit, total: 0 } };
+  }
+}
+
+
+async function recordBillingNotePrint(companyId, userId, noteId) {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.query(
+      `SELECT qbn.*, c.name AS client_name, c.address AS client_address, qr.client_qq AS client_qq
+       FROM quotation_billing_notes qbn
+       LEFT JOIN customers c ON c.id = qbn.client_id
+       LEFT JOIN quotation_records qr ON qr.id = qbn.quotation_record_id
+       WHERE qbn.company_id = ? AND qbn.id = ? FOR UPDATE`,
+      [companyId, noteId]
+    );
+    if (rows.length === 0) {
+      throw new AppError(404, 'ERR_NOT_FOUND', 'Debit/Credit Note not found.');
+    }
+    const note = rows[0];
+    if (String(note.status || '').toUpperCase() === 'ROLLED_BACK') {
+      throw new AppError(422, 'ERR_BILLING_NOTE_ROLLED_BACK', 'Cannot print a rolled-back Debit/Credit Note.');
+    }
+    const prevCount = Number(note.print_count || 0);
+    const isReprint = prevCount >= 1;
+    const nextCount = prevCount + 1;
+
+    await conn.query(
+      'UPDATE quotation_billing_notes SET print_count = ?, last_printed_at = NOW(), last_printed_by = ? WHERE id = ?',
+      [nextCount, userId, note.id]
+    );
+
+    const actionName = note.note_type === 'DEBIT_NOTE'
+      ? (isReprint ? 'REPRINT_DEBIT_NOTE' : 'PRINT_DEBIT_NOTE')
+      : (isReprint ? 'REPRINT_CREDIT_NOTE' : 'PRINT_CREDIT_NOTE');
+
+    await recordAudit(conn, {
+      companyId,
+      userId,
+      module: 'underwriting',
+      action: actionName,
+      entityType: 'quotation_billing_notes',
+      entityId: note.id,
+      transactionRef: note.note_number,
+      beforeData: { print_count: prevCount },
+      afterData: { print_count: nextCount, is_reprint: isReprint, policy_no: note.policy_no, reg_no: note.reg_no },
+    });
+
+    await conn.commit();
+    return {
+      ...note,
+      print_count: nextCount,
+      is_reprint: isReprint,
+      reprint_number: isReprint ? nextCount - 1 : 0,
+      printed_at: new Date().toISOString(),
+    };
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
 module.exports = {
   validateQuotationRecordPayload,
   listQuotationRecords,
@@ -371,4 +736,7 @@ module.exports = {
   updateQuotationRecord,
   softDeleteQuotationRecord,
   restoreQuotationRecord,
+  rollbackQuotationRecord,
+  listQuotationBillingNotes,
+  recordBillingNotePrint,
 };

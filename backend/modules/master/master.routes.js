@@ -133,7 +133,25 @@ router.patch('/quotation-records/:id/soft-delete', requirePermission('uw.create'
 router.patch('/quotation-records/:id/restore', requirePermission('uw.create'), async (req, res, next) => {
   try {
     const data = await quotationSlipService.restoreQuotationRecord(req.user.company_id, req.user.id, req.params.id);
-    return res.json({ success: true, message: 'Quotation berhasil dipulihkan', data });
+    return res.json({ success: true, message: 'Quotation restored successfully', data });
+  } catch (err) { return next(err); }
+});
+router.patch('/quotation-records/:id/rollback', requirePermission('uw.create'), async (req, res, next) => {
+  try {
+    const data = await quotationSlipService.rollbackQuotationRecord(req.user.company_id, req.user.id, req.params.id, req.body?.reason || '');
+    return res.json({ success: true, message: 'Quotation rolled back to Re Open', data });
+  } catch (err) { return next(err); }
+});
+router.get('/quotation-billing-notes', requirePermission('master.view'), async (req, res, next) => {
+  try {
+    const { rows, meta } = await quotationSlipService.listQuotationBillingNotes(req.user.company_id, req.query);
+    return res.json({ success: true, message: 'Quotation Debit & Credit Notes', data: rows, meta });
+  } catch (err) { return next(err); }
+});
+router.post('/quotation-billing-notes/:id/print', requirePermission('master.view'), async (req, res, next) => {
+  try {
+    const data = await quotationSlipService.recordBillingNotePrint(req.user.company_id, req.user.id, req.params.id);
+    return res.json({ success: true, message: data.is_reprint ? 'Billing note reprinted' : 'Billing note printed', data });
   } catch (err) { return next(err); }
 });
 

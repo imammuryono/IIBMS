@@ -119,14 +119,14 @@ function renderLandingPage() {
           <div class="flex items-center gap-3">
             ${user ? `
               <span class="text-xs bg-blue-950/50 px-3 py-1.5 rounded-lg border border-blue-400/30">
-                <i class="fas fa-user-check text-emerald-300 mr-1.5"></i>Sesi Aktif: <strong>${escapeHtml(user.full_name)}</strong>
+                <i class="fas fa-user-check text-emerald-300 mr-1.5"></i>Active Session: <strong>${escapeHtml(user.full_name)}</strong>
               </span>
               <button id="landing-logout" class="px-3 py-1.5 text-xs font-semibold bg-red-600 hover:bg-red-700 rounded-lg">
                 Logout
               </button>
             ` : `
               <span class="text-xs text-blue-100 bg-white/10 px-3 py-1.5 rounded-lg">
-                <i class="fas fa-lock mr-1.5"></i>Pilih Modul untuk Autentikasi
+                <i class="fas fa-lock mr-1.5"></i>Select a Module to Authenticate
               </span>
             `}
           </div>
@@ -139,9 +139,9 @@ function renderLandingPage() {
           <span class="inline-block px-3 py-1 text-xs font-semibold uppercase tracking-wider bg-blue-100 text-blue-800 rounded-full mb-3">
             Application Module Gateway
           </span>
-          <h2 class="text-3xl font-bold text-slate-800">Pilih Modul Operasional IIBMS</h2>
+          <h2 class="text-3xl font-bold text-slate-800">Select IIBMS Operational Module</h2>
           <p class="text-slate-600 text-sm mt-2">
-            Silakan klik modul kerja di bawah ini untuk masuk ke halaman autentikasi. Akses ke setiap modul divalidasi secara ketat berdasarkan peran dan hak akses (RBAC) pengguna.
+            Click an operational module below to proceed to authentication. Access to each module is strictly validated by role and permission (RBAC).
           </p>
         </div>
 
@@ -166,7 +166,7 @@ function renderLandingPage() {
                   <i class="fas fa-user-shield mr-1"></i>Role: ${escapeHtml(mod.allowedRoles.join(', '))}
                 </span>
                 <span class="text-sm font-bold text-blue-700 flex items-center gap-1.5">
-                  Masuk Modul <i class="fas fa-arrow-right"></i>
+                  Open Module <i class="fas fa-arrow-right"></i>
                 </span>
               </div>
             </div>
@@ -202,7 +202,7 @@ function renderLandingPage() {
       const existingUser = getCurrentUser();
       if (getToken() && existingUser) {
         if (!userCanAccessModule(existingUser, modId)) {
-          showToast(`[ERR_FORBIDDEN] Akun '${existingUser.username}' tidak memiliki hak akses ke modul ${PORTAL_MODULES[modId].title}.`, 'error');
+          showToast(`[ERR_FORBIDDEN] Akun '${existingUser.username}' does not have permission to access module ${PORTAL_MODULES[modId].title}.`, 'error');
           return;
         }
         authenticatedModule = modId;
@@ -224,14 +224,14 @@ function renderLoginForModule(moduleId) {
       <div class="max-w-md w-full bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
         <div class="px-6 py-6 text-white" style="background: linear-gradient(90deg, #1e3a8a 0%, #2563eb 100%);">
           <button type="button" id="btn-back-landing" class="text-xs text-sky-200 hover:text-white mb-3 inline-flex items-center gap-1.5">
-            <i class="fas fa-arrow-left"></i> Kembali ke Landing Page Modul
+            <i class="fas fa-arrow-left"></i> Back to Module Portal
           </button>
           <div class="flex items-center gap-3">
             <div class="bg-white/15 p-3 rounded-xl">
               <i class="${mod.icon} text-2xl text-sky-200"></i>
             </div>
             <div>
-              <div class="text-[11px] uppercase tracking-wider text-sky-200 font-semibold">Autentikasi Modul</div>
+              <div class="text-[11px] uppercase tracking-wider text-sky-200 font-semibold">Module Authentication</div>
               <h1 class="text-xl font-bold">${escapeHtml(mod.title)}</h1>
             </div>
           </div>
@@ -256,7 +256,7 @@ function renderLoginForModule(moduleId) {
           </div>
           <div id="login-error" class="hidden text-xs text-red-700 bg-red-50 border border-red-200 p-3 rounded-lg"></div>
           <button type="submit" class="w-full bg-blue-700 hover:bg-blue-800 text-white font-semibold py-2.5 rounded-lg text-sm transition shadow">
-            <i class="fas fa-sign-in-alt mr-1.5"></i> Verifikasi & Buka ${escapeHtml(mod.title)}
+            <i class="fas fa-sign-in-alt mr-1.5"></i> Verify & Open ${escapeHtml(mod.title)}
           </button>
 
           <div class="pt-3 border-t border-slate-100">
@@ -308,7 +308,7 @@ function renderLoginForModule(moduleId) {
       });
       const loggedUser = res.data.user;
       if (!userCanAccessModule(loggedUser, moduleId)) {
-        errBox.innerHTML = `<strong>[ERR_FORBIDDEN]</strong> Hak akses ditolak. Akun <strong>${escapeHtml(loggedUser.username)}</strong> tidak diotorisasi untuk membuka modul <strong>${escapeHtml(mod.title)}</strong>.`;
+        errBox.innerHTML = `<strong>[ERR_FORBIDDEN]</strong> Access denied. Account <strong>${escapeHtml(loggedUser.username)}</strong> is not authorized to open module <strong>${escapeHtml(mod.title)}</strong>.`;
         errBox.classList.remove('hidden');
         return;
       }
@@ -506,7 +506,7 @@ function renderUnderwritingShell() {
               <span class="text-blue-200 ml-1">(${escapeHtml(roleBadges)})</span>
             </div>
           </div>
-          <button id="btn-switch-portal" title="Kembali ke Portal Modul" class="px-3 py-1.5 text-xs font-semibold bg-white/15 hover:bg-white/25 text-white rounded-lg border border-white/25 transition">
+          <button id="btn-switch-portal" title="Back to Module Portal" class="px-3 py-1.5 text-xs font-semibold bg-white/15 hover:bg-white/25 text-white rounded-lg border border-white/25 transition">
             <i class="fas fa-th-large mr-1"></i> Portal Modul
           </button>
           <button id="btn-logout" class="px-3 py-1.5 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white rounded-lg transition shadow-sm">
@@ -574,8 +574,8 @@ function renderUnderwritingShell() {
         </div>
 
         <div class="p-3.5 m-3 bg-blue-50 border border-blue-100 rounded-lg text-xs text-slate-600">
-          <div class="font-bold text-blue-900 mb-1"><i class="fas fa-shield-check mr-1"></i>Kontrol Internal Aktif</div>
-          <p class="text-[11px] leading-relaxed">Maker-Checker anti self-approval & Immutable Audit Trail aktif.</p>
+          <div class="font-bold text-blue-900 mb-1"><i class="fas fa-shield-check mr-1"></i>Internal Controls Active</div>
+          <p class="text-[11px] leading-relaxed">Maker-Checker self-approval guard & Immutable Audit Trail are active.</p>
         </div>
       </aside>
 
@@ -652,7 +652,7 @@ async function loadActiveView() {
   main.innerHTML = `
     <div class="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center justify-center my-8">
       <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-600 mb-3"></div>
-      <p class="text-sm text-slate-600">Memuat data operasional IIBMS...</p>
+      <p class="text-sm text-slate-600">Loading IIBMS operational data...</p>
     </div>
   `;
 
@@ -689,22 +689,22 @@ async function loadActiveView() {
     else if (activeView === 'report_source_business') await renderReportProduction(main);
     else if (activeView === 'report_renewal_notice') await renderReportRenewals(main);
     else if (activeView === 'report_earned_unearned') await renderReportProduction(main);
-    else if (activeView === 'compliance_ereporting') renderComplianceModuleView(main, 'eReporting', 'Pelaporan Elektronik Regulator & Kinerja Broker');
-    else if (activeView === 'compliance_sipo') renderComplianceModuleView(main, 'Sipo', 'Sistem Pelaporan Asuransi / OJK');
-    else if (activeView === 'compliance_sprint') renderComplianceModuleView(main, 'Sprint', 'Pelaporan Integritas & Pengawasan');
-    else if (activeView === 'compliance_apolo') renderComplianceModuleView(main, 'Apolo', 'Aplikasi Pelaporan Online Lembaga Jasa Keuangan');
-    else if (activeView === 'compliance_sipesat') renderComplianceModuleView(main, 'Sipesat', 'Sistem Pengelolaan Investasi & Kepesertaan');
-    else if (activeView === 'compliance_sigap') renderComplianceModuleView(main, 'Sigap', 'Sistem Informasi & Kepatuhan Tata Kelola');
-    else if (activeView === 'compliance_siap_apari') renderComplianceModuleView(main, 'Siap Apari', 'Kepatuhan Standar Profesi & Asosiasi Pialang Asuransi');
-    else if (activeView === 'compliance_sipelaku') renderComplianceModuleView(main, 'Sipelaku', 'Verifikasi & Registrasi Pelaku Usaha / Pihak Terkait');
-    else if (activeView === 'compliance_goaml') renderComplianceModuleView(main, 'GoAML', 'Anti-Money Laundering & Pencegahan Pencucian Uang (APU-PPT)');
-    else if (activeView === 'compliance_kumham') renderComplianceModuleView(main, 'KUMHAM', 'Legalitas Badan Hukum, Anggaran Dasar & Pengesahan Kemenkumham');
+    else if (activeView === 'compliance_ereporting') renderComplianceModuleView(main, 'eReporting', 'Electronic Regulatory & Brokerage Performance Reporting');
+    else if (activeView === 'compliance_sipo') renderComplianceModuleView(main, 'Sipo', 'Insurance / OJK Reporting System');
+    else if (activeView === 'compliance_sprint') renderComplianceModuleView(main, 'Sprint', 'Integrity & Supervisory Reporting');
+    else if (activeView === 'compliance_apolo') renderComplianceModuleView(main, 'Apolo', 'Financial Institution Online Reporting Application');
+    else if (activeView === 'compliance_sipesat') renderComplianceModuleView(main, 'Sipesat', 'Investment & Membership Management System');
+    else if (activeView === 'compliance_sigap') renderComplianceModuleView(main, 'Sigap', 'Governance Information & Compliance System');
+    else if (activeView === 'compliance_siap_apari') renderComplianceModuleView(main, 'Siap Apari', 'Professional Standards & Insurance Broker Association Compliance');
+    else if (activeView === 'compliance_sipelaku') renderComplianceModuleView(main, 'Sipelaku', 'Business Entity & Related Party Verification and Registration');
+    else if (activeView === 'compliance_goaml') renderComplianceModuleView(main, 'GoAML', 'Anti-Money Laundering & Counter-Terrorism Financing (AML/CFT)');
+    else if (activeView === 'compliance_kumham') renderComplianceModuleView(main, 'KUMHAM', 'Legal Entity, Articles of Association & Ministry of Law Approval');
     else if (activeView === 'admin_change_password') renderChangePasswordView(main);
     else if (activeView === 'util_log_local') await renderAudit(main);
     else if (activeView === 'util_upload_local') await renderRisks(main);
-    else if (activeView === 'help_usage') renderHelpModuleView(main, 'Usage Help', 'Panduan penggunaan menu, alur transaksi Underwriting, dan kontrol Maker-Checker IIBMS.');
-    else if (activeView === 'help_docs') renderHelpModuleView(main, 'Documentations', 'Dokumentasi arsitektur sistem, kamus data master, dan SOP operasional IIBMS.');
-    else if (activeView === 'help_support') renderHelpModuleView(main, 'Contact Support', 'Saluran bantuan teknis, eskalasi insiden operasional, dan dukungan administrator sistem IIBMS.');
+    else if (activeView === 'help_usage') renderHelpModuleView(main, 'Usage Help', 'Guide to navigation menus, underwriting workflows, and IIBMS Maker-Checker controls.');
+    else if (activeView === 'help_docs') renderHelpModuleView(main, 'Documentations', 'System architecture documentation, master data dictionary, and IIBMS operating SOPs.');
+    else if (activeView === 'help_support') renderHelpModuleView(main, 'Contact Support', 'Technical support channels, operational incident escalation, and IIBMS system administration.');
   } catch (err) {
     main.innerHTML = `
       <div class="bg-red-50 border border-red-200 text-red-800 p-4 rounded-xl text-sm">
@@ -726,7 +726,7 @@ async function renderDashboard(container) {
     <div class="flex flex-wrap justify-between items-center gap-3 mb-6">
       <div>
         <h1 class="text-2xl font-bold text-gray-800">Welcome back, ${escapeHtml(user.full_name)}!</h1>
-        <p class="text-gray-600 text-sm">Ringkasan operasional Underwriting pialang asuransi (Real-Time MySQL Database).</p>
+        <p class="text-gray-600 text-sm">Insurance brokerage underwriting operational summary (Real-Time MySQL Database).</p>
       </div>
       <div class="flex flex-wrap gap-2">
         <button data-goto="risk_motor_form" class="quick-nav bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold px-3.5 py-2 rounded-lg shadow-sm">
@@ -795,7 +795,7 @@ async function renderDashboard(container) {
         </div>
         <div class="mt-4">
           <div class="progress-bar"><div class="progress-fill bg-yellow-500" style="width: ${Math.min(data.pending_quotations * 20, 100)}%"></div></div>
-          <p class="text-xs text-gray-500 mt-1">Menunggu persetujuan UW Head</p>
+          <p class="text-xs text-gray-500 mt-1">Awaiting UW Head approval</p>
         </div>
       </div>
 
@@ -814,7 +814,7 @@ async function renderDashboard(container) {
         </div>
         <div class="mt-4">
           <div class="progress-bar"><div class="progress-fill bg-purple-500" style="width: ${data.active_policies > 0 ? Math.round((data.renewals_due_30d / data.active_policies) * 100) : 0}%"></div></div>
-          <p class="text-xs text-gray-500 mt-1">Monitoring jatuh tempo polis</p>
+          <p class="text-xs text-gray-500 mt-1">Policy expiry monitoring</p>
         </div>
       </div>
     </div>
@@ -824,7 +824,7 @@ async function renderDashboard(container) {
         <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
           <div>
             <h3 class="font-bold text-gray-800">Monthly Production Summary</h3>
-            <p class="text-xs text-gray-500">Akumulasi Gross Premium Polis Aktif: <strong class="font-mono text-blue-800">${formatCurrency(data.total_gross_premium)}</strong></p>
+            <p class="text-xs text-gray-500">Active Policy Gross Premium Total: <strong class="font-mono text-blue-800">${formatCurrency(data.total_gross_premium)}</strong></p>
           </div>
           <span class="px-3 py-1 text-xs font-semibold bg-blue-50 text-blue-700 rounded-lg border border-blue-100">
             Total TSI: <span class="font-mono">${formatCurrency(data.total_sum_insured)}</span>
@@ -835,8 +835,8 @@ async function renderDashboard(container) {
           <div class="h-56 flex items-center justify-center bg-gray-50 rounded-lg border border-dashed border-gray-200">
             <div class="text-center text-gray-500 px-4">
               <i class="fas fa-chart-bar text-4xl mb-2 text-blue-400"></i>
-              <p class="text-sm font-medium">Belum ada produksi polis aktif tahun berjalan</p>
-              <p class="text-xs mt-1">Grafik batang produksi bulanan otomatis terisi setelah polis aktif dicatat.</p>
+              <p class="text-sm font-medium">No active policy production recorded for the current year</p>
+              <p class="text-xs mt-1">Monthly production bars populate automatically once active policies are recorded.</p>
             </div>
           </div>
         ` : `
@@ -857,7 +857,7 @@ async function renderDashboard(container) {
 
       <div class="bg-white rounded-xl shadow p-5">
         <h3 class="font-bold text-gray-800 mb-1">Pilot LoB Distribution</h3>
-        <p class="text-xs text-gray-500 mb-4">Sebaran risiko berdasarkan Line of Business aktif</p>
+        <p class="text-xs text-gray-500 mb-4">Risk distribution across active Lines of Business</p>
         <div class="space-y-4">
           ${(data.by_lob || []).map((lob) => {
             const pct = totalRisks > 0 ? Math.round((Number(lob.risk_count) / totalRisks) * 100) : 0;
@@ -897,7 +897,7 @@ async function renderDashboard(container) {
             </thead>
             <tbody class="bg-white divide-y divide-gray-200 text-sm">
               ${(data.recent_quotations || []).length === 0 ? `
-                <tr><td colspan="4" class="px-4 py-6 text-center text-gray-400 text-xs">Belum ada transaksi quotation.</td></tr>
+                <tr><td colspan="4" class="px-4 py-6 text-center text-gray-400 text-xs">No quotation transactions found.</td></tr>
               ` : data.recent_quotations.map((q) => `
                 <tr class="hover:bg-slate-50">
                   <td class="px-4 py-2.5 font-mono text-xs font-bold text-blue-900">${escapeHtml(q.quotation_number)}</td>
@@ -930,14 +930,14 @@ async function renderDashboard(container) {
             </thead>
             <tbody class="bg-white divide-y divide-gray-200 text-sm">
               ${(data.upcoming_renewals || []).length === 0 ? `
-                <tr><td colspan="4" class="px-4 py-6 text-center text-gray-400 text-xs">Belum ada polis aktif dalam daftar jatuh tempo.</td></tr>
+                <tr><td colspan="4" class="px-4 py-6 text-center text-gray-400 text-xs">No active policies due for renewal.</td></tr>
               ` : data.upcoming_renewals.map((pol) => `
                 <tr class="hover:bg-slate-50">
                   <td class="px-4 py-2.5 font-mono text-xs font-bold text-blue-900">${escapeHtml(pol.policy_number)}</td>
                   <td class="px-4 py-2.5 text-xs">${escapeHtml(pol.customer_name)}</td>
                   <td class="px-4 py-2.5 font-mono text-xs">${String(pol.expiry_date).slice(0, 10)}</td>
                   <td class="px-4 py-2.5 text-right font-mono text-xs font-bold ${Number(pol.days_left) <= 30 ? 'text-red-600' : 'text-emerald-700'}">
-                    ${pol.days_left} hari
+                    ${pol.days_left} days
                   </td>
                 </tr>
               `).join('')}
@@ -966,28 +966,28 @@ function renderMotorRiskPage(container) {
     <div class="flex flex-wrap justify-between items-center gap-2 mb-5">
       <div>
         <h2 class="text-xl font-bold text-gray-800"><i class="fas fa-car text-blue-600 mr-2"></i>Motor Vehicle Risk Registration</h2>
-        <p class="text-xs text-gray-500">Formulir pendaftaran objek pertanggungan kendaraan bermotor sesuai standar underwriting pialang asuransi.</p>
+        <p class="text-xs text-gray-500">Motor vehicle risk registration form aligned with insurance brokerage underwriting standards.</p>
       </div>
       <button type="button" id="btn-to-risks" class="px-3.5 py-2 text-xs font-semibold bg-white border border-slate-300 rounded-lg hover:bg-slate-50">
-        <i class="fas fa-list mr-1"></i> Lihat Daftar Risiko
+        <i class="fas fa-list mr-1"></i> View Risk List
       </button>
     </div>
 
     <form id="page-form-motor" class="space-y-6">
-      <!-- Section 1: Tertanggung & Mata Uang -->
+      <!-- Section 1: Insured & Mata Uang -->
       <div class="bg-white rounded-xl shadow p-6">
         <h3 class="text-sm font-bold text-blue-900 uppercase tracking-wider border-b pb-2.5 mb-4">
-          <i class="fas fa-user-tie mr-1.5"></i>1. Informasi Tertanggung (Insured)
+          <i class="fas fa-user-tie mr-1.5"></i>1. Insured Information
         </h3>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
           <div class="md:col-span-2">
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Tertanggung (Customer) *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Insured (Customer) *</label>
             <select name="customer_id" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
               ${(lookups.customers || []).map((c) => `<option value="${c.id}">${escapeHtml(c.customer_code)} — ${escapeHtml(c.name)}</option>`).join('')}
             </select>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Mata Uang (Currency) *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Currency *</label>
             <select name="currency_code" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono">
               ${(lookups.currencies || []).map((cur) => `<option value="${cur.code}">${escapeHtml(cur.code)} (${escapeHtml(cur.symbol)})</option>`).join('')}
             </select>
@@ -998,51 +998,51 @@ function renderMotorRiskPage(container) {
       <!-- Section 2: Identitas & Spesifikasi Kendaraan -->
       <div class="bg-white rounded-xl shadow p-6">
         <h3 class="text-sm font-bold text-blue-900 uppercase tracking-wider border-b pb-2.5 mb-4">
-          <i class="fas fa-id-card mr-1.5"></i>2. Spesifikasi & Legalitas Kendaraan
+          <i class="fas fa-id-card mr-1.5"></i>2. Vehicle Specifications & Registration
         </h3>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Nomor Polisi *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Plate Number *</label>
             <input name="plate_number" required placeholder="B 1234 ABC" class="w-full border border-slate-300 rounded-lg px-3 py-2 uppercase font-mono" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Nomor Rangka (Chassis No) *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Chassis Number *</label>
             <input name="chassis_number" required placeholder="MHF1234567890" class="w-full border border-slate-300 rounded-lg px-3 py-2 uppercase font-mono" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Nomor Mesin (Engine No) *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Engine Number *</label>
             <input name="engine_number" required placeholder="2NR-F123456" class="w-full border border-slate-300 rounded-lg px-3 py-2 uppercase font-mono" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Merek Kendaraan *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Vehicle Brand *</label>
             <select name="brand_id" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
               ${(lookups.vehicle_brands || []).map((b) => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join('')}
             </select>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Model / Tipe Kendaraan *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Vehicle Model / Type *</label>
             <input name="model_name" required placeholder="Kijang Innova Zenix V Hybrid" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Tahun Pembuatan *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Manufacture Year *</label>
             <input name="manufacture_year" type="number" required value="2025" min="1980" max="2030" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Kategori Kendaraan *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Vehicle Category *</label>
             <select name="vehicle_type_id" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
               ${(lookups.vehicle_types || []).map((t) => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('')}
             </select>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Penggunaan (Usage) *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Usage Type *</label>
             <select name="usage_type" class="w-full border border-slate-300 rounded-lg px-3 py-2">
-              <option value="PRIVATE">Pribadi / Dinas (Private)</option>
-              <option value="COMMERCIAL">Komersial / Angkutan (Commercial)</option>
-              <option value="OFFICIAL">Operasional Resmi</option>
+              <option value="PRIVATE">Private</option>
+              <option value="COMMERCIAL">Commercial</option>
+              <option value="OFFICIAL">Official</option>
             </select>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Jenis Jaminan Utama *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Main Coverage *</label>
             <select name="coverage_id" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
               ${motorMainCovs.map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}
             </select>
@@ -1053,11 +1053,11 @@ function renderMotorRiskPage(container) {
       <!-- Section 3: Nilai Pertanggungan, Perluasan Jaminan & Inspeksi -->
       <div class="bg-white rounded-xl shadow p-6">
         <h3 class="text-sm font-bold text-blue-900 uppercase tracking-wider border-b pb-2.5 mb-4">
-          <i class="fas fa-calculator mr-1.5"></i>3. Sum Insured, Perluasan Jaminan & Rekomendasi Underwriting
+          <i class="fas fa-calculator mr-1.5"></i>3. Sum Insured, Extensions & Underwriting Recommendation
         </h3>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm mb-4">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Harga Pasar Kendaraan *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Market Value *</label>
             <input id="mv-vehicle-val" name="vehicle_value" type="number" step="0.01" required value="350000000" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono" />
           </div>
           <div>
@@ -1071,7 +1071,7 @@ function renderMotorRiskPage(container) {
         </div>
 
         <div class="mb-4">
-          <label class="block text-xs font-semibold text-slate-700 mb-2">Perluasan Jaminan (Extensions)</label>
+          <label class="block text-xs font-semibold text-slate-700 mb-2">Coverage Extensions</label>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
             ${motorExtCovs.map((ext) => `
               <label class="flex items-center gap-2 p-2.5 border border-slate-200 rounded-lg bg-slate-50 text-xs cursor-pointer hover:bg-blue-50">
@@ -1084,19 +1084,19 @@ function renderMotorRiskPage(container) {
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Hasil Inspeksi Fisik Kendaraan</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Physical Inspection Notes</label>
             <textarea name="inspection_notes" rows="2" placeholder="Foto 4 sisi lengkap, odometer normal, tidak ada kerusakan eksisting." class="w-full border border-slate-300 rounded-lg px-3 py-2"></textarea>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Rekomendasi Underwriting</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Underwriting Recommendation</label>
             <textarea name="underwriting_recommendation" rows="2" placeholder="Layak ditempatkan dengan jaminan Comprehensive standar PSAKBI." class="w-full border border-slate-300 rounded-lg px-3 py-2"></textarea>
           </div>
         </div>
 
         <div class="flex justify-end gap-3 mt-6 pt-4 border-t">
-          <button type="button" id="btn-cancel-motor" class="px-4 py-2 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50">Batal</button>
+          <button type="button" id="btn-cancel-motor" class="px-4 py-2 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50">Cancel</button>
           <button type="submit" class="px-5 py-2.5 text-xs font-semibold bg-blue-700 hover:bg-blue-800 text-white rounded-lg shadow">
-            <i class="fas fa-save mr-1.5"></i> Daftarkan Risiko Motor Vehicle
+            <i class="fas fa-save mr-1.5"></i> Register Motor Vehicle Risk
           </button>
         </div>
       </div>
@@ -1115,7 +1115,7 @@ function renderMotorRiskPage(container) {
 
     try {
       const res = await apiRequest('/underwriting/risks/motor', { method: 'POST', body: JSON.stringify(fd) });
-      showToast(`Risiko Motor berhasil terdaftar (${res.data.risk_number})`);
+      showToast(`Motor Vehicle risk registered (${res.data.risk_number})`);
       activeView = 'risks';
       renderUnderwritingShell();
       await loadActiveView();
@@ -1131,27 +1131,27 @@ function renderPropertyRiskPage(container) {
     <div class="flex flex-wrap justify-between items-center gap-2 mb-5">
       <div>
         <h2 class="text-xl font-bold text-gray-800"><i class="fas fa-industry text-indigo-600 mr-2"></i>Property Risk Registration</h2>
-        <p class="text-xs text-gray-500">Formulir pendaftaran risiko harta benda / properti dengan pemisahan rincian objek pertanggungan.</p>
+        <p class="text-xs text-gray-500">Property risk registration form with separated sum insured object breakdown.</p>
       </div>
       <button type="button" id="btn-to-risks" class="px-3.5 py-2 text-xs font-semibold bg-white border border-slate-300 rounded-lg hover:bg-slate-50">
-        <i class="fas fa-list mr-1"></i> Lihat Daftar Risiko
+        <i class="fas fa-list mr-1"></i> View Risk List
       </button>
     </div>
 
     <form id="page-form-prop" class="space-y-6">
       <div class="bg-white rounded-xl shadow p-6">
         <h3 class="text-sm font-bold text-blue-900 uppercase tracking-wider border-b pb-2.5 mb-4">
-          <i class="fas fa-building mr-1.5"></i>1. Tertanggung, Pemilik & Lokasi Risiko
+          <i class="fas fa-building mr-1.5"></i>1. Insured, Owner & Risk Location
         </h3>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Tertanggung (Customer) *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Insured (Customer) *</label>
             <select name="customer_id" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
               ${(lookups.customers || []).map((c) => `<option value="${c.id}">${escapeHtml(c.customer_code)} — ${escapeHtml(c.name)}</option>`).join('')}
             </select>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Pemilik Objek Pertanggungan *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Property Owner Name *</label>
             <input name="owner_name" required placeholder="PT Logistik Maju Sejahtera" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
           </div>
           <div>
@@ -1161,7 +1161,7 @@ function renderPropertyRiskPage(container) {
             </select>
           </div>
           <div class="md:col-span-3">
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Alamat Lengkap Lokasi Risiko *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Full Risk Location Address *</label>
             <input name="risk_location" required placeholder="Kawasan Industri Jababeka Blok C-12, Cikarang, Bekasi" class="w-full border border-slate-300 rounded-lg px-3 py-2" />
           </div>
         </div>
@@ -1169,33 +1169,33 @@ function renderPropertyRiskPage(container) {
 
       <div class="bg-white rounded-xl shadow p-6">
         <h3 class="text-sm font-bold text-blue-900 uppercase tracking-wider border-b pb-2.5 mb-4">
-          <i class="fas fa-hard-hat mr-1.5"></i>2. Okupasi, Konstruksi & Dimensi Bangunan
+          <i class="fas fa-hard-hat mr-1.5"></i>2. Occupancy, Construction & Building Dimensions
         </h3>
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Tipe Properti *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Property Type *</label>
             <select name="property_type_id" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
               ${(lookups.property_types || []).map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('')}
             </select>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Kode Okupasi (OJK) *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">OJK Occupation Code *</label>
             <select name="occupation_id" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
               ${(lookups.occupations || []).map((o) => `<option value="${o.id}">${escapeHtml(o.code)} — ${escapeHtml(o.name)}</option>`).join('')}
             </select>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Kelas Konstruksi *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Construction Class *</label>
             <select name="construction_class_id" required class="w-full border border-slate-300 rounded-lg px-3 py-2">
               ${(lookups.construction_classes || []).map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}
             </select>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Jumlah Lantai</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Number of Floors</label>
             <input name="floor_count" type="number" min="1" value="2" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Luas Bangunan (m²)</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Building Area (sqm)</label>
             <input name="building_area_sqm" type="number" step="0.01" value="2400" class="w-full border border-slate-300 rounded-lg px-3 py-2 font-mono" />
           </div>
         </div>
@@ -1204,7 +1204,7 @@ function renderPropertyRiskPage(container) {
       <div class="bg-white rounded-xl shadow p-6">
         <div class="flex flex-wrap justify-between items-center border-b pb-2.5 mb-4">
           <h3 class="text-sm font-bold text-blue-900 uppercase tracking-wider">
-            <i class="fas fa-coins mr-1.5"></i>3. Pemisahan Nilai Objek Pertanggungan (Sum Insured Breakdown)
+            <i class="fas fa-coins mr-1.5"></i>3. Sum Insured Breakdown by Object
           </h3>
           <div class="bg-blue-50 border border-blue-200 px-3.5 py-1.5 rounded-lg text-xs">
             Total Sum Insured (TSI): <strong id="prop-tsi-preview" class="font-mono text-blue-900 text-sm">IDR 8.000.000.000,00</strong>
@@ -1213,38 +1213,38 @@ function renderPropertyRiskPage(container) {
 
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-sm mb-4">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Nilai Bangunan (Building)</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Building Value</label>
             <input name="building_value" type="number" step="0.01" value="5000000000" class="prop-val-input w-full border border-slate-300 rounded-lg px-3 py-2 font-mono" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Nilai Mesin (Machinery)</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Machinery Value</label>
             <input name="machinery_value" type="number" step="0.01" value="1500000000" class="prop-val-input w-full border border-slate-300 rounded-lg px-3 py-2 font-mono" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Nilai Isi / Perabot (Contents)</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Contents Value</label>
             <input name="contents_value" type="number" step="0.01" value="500000000" class="prop-val-input w-full border border-slate-300 rounded-lg px-3 py-2 font-mono" />
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Nilai Stok Barang (Stock)</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Stock Value</label>
             <input name="stock_value" type="number" step="0.01" value="1000000000" class="prop-val-input w-full border border-slate-300 rounded-lg px-3 py-2 font-mono" />
           </div>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Sistem Proteksi Kebakaran</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Fire Protection System</label>
             <textarea name="fire_protection_notes" rows="2" placeholder="Hydrant halaman & gedung, APAR 15 unit, alarm kebakaran & smoke detector aktif." class="w-full border border-slate-300 rounded-lg px-3 py-2"></textarea>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Catatan Survei & Rekomendasi Underwriting</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Catatan Survei & Underwriting Recommendation</label>
             <textarea name="survey_notes" rows="2" placeholder="Konstruksi Kelas I, akses pemadam kebakaran memadai." class="w-full border border-slate-300 rounded-lg px-3 py-2"></textarea>
           </div>
         </div>
 
         <div class="flex justify-end gap-3 mt-6 pt-4 border-t">
-          <button type="button" id="btn-cancel-prop" class="px-4 py-2 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50">Batal</button>
+          <button type="button" id="btn-cancel-prop" class="px-4 py-2 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50">Cancel</button>
           <button type="submit" class="px-5 py-2.5 text-xs font-semibold bg-blue-700 hover:bg-blue-800 text-white rounded-lg shadow">
-            <i class="fas fa-save mr-1.5"></i> Daftarkan Risiko Property
+            <i class="fas fa-save mr-1.5"></i> Register Property Risk
           </button>
         </div>
       </div>
@@ -1270,7 +1270,7 @@ function renderPropertyRiskPage(container) {
     const fd = Object.fromEntries(new FormData(e.target).entries());
     try {
       const res = await apiRequest('/underwriting/risks/property', { method: 'POST', body: JSON.stringify(fd) });
-      showToast(`Risiko Property berhasil terdaftar (${res.data.risk_number})`);
+      showToast(`Property risk registered (${res.data.risk_number})`);
       activeView = 'risks';
       renderUnderwritingShell();
       await loadActiveView();
@@ -1439,7 +1439,7 @@ async function renderMasterCobAndCoverages(container) {
       <div class="bg-white rounded-lg shadow overflow-hidden">
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-code-branch mr-2 text-green-600"></i>Data Versioning</h3></div>
         <div class="p-4 space-y-2 text-xs" id="versionList">
-          ${recentVersions.length === 0 ? '<p class="text-slate-400">Belum ada riwayat revisi Sub COB.</p>' : recentVersions.slice(0, 4).map((v) => `
+          ${recentVersions.length === 0 ? '<p class="text-slate-400">No history revisi Sub COB.</p>' : recentVersions.slice(0, 4).map((v) => `
             <div class="p-2.5 bg-slate-50 rounded border border-slate-100 flex justify-between items-center">
               <div>
                 <div class="font-mono font-bold text-blue-900">${escapeHtml(v.transaction_ref || '-')}</div>
@@ -1454,7 +1454,7 @@ async function renderMasterCobAndCoverages(container) {
       <div class="bg-white rounded-lg shadow overflow-hidden">
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-trash-restore mr-2 text-red-500"></i>Soft Delete</h3></div>
         <div class="p-4 space-y-2 text-xs" id="softDeleteList">
-          ${softDeletedRows.length === 0 ? '<p class="text-slate-400">Tidak ada Sub COB dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
+          ${softDeletedRows.length === 0 ? '<p class="text-slate-400">No Sub COB dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
             <div class="p-2.5 bg-red-50/60 rounded border border-red-100 flex justify-between items-center">
               <div>
                 <div class="font-bold text-slate-800">${escapeHtml(sd.name)}</div>
@@ -1487,7 +1487,7 @@ async function renderMasterCobAndCoverages(container) {
         </div>
         <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
           <i class="fas fa-magic text-sky-600 mr-1.5"></i>
-          <strong>Auto-Numbering Sub COB:</strong> Pilih <em>Insurance Type</em> lalu pilih <em>Parent COB Name</em>; sistem otomatis mengisi <strong>COB Code</strong> dan nomor urut <strong>Sub COB Code</strong> berikutnya.
+          <strong>Auto-Numbering Sub COB:</strong> Select <em>Insurance Type</em> lalu pilih <em>Parent COB Name</em>; sistem otomatis mengisi <strong>COB Code</strong> dan nomor urut <strong>Sub COB Code</strong> berikutnya.
         </div>
       </div>
     </div>
@@ -1522,7 +1522,7 @@ async function renderMasterCobAndCoverages(container) {
           </thead>
           <tbody class="bg-white divide-y divide-gray-200 text-sm" id="productTableBody">
             ${rows.length === 0 ? `
-              <tr><td colspan="9" class="px-4 py-6 text-center text-gray-400">Tidak ada data Class of Business / Sub COB ditemukan.</td></tr>
+              <tr><td colspan="9" class="px-4 py-6 text-center text-gray-400">No data Class of Business / Sub COB found.</td></tr>
             ` : rows.map((s, idx) => {
               const rowNum = (subCobPage - 1) * 15 + idx + 1;
               const isAct = Number(s.is_active) === 1;
@@ -1638,10 +1638,10 @@ async function renderMasterCobAndCoverages(container) {
     try {
       if (editId) {
         await apiRequest(`/master/sub-cobs/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
-        showToast('Sub COB berhasil diperbarui (versi baru tercatat).');
+        showToast('Sub COB updated successfully (new version recorded).');
       } else {
         const res = await apiRequest('/master/sub-cobs', { method: 'POST', body: JSON.stringify(payload) });
-        showToast(`Sub COB baru berhasil disimpan (${res.data.code}).`);
+        showToast(`Sub COB saved successfully (${res.data.code}).`);
       }
       lookups = (await apiRequest('/master/lookups')).data;
       await renderMasterCobAndCoverages(container);
@@ -1694,7 +1694,7 @@ async function renderMasterCobAndCoverages(container) {
         try {
           await apiRequest(`/master/sub-cobs/${btn.dataset.delSubcob}/soft-delete`, { method: 'PATCH' });
           modal.innerHTML = '';
-          showToast('Sub COB berhasil dinonaktifkan (soft delete).');
+          showToast('Sub COB deactivated (soft deleted).');
           lookups = (await apiRequest('/master/lookups')).data;
           await renderMasterCobAndCoverages(container);
         } catch (err) {
@@ -1710,7 +1710,7 @@ async function renderMasterCobAndCoverages(container) {
     btn.onclick = async () => {
       try {
         await apiRequest(`/master/sub-cobs/${btn.dataset.restoreSubcob}/restore`, { method: 'PATCH' });
-        showToast('Sub COB berhasil dipulihkan (ACTIVE).');
+        showToast('Sub COB restored (ACTIVE).');
         lookups = (await apiRequest('/master/lookups')).data;
         await renderMasterCobAndCoverages(container);
       } catch (err) {
@@ -1978,7 +1978,7 @@ async function renderMasterVehicleModels(container) {
           </thead>
           <tbody class="bg-white divide-y divide-gray-200" id="riskTableBody" style="font-size: 14px; line-height: 1.45;">
             ${rows.length === 0 ? `
-              <tr><td colspan="8" class="text-center text-gray-500 py-4">Tidak ada data Model Risk ditemukan.</td></tr>
+              <tr><td colspan="8" class="text-center text-gray-500 py-4">No data Model Risk found.</td></tr>
             ` : rows.map((m, idx) => {
               const rowNum = (vmPage - 1) * 10 + idx + 1;
               const isAct = Number(m.is_active) === 1;
@@ -2041,10 +2041,10 @@ async function renderMasterVehicleModels(container) {
     try {
       if (editId) {
         await apiRequest(`/master/vehicle-models/${editId}`, { method: 'PUT', body: JSON.stringify(fd) });
-        showToast('Data Model Risk berhasil diperbarui (versi baru tercatat).');
+        showToast('Data Model Risk updated successfully (new version recorded).');
       } else {
         const res = await apiRequest('/master/vehicle-models', { method: 'POST', body: JSON.stringify(fd) });
-        showToast(`Model Risk baru berhasil disimpan dengan ID ${res.data.model_code}.`);
+        showToast(`Model Risk saved successfully dengan ID ${res.data.model_code}.`);
       }
       lookups = (await apiRequest('/master/lookups')).data;
       await renderMasterVehicleModels(container);
@@ -2091,7 +2091,7 @@ async function renderMasterVehicleModels(container) {
         try {
           await apiRequest(`/master/vehicle-models/${btn.dataset.delVm}/soft-delete`, { method: 'PATCH' });
           modal.innerHTML = '';
-          showToast('Data Model Risk berhasil dinonaktifkan (soft delete).');
+          showToast('Data Model Risk deactivated (soft deleted).');
           lookups = (await apiRequest('/master/lookups')).data;
           await renderMasterVehicleModels(container);
         } catch (err) {
@@ -2106,7 +2106,7 @@ async function renderMasterVehicleModels(container) {
     btn.onclick = async () => {
       try {
         await apiRequest(`/master/vehicle-models/${btn.dataset.restoreVm}/restore`, { method: 'PATCH' });
-        showToast('Data Model Risk berhasil dipulihkan (ACTIVE).');
+        showToast('Data Model Risk restored (ACTIVE).');
         lookups = (await apiRequest('/master/lookups')).data;
         await renderMasterVehicleModels(container);
       } catch (err) {
@@ -2251,8 +2251,8 @@ async function renderReportRenewals(container) {
       <table class="w-full text-sm text-left border">
         <thead class="bg-gray-50 border-b text-xs uppercase text-gray-500">
           <tr>
-            <th class="py-3 px-4">No. Polis</th>
-            <th class="py-3 px-4">Tertanggung</th>
+            <th class="py-3 px-4">Policy No.</th>
+            <th class="py-3 px-4">Insured</th>
             <th class="py-3 px-4">LoB</th>
             <th class="py-3 px-4">Expiry Date</th>
             <th class="py-3 px-4 text-right">Gross Premium</th>
@@ -2260,7 +2260,7 @@ async function renderReportRenewals(container) {
           </tr>
         </thead>
         <tbody class="divide-y">
-          ${policies.length === 0 ? `<tr><td colspan="6" class="py-6 text-center text-gray-400">Belum ada polis tercatat.</td></tr>` : policies.map((pol) => `
+          ${policies.length === 0 ? `<tr><td colspan="6" class="py-6 text-center text-gray-400">No policies recorded.</td></tr>` : policies.map((pol) => `
             <tr>
               <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(pol.policy_number)}</td>
               <td class="py-2.5 px-4">${escapeHtml(pol.customer_name)}</td>
@@ -2313,7 +2313,7 @@ async function renderAdminOverview(container) {
             <tr>
               <th class="py-2.5 px-4">Setting Key</th>
               <th class="py-2.5 px-4">Current Value</th>
-              <th class="py-2.5 px-4">Keterangan Kebijakan</th>
+              <th class="py-2.5 px-4">Policy Description</th>
             </tr>
           </thead>
           <tbody class="divide-y">
@@ -2482,7 +2482,7 @@ async function renderCompanyProfile(container) {
             <label class="form-label">Bank Account</label>
             <input type="text" id="compBankAccount" name="bank_account" class="form-input font-mono"
               value="${escapeHtml(primaryCompany && primaryCompany.bank_account ? primaryCompany.bank_account : '')}"
-              placeholder="Nomor Rekening Operasional">
+              placeholder="Account Number Operasional">
           </div>
 
           <div class="md:col-span-2 flex justify-end gap-3 pt-3 border-t">
@@ -2535,7 +2535,7 @@ async function renderCompanyProfile(container) {
       <div class="bg-white rounded-lg shadow overflow-hidden">
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-code-branch mr-2 text-green-600"></i>Data Versioning</h3></div>
         <div class="p-4 space-y-2 text-xs">
-          ${recentVersions.length === 0 ? '<p class="text-slate-400">Belum ada riwayat perubahan profil perusahaan.</p>' : recentVersions.slice(0, 4).map((v) => `
+          ${recentVersions.length === 0 ? '<p class="text-slate-400">No history perubahan profil perusahaan.</p>' : recentVersions.slice(0, 4).map((v) => `
             <div class="p-2.5 bg-slate-50 rounded border border-slate-100 flex justify-between items-center">
               <div>
                 <div class="font-mono font-bold text-blue-900">${escapeHtml(v.transaction_ref || 'IIBMS-HQ')}</div>
@@ -2550,7 +2550,7 @@ async function renderCompanyProfile(container) {
       <div class="bg-white rounded-lg shadow overflow-hidden">
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-trash-restore mr-2 text-red-500"></i>Soft Delete</h3></div>
         <div class="p-4 space-y-2 text-xs">
-          ${softDeletedRows.length === 0 ? '<p class="text-slate-400">Tidak ada entitas perusahaan yang di-soft-delete.</p>' : softDeletedRows.map((sd) => `
+          ${softDeletedRows.length === 0 ? '<p class="text-slate-400">No entitas perusahaan yang di-soft-delete.</p>' : softDeletedRows.map((sd) => `
             <div class="p-2.5 bg-red-50/60 rounded border border-red-100 flex justify-between items-center">
               <div>
                 <div class="font-bold text-slate-800">${escapeHtml(sd.name)}</div>
@@ -2657,7 +2657,7 @@ async function renderCompanyProfile(container) {
     a.download = 'iibms_company_profile.json';
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Data Company Profile berhasil diekspor (JSON).');
+    showToast('Data Company Profile exported (JSON).');
   };
 
   document.getElementById('companyProfileForm').onsubmit = async (e) => {
@@ -2667,7 +2667,7 @@ async function renderCompanyProfile(container) {
     try {
       if (editId) {
         await apiRequest(`/master/companies/${editId}`, { method: 'PUT', body: JSON.stringify(fd) });
-        showToast('Company Profile berhasil disimpan dan diperbarui.');
+        showToast('Company Profile saved successfully dan diperbarui.');
       } else {
         await apiRequest('/master/companies', { method: 'POST', body: JSON.stringify(fd) });
         showToast('Entitas Company Profile baru berhasil ditambahkan.');
@@ -2717,7 +2717,7 @@ async function renderCompanyProfile(container) {
     btn.onclick = async () => {
       try {
         await apiRequest(`/master/companies/${btn.dataset.restoreComp}/restore`, { method: 'PATCH' });
-        showToast('Entitas perusahaan berhasil dipulihkan.');
+        showToast('Entitas perusahaan restored.');
         await renderCompanyProfile(container);
       } catch (err) {
         showToast(`[${err.code}] ${err.message}`, 'error');
@@ -2801,7 +2801,7 @@ async function renderCustomers(container) {
           </div>
           <div>
             <label class="form-label">Name <span class="text-red-500">*</span></label>
-            <input type="text" id="name" name="name" class="form-input" required placeholder="Nama Lengkap / Perusahaan">
+            <input type="text" id="name" name="name" class="form-input" required placeholder="Full Name / Company">
           </div>
           <div>
             <label class="form-label">Identity Type <span class="text-red-500">*</span></label>
@@ -2838,7 +2838,7 @@ async function renderCustomers(container) {
           </div>
           <div class="md:col-span-2">
             <label class="form-label">Address</label>
-            <textarea id="address" name="address" rows="3" class="form-input" placeholder="Alamat lengkap sesuai identitas / domisili"></textarea>
+            <textarea id="address" name="address" rows="3" class="form-input" placeholder="Full address per ID / domicile"></textarea>
           </div>
           <div>
             <label class="form-label">City</label>
@@ -2870,7 +2870,7 @@ async function renderCustomers(container) {
           </div>
           <div>
             <label class="form-label">Bank Account</label>
-            <input type="text" id="bankAccount" name="bank_account" class="form-input font-mono" placeholder="Nomor Rekening">
+            <input type="text" id="bankAccount" name="bank_account" class="form-input font-mono" placeholder="Account Number">
           </div>
           <div>
             <label class="form-label">Anniversary</label>
@@ -2878,7 +2878,7 @@ async function renderCustomers(container) {
           </div>
           <div class="md:col-span-2">
             <label class="form-label">Note</label>
-            <textarea id="note" name="note" rows="3" class="form-input" placeholder="Catatan tambahan / keterangan KYC"></textarea>
+            <textarea id="note" name="note" rows="3" class="form-input" placeholder="Additional notes / KYC remarks"></textarea>
           </div>
           <div class="md:col-span-2 flex justify-end gap-3 pt-3 border-t">
             <button type="button" id="btnCancelPartnerEdit" class="btn-secondary">Reset / Cancel</button>
@@ -2935,7 +2935,7 @@ async function renderCustomers(container) {
       <div class="bg-white rounded-lg shadow overflow-hidden">
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-code-branch mr-2 text-green-600"></i>Data Versioning</h3></div>
         <div class="p-4 space-y-2 text-xs" id="versionList">
-          ${recentVersions.length === 0 ? '<p class="text-slate-400">Belum ada riwayat revisi.</p>' : recentVersions.slice(0, 4).map((v) => `
+          ${recentVersions.length === 0 ? '<p class="text-slate-400">No history revisi.</p>' : recentVersions.slice(0, 4).map((v) => `
             <div class="p-2.5 bg-slate-50 rounded border border-slate-100 flex justify-between items-center">
               <div>
                 <div class="font-mono font-bold text-blue-900">${escapeHtml(v.transaction_ref || '-')}</div>
@@ -2950,7 +2950,7 @@ async function renderCustomers(container) {
       <div class="bg-white rounded-lg shadow overflow-hidden">
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-trash-restore mr-2 text-red-500"></i>Soft Delete</h3></div>
         <div class="p-4 space-y-2 text-xs" id="softDeleteList">
-          ${softDeletedRows.length === 0 ? '<p class="text-slate-400">Tidak ada partner dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
+          ${softDeletedRows.length === 0 ? '<p class="text-slate-400">No partner dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
             <div class="p-2.5 bg-red-50/60 rounded border border-red-100 flex justify-between items-center">
               <div>
                 <div class="font-bold text-slate-800">${escapeHtml(sd.name)}</div>
@@ -3014,7 +3014,7 @@ async function renderCustomers(container) {
           </thead>
           <tbody class="bg-white divide-y divide-gray-200 text-sm" id="partnersTableBody">
             ${rows.length === 0 ? `
-              <tr><td colspan="8" class="px-4 py-6 text-center text-gray-400">Tidak ada data partner ditemukan.</td></tr>
+              <tr><td colspan="8" class="px-4 py-6 text-center text-gray-400">No data partner found.</td></tr>
             ` : rows.map((p, idx) => {
               const rowNum = (partnerPage - 1) * 10 + idx + 1;
               const idLabel = p.identity_no ? `${p.identity_type || 'ID'}: ${p.identity_no}` : (p.npwp ? `NPWP: ${p.npwp}` : '-');
@@ -3084,7 +3084,7 @@ async function renderCustomers(container) {
     try {
       if (editId) {
         await apiRequest(`/master/customers/${editId}`, { method: 'PUT', body: JSON.stringify(fd) });
-        showToast('Data Partner berhasil diperbarui (versi baru tercatat).');
+        showToast('Data Partner updated successfully (new version recorded).');
       } else {
         await apiRequest('/master/customers', { method: 'POST', body: JSON.stringify(fd) });
         showToast('Partner baru berhasil didaftarkan.');
@@ -3150,7 +3150,7 @@ async function renderCustomers(container) {
         try {
           await apiRequest(`/master/customers/${btn.dataset.delId}/soft-delete`, { method: 'PATCH' });
           modal.innerHTML = '';
-          showToast('Partner berhasil dinonaktifkan (soft delete).');
+          showToast('Partner deactivated (soft deleted).');
           lookups = (await apiRequest('/master/lookups')).data;
           await renderCustomers(container);
         } catch (err) {
@@ -3166,7 +3166,7 @@ async function renderCustomers(container) {
     btn.onclick = async () => {
       try {
         await apiRequest(`/master/customers/${btn.dataset.restoreId}/restore`, { method: 'PATCH' });
-        showToast('Partner berhasil dipulihkan (ACTIVE).');
+        showToast('Partner restored (ACTIVE).');
         lookups = (await apiRequest('/master/lookups')).data;
         await renderCustomers(container);
       } catch (err) {
@@ -3210,10 +3210,10 @@ async function renderInsurers(container) {
     <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
       <div>
         <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-building text-blue-600 mr-2"></i>Partners - Insurance Companies</h2>
-        <p class="text-xs text-gray-500">Master data perusahaan asuransi rekanan (Kantor Pusat / Cabang) beserta kontak Underwriting & Marketing.</p>
+        <p class="text-xs text-gray-500">Master data perusahaan asuransi rekanan (Head Office / Cabang) beserta kontak Underwriting & Marketing.</p>
       </div>
       <button id="btn-new-insurer" class="bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-sm">
-        <i class="fas fa-plus mr-1"></i> Tambah Insurance Company
+        <i class="fas fa-plus mr-1"></i> Add Insurance Company
       </button>
     </div>
     <div class="bg-white rounded-xl shadow overflow-x-auto">
@@ -3221,13 +3221,13 @@ async function renderInsurers(container) {
         <thead class="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-500">
           <tr>
             <th class="py-3 px-4">Kode</th>
-            <th class="py-3 px-4">Perusahaan Asuransi & Cabang</th>
+            <th class="py-3 px-4">Insurance Company & Branch</th>
             <th class="py-3 px-4">Kode OJK / NPWP</th>
-            <th class="py-3 px-4">Alamat Lengkap</th>
+            <th class="py-3 px-4">Full Address</th>
             <th class="py-3 px-4">Email UW & Marketing</th>
-            <th class="py-3 px-4">Telepon</th>
+            <th class="py-3 px-4">Phone</th>
             <th class="py-3 px-4">Status</th>
-            <th class="py-3 px-4">Aksi</th>
+            <th class="py-3 px-4">Actions</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-gray-100">
@@ -3236,7 +3236,7 @@ async function renderInsurers(container) {
               <td class="py-2.5 px-4 font-mono text-xs font-semibold text-blue-900">${escapeHtml(ins.insurer_code)}</td>
               <td class="py-2.5 px-4">
                 <div class="font-semibold text-slate-800">${escapeHtml(ins.name)}</div>
-                <div class="text-xs text-blue-700 font-medium">${ins.branch_name ? `Cabang: ${escapeHtml(ins.branch_name)}` : 'Kantor Pusat'}</div>
+                <div class="text-xs text-blue-700 font-medium">${ins.branch_name ? `Branch: ${escapeHtml(ins.branch_name)}` : 'Head Office'}</div>
               </td>
               <td class="py-2.5 px-4 font-mono text-xs">
                 <div>OJK: ${escapeHtml(ins.ojk_code || '-')}</div>
@@ -3269,19 +3269,19 @@ async function renderInsurers(container) {
         <div class="bg-white rounded-xl max-w-2xl w-full p-6 shadow-xl my-8">
           <div class="flex justify-between items-center border-b pb-3 mb-4">
             <h3 class="text-base font-bold text-blue-900">
-              <i class="fas fa-building mr-1.5"></i>${isEdit ? `Edit Insurance Company (${escapeHtml(item.insurer_code)})` : 'Registrasi Insurance Company'}
+              <i class="fas fa-building mr-1.5"></i>${isEdit ? `Edit Insurance Company (${escapeHtml(item.insurer_code)})` : 'Register Insurance Company'}
             </h3>
             <button type="button" id="close-modal-x" class="text-slate-400 hover:text-slate-700 text-xl font-bold">&times;</button>
           </div>
           <form id="form-insurer" class="space-y-3 text-sm">
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
-                <label class="block text-xs font-semibold mb-1">Nama Perusahaan Asuransi <span class="text-red-500">*</span></label>
+                <label class="block text-xs font-semibold mb-1">Insurance Company Name <span class="text-red-500">*</span></label>
                 <input name="name" required value="${escapeHtml(item ? item.name : '')}" placeholder="PT Asuransi Umum Nusantara" class="w-full border rounded-lg px-3 py-2" />
               </div>
               <div>
                 <label class="block text-xs font-semibold mb-1">Cabang (Branch)</label>
-                <input name="branch_name" value="${escapeHtml(item && item.branch_name ? item.branch_name : '')}" placeholder="Kantor Pusat / Cabang Jakarta Sudirman" class="w-full border rounded-lg px-3 py-2" />
+                <input name="branch_name" value="${escapeHtml(item && item.branch_name ? item.branch_name : '')}" placeholder="Head Office / Cabang Jakarta Sudirman" class="w-full border rounded-lg px-3 py-2" />
               </div>
             </div>
             <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -3294,7 +3294,7 @@ async function renderInsurers(container) {
                 <input name="npwp" value="${escapeHtml(item && item.npwp ? item.npwp : '')}" placeholder="01.234.567.8-001.000" class="w-full border rounded-lg px-3 py-2 font-mono" />
               </div>
               <div>
-                <label class="block text-xs font-semibold mb-1">Telepon</label>
+                <label class="block text-xs font-semibold mb-1">Phone</label>
                 <input name="phone" value="${escapeHtml(item && item.phone ? item.phone : '')}" placeholder="021-5550101" class="w-full border rounded-lg px-3 py-2" />
               </div>
             </div>
@@ -3309,13 +3309,13 @@ async function renderInsurers(container) {
               </div>
             </div>
             <div>
-              <label class="block text-xs font-semibold mb-1">Alamat Lengkap (Kantor Pusat / Cabang) <span class="text-red-500">*</span></label>
+              <label class="block text-xs font-semibold mb-1">Full Address (Head Office / Cabang) <span class="text-red-500">*</span></label>
               <textarea name="address" rows="3" required placeholder="Gedung Graha Asuransi Lt. 5, Jl. Jend. Sudirman Kav. 10, Jakarta Selatan 12190" class="w-full border rounded-lg px-3 py-2">${escapeHtml(item && item.address ? item.address : '')}</textarea>
             </div>
             <div class="flex justify-end gap-2 pt-3 border-t">
-              <button type="button" id="close-modal" class="px-4 py-2 text-xs font-semibold border rounded-lg">Batal</button>
+              <button type="button" id="close-modal" class="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
               <button type="submit" class="px-4 py-2 text-xs font-semibold bg-blue-700 text-white rounded-lg">
-                <i class="fas fa-save mr-1"></i> ${isEdit ? 'Update Insurer' : 'Simpan Insurer'}
+                <i class="fas fa-save mr-1"></i> ${isEdit ? 'Update Insurer' : 'Save Insurer'}
               </button>
             </div>
           </form>
@@ -3330,7 +3330,7 @@ async function renderInsurers(container) {
       try {
         if (isEdit) {
           await apiRequest(`/master/insurers/${item.id}`, { method: 'PUT', body: JSON.stringify(fd) });
-          showToast('Data perusahaan asuransi berhasil diperbarui');
+          showToast('Data perusahaan asuransi updated successfully');
         } else {
           await apiRequest('/master/insurers', { method: 'POST', body: JSON.stringify(fd) });
           showToast('Perusahaan asuransi berhasil ditambahkan');
@@ -3372,16 +3372,16 @@ async function renderRisks(container) {
       <table class="w-full text-sm text-left">
         <thead class="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-500">
           <tr>
-            <th class="py-3 px-4">No. Risiko</th>
+            <th class="py-3 px-4">Risk No.</th>
             <th class="py-3 px-4">LoB</th>
-            <th class="py-3 px-4">Tertanggung</th>
+            <th class="py-3 px-4">Insured</th>
             <th class="py-3 px-4 text-right">Sum Insured (TSI)</th>
             <th class="py-3 px-4">Status</th>
-            <th class="py-3 px-4">Aksi</th>
+            <th class="py-3 px-4">Actions</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-gray-100">
-          ${data.length === 0 ? `<tr><td colspan="6" class="py-6 text-center text-gray-400">Belum ada data risiko. Silakan daftarkan risiko Motor atau Property.</td></tr>` : data.map((r) => `
+          ${data.length === 0 ? `<tr><td colspan="6" class="py-6 text-center text-gray-400">No risiko. Silakan daftarkan risiko Motor atau Property.</td></tr>` : data.map((r) => `
             <tr class="hover:bg-slate-50">
               <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(r.risk_number)}</td>
               <td class="py-2.5 px-4 text-xs font-semibold">${escapeHtml(r.lob_code)}</td>
@@ -3390,7 +3390,7 @@ async function renderRisks(container) {
               <td class="py-2.5 px-4">${renderStatusBadge(r.status)}</td>
               <td class="py-2.5 px-4">
                 <button data-id="${r.id}" class="btn-detail-risk text-xs font-semibold text-blue-700 hover:underline">
-                  <i class="fas fa-folder-open mr-1"></i>Detail & Dokumen
+                  <i class="fas fa-folder-open mr-1"></i>Details & Documents
                 </button>
               </td>
             </tr>
@@ -3424,22 +3424,22 @@ async function openRiskDetailModal(riskId) {
           <div><strong>Sum Insured:</strong> <span class="font-mono">${formatCurrency(risk.sum_insured, risk.currency_code)}</span></div>
           ${risk.motor_detail ? `
             <div class="bg-slate-50 p-3 rounded-lg text-xs space-y-1">
-              <div><strong>Kendaraan:</strong> ${escapeHtml(risk.motor_detail.brand_name)} ${escapeHtml(risk.motor_detail.model_name)} (${risk.motor_detail.manufacture_year})</div>
-              <div><strong>No. Polisi / Rangka / Mesin:</strong> ${escapeHtml(risk.motor_detail.plate_number)} / ${escapeHtml(risk.motor_detail.chassis_number)} / ${escapeHtml(risk.motor_detail.engine_number)}</div>
-              <div><strong>Jaminan:</strong> ${escapeHtml(risk.motor_detail.coverage_name)} | Deductible: ${formatCurrency(risk.motor_detail.deductible_amount)}</div>
+              <div><strong>Vehicle:</strong> ${escapeHtml(risk.motor_detail.brand_name)} ${escapeHtml(risk.motor_detail.model_name)} (${risk.motor_detail.manufacture_year})</div>
+              <div><strong>Plate / Chassis / Engine No.:</strong> ${escapeHtml(risk.motor_detail.plate_number)} / ${escapeHtml(risk.motor_detail.chassis_number)} / ${escapeHtml(risk.motor_detail.engine_number)}</div>
+              <div><strong>Coverage:</strong> ${escapeHtml(risk.motor_detail.coverage_name)} | Deductible: ${formatCurrency(risk.motor_detail.deductible_amount)}</div>
             </div>
           ` : ''}
           ${risk.property_detail ? `
             <div class="bg-slate-50 p-3 rounded-lg text-xs space-y-1">
-              <div><strong>Lokasi:</strong> ${escapeHtml(risk.property_detail.risk_location)}</div>
-              <div><strong>Okupasi / Konstruksi:</strong> ${escapeHtml(risk.property_detail.occupation_name)} / ${escapeHtml(risk.property_detail.construction_class_name)}</div>
-              <div><strong>Rincian Nilai:</strong> Bangunan ${formatCurrency(risk.property_detail.building_value)} | Mesin ${formatCurrency(risk.property_detail.machinery_value)} | Isi ${formatCurrency(risk.property_detail.contents_value)} | Stok ${formatCurrency(risk.property_detail.stock_value)}</div>
+              <div><strong>Location:</strong> ${escapeHtml(risk.property_detail.risk_location)}</div>
+              <div><strong>Occupancy / Construction:</strong> ${escapeHtml(risk.property_detail.occupation_name)} / ${escapeHtml(risk.property_detail.construction_class_name)}</div>
+              <div><strong>Value Breakdown:</strong> Building ${formatCurrency(risk.property_detail.building_value)} | Machinery ${formatCurrency(risk.property_detail.machinery_value)} | Contents ${formatCurrency(risk.property_detail.contents_value)} | Stock ${formatCurrency(risk.property_detail.stock_value)}</div>
             </div>
           ` : ''}
         </div>
 
         <div class="border-t pt-4">
-          <h4 class="text-xs font-bold uppercase text-slate-600 mb-2">Dokumen Underwriting & Versioning</h4>
+          <h4 class="text-xs font-bold uppercase text-slate-600 mb-2">Underwriting Documents & Versioning</h4>
           <form id="form-upload-doc" class="flex flex-wrap gap-2 items-center mb-3">
             <select name="document_type_id" class="border rounded px-2 py-1.5 text-xs">
               ${(lookups.document_types || []).map((d) => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join('')}
@@ -3448,12 +3448,12 @@ async function openRiskDetailModal(riskId) {
             <button type="submit" class="bg-blue-700 text-white text-xs font-semibold px-3 py-1.5 rounded">Upload</button>
           </form>
           <div class="space-y-1.5 text-xs">
-            ${(risk.documents || []).length === 0 ? '<div class="text-slate-400">Belum ada dokumen diunggah.</div>' : risk.documents.map((d) => `
+            ${(risk.documents || []).length === 0 ? '<div class="text-slate-400">No documents uploaded.</div>' : risk.documents.map((d) => `
               <div class="flex justify-between items-center bg-slate-50 px-3 py-2 rounded border">
                 <div>
                   <span class="font-semibold">[v${d.version_no}] ${escapeHtml(d.document_type_name)}</span> — ${escapeHtml(d.file_name)}
                 </div>
-                <span class="text-slate-500">Oleh: ${escapeHtml(d.uploader_name)}</span>
+                <span class="text-slate-500">By: ${escapeHtml(d.uploader_name)}</span>
               </div>
             `).join('')}
           </div>
@@ -3469,7 +3469,7 @@ async function openRiskDetailModal(riskId) {
     formData.append('entity_id', riskId);
     try {
       await apiRequest('/underwriting/documents/upload', { method: 'POST', body: formData });
-      showToast('Dokumen berhasil diunggah');
+      showToast('Dokumen uploaded successfully');
       await openRiskDetailModal(riskId);
     } catch (err) {
       showToast(`[${err.code}] ${err.message}`, 'error');
@@ -3487,12 +3487,12 @@ async function renderQuotations(container) {
     <div class="flex justify-between items-center mb-4">
       <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-file-signature text-blue-600 mr-2"></i>Multi-Insurer Quotations & Approval</h2>
       <button id="btn-new-quot" class="bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-sm">
-        <i class="fas fa-plus mr-1"></i> Buat Perbandingan Quotation
+        <i class="fas fa-plus mr-1"></i> Create Quotation Comparison
       </button>
     </div>
 
     <div class="space-y-4">
-      ${quots.length === 0 ? `<div class="bg-white p-6 rounded-xl shadow text-center text-sm text-gray-400">Belum ada quotation.</div>` : quots.map((q) => `
+      ${quots.length === 0 ? `<div class="bg-white p-6 rounded-xl shadow text-center text-sm text-gray-400">No quotations found.</div>` : quots.map((q) => `
         <div class="bg-white rounded-xl shadow p-5">
           <div class="flex flex-wrap justify-between items-center gap-2 border-b border-gray-100 pb-3 mb-3">
             <div>
@@ -3516,9 +3516,9 @@ async function renderQuotations(container) {
               <tr>
                 <th class="py-2 px-3">Perusahaan Asuransi</th>
                 <th class="py-2 px-3 text-right">Gross Premium</th>
-                <th class="py-2 px-3 text-right">Komisi (%)</th>
-                <th class="py-2 px-3 text-right">Est. Komisi (IDR)</th>
-                <th class="py-2 px-3">Pilihan</th>
+                <th class="py-2 px-3 text-right">Commission (%)</th>
+                <th class="py-2 px-3 text-right">Est. Commission (IDR)</th>
+                <th class="py-2 px-3">Selection</th>
               </tr>
             </thead>
             <tbody>
@@ -3530,7 +3530,7 @@ async function renderQuotations(container) {
                     <td class="py-2 px-3 text-right font-mono tabular-nums">${formatCurrency(ins.gross_premium)}</td>
                     <td class="py-2 px-3 text-right font-mono tabular-nums">${Number(ins.commission_rate).toFixed(2)}%</td>
                     <td class="py-2 px-3 text-right font-mono tabular-nums text-emerald-700">${formatCurrency(commAmt)}</td>
-                    <td class="py-2 px-3">${ins.is_selected ? '<span class="text-emerald-700 font-bold">Rekomendasi</span>' : '-'}</td>
+                    <td class="py-2 px-3">${ins.is_selected ? '<span class="text-emerald-700 font-bold">Recommended</span>' : '-'}</td>
                   </tr>
                 `;
               }).join('')}
@@ -3545,7 +3545,7 @@ async function renderQuotations(container) {
     btn.onclick = async () => {
       try {
         await apiRequest(`/underwriting/quotations/${btn.dataset.id}/approve`, { method: 'POST', body: JSON.stringify({}) });
-        showToast('Quotation berhasil disetujui');
+        showToast('Quotation approved successfully');
         await renderQuotations(container);
       } catch (err) {
         showToast(`[${err.code}] ${err.message}`, 'error');
@@ -3555,7 +3555,7 @@ async function renderQuotations(container) {
 
   document.getElementById('btn-new-quot').onclick = () => {
     if (risks.length === 0) {
-      showToast('Daftarkan minimal 1 Risiko terlebih dahulu sebelum membuat Quotation.', 'error');
+      showToast('Register at least 1 Risk before creating a Quotation.', 'error');
       return;
     }
     const modal = document.getElementById('modal-container');
@@ -3563,40 +3563,40 @@ async function renderQuotations(container) {
     modal.innerHTML = `
       <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 overflow-y-auto">
         <div class="bg-white rounded-xl max-w-2xl w-full p-6 shadow-xl">
-          <h3 class="text-base font-bold text-blue-900 mb-4">Buat Perbandingan Quotation Multi-Insurer</h3>
+          <h3 class="text-base font-bold text-blue-900 mb-4">Create Quotation Comparison Multi-Insurer</h3>
           <form id="form-quot" class="space-y-3 text-sm">
             <div class="grid grid-cols-2 gap-3">
               <div>
-                <label class="block text-xs font-semibold mb-1">Pilih Risiko *</label>
+                <label class="block text-xs font-semibold mb-1">Select Risk *</label>
                 <select name="risk_id" required class="w-full border rounded-lg px-3 py-2">
                   ${risks.map((r) => `<option value="${r.id}">${escapeHtml(r.risk_number)} - ${escapeHtml(r.customer_name)}</option>`).join('')}
                 </select>
               </div>
               <div>
-                <label class="block text-xs font-semibold mb-1">Berlaku Hingga *</label>
+                <label class="block text-xs font-semibold mb-1">Valid Until *</label>
                 <input name="valid_until" type="date" required value="2027-01-31" class="w-full border rounded-lg px-3 py-2" />
               </div>
             </div>
             <div class="border-t pt-3">
-              <div class="text-xs font-bold text-slate-600 mb-2">Penawaran Insurer (Minimal 1, Disarankan >= 2 untuk Perbandingan)</div>
+              <div class="text-xs font-bold text-slate-600 mb-2">Insurer Quotes (Minimum 1, Recommended >= 2 for Comparison)</div>
               <div class="space-y-2">
                 <div class="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2 rounded">
                   <select name="ins1" class="col-span-5 border rounded px-2 py-1.5 text-xs">${insOptions}</select>
-                  <input name="prem1" type="number" step="0.01" placeholder="Premi Bruto" value="5250000" class="col-span-3 border rounded px-2 py-1.5 text-xs font-mono" />
-                  <input name="comm1" type="number" step="0.01" placeholder="Komisi %" value="15" class="col-span-2 border rounded px-2 py-1.5 text-xs font-mono" />
-                  <label class="col-span-2 text-xs flex items-center gap-1"><input type="checkbox" name="sel1" checked /> Pilih</label>
+                  <input name="prem1" type="number" step="0.01" placeholder="Gross Premium" value="5250000" class="col-span-3 border rounded px-2 py-1.5 text-xs font-mono" />
+                  <input name="comm1" type="number" step="0.01" placeholder="Comm. %" value="15" class="col-span-2 border rounded px-2 py-1.5 text-xs font-mono" />
+                  <label class="col-span-2 text-xs flex items-center gap-1"><input type="checkbox" name="sel1" checked /> Select</label>
                 </div>
                 <div class="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2 rounded">
-                  <select name="ins2" class="col-span-5 border rounded px-2 py-1.5 text-xs"><option value="">-- Opsional Insurer 2 --</option>${insOptions}</select>
-                  <input name="prem2" type="number" step="0.01" placeholder="Premi Bruto" value="5600000" class="col-span-3 border rounded px-2 py-1.5 text-xs font-mono" />
-                  <input name="comm2" type="number" step="0.01" placeholder="Komisi %" value="15" class="col-span-2 border rounded px-2 py-1.5 text-xs font-mono" />
-                  <label class="col-span-2 text-xs flex items-center gap-1"><input type="checkbox" name="sel2" /> Pilih</label>
+                  <select name="ins2" class="col-span-5 border rounded px-2 py-1.5 text-xs"><option value="">-- Optional Insurer 2 --</option>${insOptions}</select>
+                  <input name="prem2" type="number" step="0.01" placeholder="Gross Premium" value="5600000" class="col-span-3 border rounded px-2 py-1.5 text-xs font-mono" />
+                  <input name="comm2" type="number" step="0.01" placeholder="Comm. %" value="15" class="col-span-2 border rounded px-2 py-1.5 text-xs font-mono" />
+                  <label class="col-span-2 text-xs flex items-center gap-1"><input type="checkbox" name="sel2" /> Select</label>
                 </div>
               </div>
             </div>
             <div class="flex justify-end gap-2 pt-3">
-              <button type="button" id="close-modal" class="px-4 py-2 text-xs font-semibold border rounded-lg">Batal</button>
-              <button type="submit" class="px-4 py-2 text-xs font-semibold bg-blue-700 text-white rounded-lg">Ajukan Quotation</button>
+              <button type="button" id="close-modal" class="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
+              <button type="submit" class="px-4 py-2 text-xs font-semibold bg-blue-700 text-white rounded-lg">Submit Quotation</button>
             </div>
           </form>
         </div>
@@ -3618,7 +3618,7 @@ async function renderQuotations(container) {
           body: JSON.stringify({ risk_id: f.risk_id.value, valid_until: f.valid_until.value, insurers }),
         });
         modal.innerHTML = '';
-        showToast('Quotation berhasil diajukan');
+        showToast('Quotation submitted successfully');
         await renderQuotations(container);
       } catch (err) {
         showToast(`[${err.code}] ${err.message}`, 'error');
@@ -3638,11 +3638,11 @@ async function renderPlacements(container) {
     <div class="flex justify-between items-center mb-4">
       <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-handshake text-blue-600 mr-2"></i>Insurance Placements (Single & Co-Insurance)</h2>
       <button id="btn-new-plc" class="bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-sm">
-        <i class="fas fa-plus mr-1"></i> Ajukan Placement
+        <i class="fas fa-plus mr-1"></i> Submit Placement
       </button>
     </div>
     <div class="space-y-4">
-      ${placements.length === 0 ? `<div class="bg-white p-6 rounded-xl shadow text-center text-sm text-gray-400">Belum ada placement.</div>` : placements.map((p) => `
+      ${placements.length === 0 ? `<div class="bg-white p-6 rounded-xl shadow text-center text-sm text-gray-400">No placements found.</div>` : placements.map((p) => `
         <div class="bg-white rounded-xl shadow p-5">
           <div class="flex flex-wrap justify-between items-center gap-2 border-b border-gray-100 pb-3 mb-3">
             <div>
@@ -3665,9 +3665,9 @@ async function renderPlacements(container) {
             <thead class="bg-gray-50 border-b">
               <tr>
                 <th class="py-2 px-3">Insurer</th>
-                <th class="py-2 px-3">Peran</th>
+                <th class="py-2 px-3">Role</th>
                 <th class="py-2 px-3 text-right">Share (%)</th>
-                <th class="py-2 px-3 text-right">Komisi (%)</th>
+                <th class="py-2 px-3 text-right">Commission (%)</th>
               </tr>
             </thead>
             <tbody>
@@ -3690,7 +3690,7 @@ async function renderPlacements(container) {
     btn.onclick = async () => {
       try {
         await apiRequest(`/underwriting/placements/${btn.dataset.id}/approve`, { method: 'POST', body: JSON.stringify({}) });
-        showToast('Placement berhasil disetujui');
+        showToast('Placement approved successfully');
         await renderPlacements(container);
       } catch (err) {
         showToast(`[${err.code}] ${err.message}`, 'error');
@@ -3700,7 +3700,7 @@ async function renderPlacements(container) {
 
   document.getElementById('btn-new-plc').onclick = () => {
     if (approvedQuots.length === 0) {
-      showToast('Belum ada Quotation berstatus APPROVED untuk dibuatkan Placement.', 'error');
+      showToast('No APPROVED Quotation available for Placement.', 'error');
       return;
     }
     const modal = document.getElementById('modal-container');
@@ -3708,7 +3708,7 @@ async function renderPlacements(container) {
     modal.innerHTML = `
       <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
         <div class="bg-white rounded-xl max-w-xl w-full p-6 shadow-xl">
-          <h3 class="text-base font-bold text-blue-900 mb-4">Pengajuan Insurance Placement</h3>
+          <h3 class="text-base font-bold text-blue-900 mb-4">Insurance Placement Submission</h3>
           <form id="form-plc" class="space-y-3 text-sm">
             <div>
               <label class="block text-xs font-semibold mb-1">Quotation Approved *</label>
@@ -3717,20 +3717,20 @@ async function renderPlacements(container) {
               </select>
             </div>
             <div class="border-t pt-3 space-y-2">
-              <div class="text-xs font-bold text-slate-600">Komposisi Share Insurer (Wajib Total = 100%)</div>
+              <div class="text-xs font-bold text-slate-600">Insurer Share Composition (Must Total 100%)</div>
               <div class="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2 rounded">
                 <select name="ins1" class="col-span-6 border rounded px-2 py-1.5 text-xs">${insOptions}</select>
                 <input name="share1" type="number" step="0.01" value="100" class="col-span-3 border rounded px-2 py-1.5 text-xs font-mono" />
                 <input name="comm1" type="number" step="0.01" value="15" class="col-span-3 border rounded px-2 py-1.5 text-xs font-mono" />
               </div>
               <div class="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2 rounded">
-                <select name="ins2" class="col-span-6 border rounded px-2 py-1.5 text-xs"><option value="">-- Opsional Co-Insurer 2 --</option>${insOptions}</select>
+                <select name="ins2" class="col-span-6 border rounded px-2 py-1.5 text-xs"><option value="">-- Optional Co-Insurer 2 --</option>${insOptions}</select>
                 <input name="share2" type="number" step="0.01" value="0" class="col-span-3 border rounded px-2 py-1.5 text-xs font-mono" />
                 <input name="comm2" type="number" step="0.01" value="15" class="col-span-3 border rounded px-2 py-1.5 text-xs font-mono" />
               </div>
             </div>
             <div class="flex justify-end gap-2 pt-3">
-              <button type="button" id="close-modal" class="px-4 py-2 text-xs font-semibold border rounded-lg">Batal</button>
+              <button type="button" id="close-modal" class="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
               <button type="submit" class="px-4 py-2 text-xs font-semibold bg-blue-700 text-white rounded-lg">Submit Placement</button>
             </div>
           </form>
@@ -3753,7 +3753,7 @@ async function renderPlacements(container) {
           body: JSON.stringify({ quotation_id: f.quotation_id.value, shares }),
         });
         modal.innerHTML = '';
-        showToast('Placement berhasil diajukan');
+        showToast('Placement submitted successfully');
         await renderPlacements(container);
       } catch (err) {
         showToast(`[${err.code}] ${err.message}`, 'error');
@@ -3773,7 +3773,7 @@ async function renderPolicies(container) {
     <div class="flex justify-between items-center mb-4">
       <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-file-contract text-blue-600 mr-2"></i>Policy Administration & Endorsements</h2>
       <button id="btn-new-pol" class="bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-sm">
-        <i class="fas fa-plus mr-1"></i> Catat Polis Resmi
+        <i class="fas fa-plus mr-1"></i> Record Official Policy
       </button>
     </div>
 
@@ -3781,23 +3781,23 @@ async function renderPolicies(container) {
       <table class="w-full text-sm text-left">
         <thead class="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-500">
           <tr>
-            <th class="py-3 px-4">No. Polis</th>
-            <th class="py-3 px-4">Tertanggung</th>
+            <th class="py-3 px-4">Policy No.</th>
+            <th class="py-3 px-4">Insured</th>
             <th class="py-3 px-4">LoB</th>
-            <th class="py-3 px-4">Periode Polis</th>
+            <th class="py-3 px-4">Policy Period</th>
             <th class="py-3 px-4 text-right">Sum Insured</th>
             <th class="py-3 px-4 text-right">Gross Premium</th>
             <th class="py-3 px-4">Status</th>
-            <th class="py-3 px-4">Aksi</th>
+            <th class="py-3 px-4">Actions</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-gray-100">
-          ${policies.length === 0 ? `<tr><td colspan="8" class="py-6 text-center text-gray-400">Belum ada polis tercatat.</td></tr>` : policies.map((pol) => `
+          ${policies.length === 0 ? `<tr><td colspan="8" class="py-6 text-center text-gray-400">No policies recorded.</td></tr>` : policies.map((pol) => `
             <tr class="hover:bg-slate-50">
               <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(pol.policy_number)}</td>
               <td class="py-2.5 px-4">${escapeHtml(pol.customer_name)}</td>
               <td class="py-2.5 px-4 text-xs font-semibold">${escapeHtml(pol.lob_code)}</td>
-              <td class="py-2.5 px-4 font-mono text-xs">${String(pol.inception_date).slice(0, 10)} s.d. ${String(pol.expiry_date).slice(0, 10)}</td>
+              <td class="py-2.5 px-4 font-mono text-xs">${String(pol.inception_date).slice(0, 10)} to ${String(pol.expiry_date).slice(0, 10)}</td>
               <td class="py-2.5 px-4 text-right font-mono tabular-nums">${formatCurrency(pol.sum_insured, pol.currency_code)}</td>
               <td class="py-2.5 px-4 text-right font-mono tabular-nums">${formatCurrency(pol.gross_premium, pol.currency_code)}</td>
               <td class="py-2.5 px-4">${renderStatusBadge(pol.status)}</td>
@@ -3815,14 +3815,14 @@ async function renderPolicies(container) {
 
   document.getElementById('btn-new-pol').onclick = () => {
     if (approvedPlacements.length === 0) {
-      showToast('Belum ada Placement berstatus APPROVED untuk pencatatan polis.', 'error');
+      showToast('No APPROVED Placement available for policy recording.', 'error');
       return;
     }
     const modal = document.getElementById('modal-container');
     modal.innerHTML = `
       <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
         <div class="bg-white rounded-xl max-w-lg w-full p-6 shadow-xl">
-          <h3 class="text-base font-bold text-blue-900 mb-4">Pencatatan Polis Resmi</h3>
+          <h3 class="text-base font-bold text-blue-900 mb-4">Official Policy Recording</h3>
           <form id="form-pol" class="space-y-3 text-sm">
             <div>
               <label class="block text-xs font-semibold mb-1">Placement Approved *</label>
@@ -3831,7 +3831,7 @@ async function renderPolicies(container) {
               </select>
             </div>
             <div>
-              <label class="block text-xs font-semibold mb-1">Nomor Polis Resmi (dari Insurer) *</label>
+              <label class="block text-xs font-semibold mb-1">Official Policy Number (from Insurer) *</label>
               <input name="policy_number" required placeholder="POL-MV-2026-0001" class="w-full border rounded-lg px-3 py-2 font-mono" />
             </div>
             <div class="grid grid-cols-2 gap-3">
@@ -3849,8 +3849,8 @@ async function renderPolicies(container) {
               <input name="gross_premium" type="number" step="0.01" required value="5250000" class="w-full border rounded-lg px-3 py-2 font-mono" />
             </div>
             <div class="flex justify-end gap-2 pt-3">
-              <button type="button" id="close-modal" class="px-4 py-2 text-xs font-semibold border rounded-lg">Batal</button>
-              <button type="submit" class="px-4 py-2 text-xs font-semibold bg-blue-700 text-white rounded-lg">Simpan Polis</button>
+              <button type="button" id="close-modal" class="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
+              <button type="submit" class="px-4 py-2 text-xs font-semibold bg-blue-700 text-white rounded-lg">Save Policy</button>
             </div>
           </form>
         </div>
@@ -3863,7 +3863,7 @@ async function renderPolicies(container) {
       try {
         await apiRequest('/underwriting/policies', { method: 'POST', body: JSON.stringify(fd) });
         modal.innerHTML = '';
-        showToast('Polis berhasil dicatat');
+        showToast('Polis recorded successfully');
         await renderPolicies(container);
       } catch (err) {
         showToast(`[${err.code}] ${err.message}`, 'error');
@@ -3877,24 +3877,24 @@ async function renderPolicies(container) {
       modal.innerHTML = `
         <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <div class="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
-            <h3 class="text-base font-bold text-blue-900 mb-1">Terbitkan Endorsement</h3>
-            <p class="text-xs text-slate-500 mb-4 font-mono">Polis: ${escapeHtml(btn.dataset.num)}</p>
+            <h3 class="text-base font-bold text-blue-900 mb-1">Issue Endorsement</h3>
+            <p class="text-xs text-slate-500 mb-4 font-mono">Policy: ${escapeHtml(btn.dataset.num)}</p>
             <form id="form-end" class="space-y-3 text-sm">
               <div>
                 <label class="block text-xs font-semibold mb-1">Effective Date *</label>
                 <input name="effective_date" type="date" required value="2026-12-15" class="w-full border rounded-lg px-3 py-2" />
               </div>
               <div>
-                <label class="block text-xs font-semibold mb-1">Perubahan Premi (Delta +/- IDR)</label>
+                <label class="block text-xs font-semibold mb-1">Premium Change (Delta +/- IDR)</label>
                 <input name="premium_delta" type="number" step="0.01" value="250000" class="w-full border rounded-lg px-3 py-2 font-mono" />
               </div>
               <div>
-                <label class="block text-xs font-semibold mb-1">Uraian Endorsement *</label>
+                <label class="block text-xs font-semibold mb-1">Endorsement Description *</label>
                 <textarea name="description" required rows="2" placeholder="Penambahan perluasan jaminan RSMDCC & Flood" class="w-full border rounded-lg px-3 py-2"></textarea>
               </div>
               <div class="flex justify-end gap-2 pt-3">
-                <button type="button" id="close-modal" class="px-4 py-2 text-xs font-semibold border rounded-lg">Batal</button>
-                <button type="submit" class="px-4 py-2 text-xs font-semibold bg-blue-700 text-white rounded-lg">Simpan Endorsement</button>
+                <button type="button" id="close-modal" class="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
+                <button type="submit" class="px-4 py-2 text-xs font-semibold bg-blue-700 text-white rounded-lg">Save Endorsement</button>
               </div>
             </form>
           </div>
@@ -3907,7 +3907,7 @@ async function renderPolicies(container) {
         try {
           await apiRequest(`/underwriting/policies/${btn.dataset.id}/endorsements`, { method: 'POST', body: JSON.stringify(fd) });
           modal.innerHTML = '';
-          showToast('Endorsement berhasil diterbitkan');
+          showToast('Endorsement issued successfully');
           await renderPolicies(container);
         } catch (err) {
           showToast(`[${err.code}] ${err.message}`, 'error');
@@ -3922,7 +3922,7 @@ async function renderAudit(container) {
   container.innerHTML = `
     <div class="mb-4">
       <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-history text-blue-600 mr-2"></i>Immutable Audit Trail</h2>
-      <p class="text-xs text-gray-500">Rekam jejak seluruh aktivitas pembuatan, perubahan, persetujuan, dan unggah dokumen (append-only).</p>
+      <p class="text-xs text-gray-500">Append-only record of creation, modification, approval, and document upload activities.</p>
     </div>
     <div class="bg-white rounded-xl shadow overflow-x-auto">
       <table class="w-full text-xs text-left">
@@ -3930,9 +3930,9 @@ async function renderAudit(container) {
           <tr>
             <th class="py-2.5 px-3">Waktu</th>
             <th class="py-2.5 px-3">User</th>
-            <th class="py-2.5 px-3">Modul / Aksi</th>
-            <th class="py-2.5 px-3">Ref Transaksi</th>
-            <th class="py-2.5 px-3">Detail Snapshot</th>
+            <th class="py-2.5 px-3">Modul / Actions</th>
+            <th class="py-2.5 px-3">Transaction Ref.</th>
+            <th class="py-2.5 px-3">Snapshot Details</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-gray-100">
@@ -4094,7 +4094,7 @@ async function renderMasterCurrencyView(container) {
       <div class="bg-white rounded-lg shadow overflow-hidden">
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-code-branch mr-2 text-green-600"></i>Data Versioning</h3></div>
         <div class="p-4 space-y-2 text-xs" id="versionList">
-          ${recentVersions.length === 0 ? '<p class="text-sm text-gray-500">Belum ada riwayat perubahan mata uang.</p>' : recentVersions.slice(0, 4).map((v) => `
+          ${recentVersions.length === 0 ? '<p class="text-sm text-gray-500">No history perubahan mata uang.</p>' : recentVersions.slice(0, 4).map((v) => `
             <div class="p-2.5 bg-slate-50 rounded border border-slate-100 flex justify-between items-center">
               <div>
                 <div class="font-mono font-bold text-blue-900">${escapeHtml(v.transaction_ref || '-')}</div>
@@ -4109,7 +4109,7 @@ async function renderMasterCurrencyView(container) {
       <div class="bg-white rounded-lg shadow overflow-hidden">
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-trash-restore mr-2 text-red-500"></i>Soft Delete</h3></div>
         <div class="p-4 space-y-2 text-xs" id="softDeleteList">
-          ${softDeletedRows.length === 0 ? '<p class="text-sm text-gray-500">Tidak ada mata uang dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
+          ${softDeletedRows.length === 0 ? '<p class="text-sm text-gray-500">No mata uang dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
             <div class="p-2.5 bg-red-50/60 rounded border border-red-100 flex justify-between items-center">
               <div>
                 <div class="font-bold text-slate-800">${escapeHtml(sd.name)}</div>
@@ -4167,7 +4167,7 @@ async function renderMasterCurrencyView(container) {
           </thead>
           <tbody class="bg-white divide-y divide-gray-200 text-sm" id="tableBody">
             ${rows.length === 0 ? `
-              <tr><td colspan="4" class="px-4 py-6 text-center text-gray-400">Tidak ada data currency ditemukan.</td></tr>
+              <tr><td colspan="4" class="px-4 py-6 text-center text-gray-400">No data currency found.</td></tr>
             ` : rows.map((cur, idx) => {
               const rowNum = (currPage - 1) * 10 + idx + 1;
               const isAct = Number(cur.is_active) === 1;
@@ -4238,7 +4238,7 @@ async function renderMasterCurrencyView(container) {
     try {
       if (editCode) {
         await apiRequest(`/master/currencies/${encodeURIComponent(editCode)}`, { method: 'PUT', body: JSON.stringify(fd) });
-        showToast('Data Currency berhasil diperbarui (versi baru tercatat).');
+        showToast('Data Currency updated successfully (new version recorded).');
       } else {
         await apiRequest('/master/currencies', { method: 'POST', body: JSON.stringify(fd) });
         showToast('Currency baru berhasil ditambahkan.');
@@ -4290,7 +4290,7 @@ async function renderMasterCurrencyView(container) {
         try {
           await apiRequest(`/master/currencies/${encodeURIComponent(btn.dataset.delCurr)}/soft-delete`, { method: 'PATCH' });
           modal.innerHTML = '';
-          showToast('Currency berhasil dinonaktifkan (soft delete).');
+          showToast('Currency deactivated (soft deleted).');
           lookups = (await apiRequest('/master/lookups')).data;
           await renderMasterCurrencyView(container);
         } catch (err) {
@@ -4305,7 +4305,7 @@ async function renderMasterCurrencyView(container) {
     btn.onclick = async () => {
       try {
         await apiRequest(`/master/currencies/${encodeURIComponent(btn.dataset.restoreCurr)}/restore`, { method: 'PATCH' });
-        showToast('Currency berhasil dipulihkan (ACTIVE).');
+        showToast('Currency restored (ACTIVE).');
         lookups = (await apiRequest('/master/lookups')).data;
         await renderMasterCurrencyView(container);
       } catch (err) {
@@ -4412,10 +4412,10 @@ async function renderMasterOccupationsView(container) {
           <!-- Quick Lookup Selector from OJK Occupation Catalog for effortless user workflow -->
           <div class="bg-blue-50/70 border border-blue-100 rounded-lg p-3.5">
             <label class="block text-xs font-bold text-blue-900 mb-1.5">
-              <i class="fas fa-bolt mr-1"></i>Pilih Cepat dari Referensi Tabel Okupasi OJK (Otomatis Mengisi Kode & Tarif)
+              <i class="fas fa-bolt mr-1"></i>Select Cepat dari Referensi Tabel Okupasi OJK (Otomatis Mengisi Kode & Tarif)
             </label>
             <select id="quickOjkSelect" class="form-input bg-white text-xs">
-              <option value="">-- Pilih Kode & Uraian Okupasi OJK untuk Auto-Fill --</option>
+              <option value="">-- Select Kode & Uraian Okupasi OJK untuk Auto-Fill --</option>
               ${allOjkList.map((o) => `
                 <option value="${escapeHtml(o.code)}">${escapeHtml(o.code)} — ${escapeHtml(o.name)} (C1: ${fmtRate(o.class1_low)}–${fmtRate(o.class1_high)}‰)</option>
               `).join('')}
@@ -4527,7 +4527,7 @@ async function renderMasterOccupationsView(container) {
       <div class="bg-white rounded-lg shadow overflow-hidden">
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-code-branch mr-2 text-green-600"></i>Data Versioning</h3></div>
         <div class="p-4 space-y-2 text-xs" id="versionList">
-          ${recentVersions.length === 0 ? '<p class="text-sm text-gray-500">Belum ada riwayat revisi tarif okupasi.</p>' : recentVersions.slice(0, 4).map((v) => `
+          ${recentVersions.length === 0 ? '<p class="text-sm text-gray-500">No history revisi tarif okupasi.</p>' : recentVersions.slice(0, 4).map((v) => `
             <div class="p-2.5 bg-slate-50 rounded border border-slate-100 flex justify-between items-center">
               <div>
                 <div class="font-mono font-bold text-blue-900">${escapeHtml(v.transaction_ref || '-')}</div>
@@ -4542,7 +4542,7 @@ async function renderMasterOccupationsView(container) {
       <div class="bg-white rounded-lg shadow overflow-hidden">
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-trash-restore mr-2 text-red-500"></i>Soft Delete</h3></div>
         <div class="p-4 space-y-2 text-xs" id="softDeleteList">
-          ${softDeletedRows.length === 0 ? '<p class="text-sm text-gray-500">Tidak ada okupasi dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
+          ${softDeletedRows.length === 0 ? '<p class="text-sm text-gray-500">No okupasi dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
             <div class="p-2.5 bg-red-50/60 rounded border border-red-100 flex justify-between items-center">
               <div>
                 <div class="font-bold text-slate-800">${escapeHtml(sd.name)}</div>
@@ -4611,7 +4611,7 @@ async function renderMasterOccupationsView(container) {
           </thead>
           <tbody class="bg-white divide-y divide-gray-200 text-xs" id="tableBody">
             ${rows.length === 0 ? `
-              <tr><td colspan="12" class="px-4 py-6 text-center text-gray-400">Tidak ada data okupasi ditemukan.</td></tr>
+              <tr><td colspan="12" class="px-4 py-6 text-center text-gray-400">No data okupasi found.</td></tr>
             ` : rows.map((o, idx) => {
               const rowNum = (occPage - 1) * 15 + idx + 1;
               const isAct = Number(o.is_active) === 1;
@@ -4738,10 +4738,10 @@ async function renderMasterOccupationsView(container) {
     try {
       if (editId) {
         await apiRequest(`/master/occupations/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
-        showToast('Tarif okupasi berhasil diperbarui.');
+        showToast('Tarif okupasi updated successfully.');
       } else {
         await apiRequest('/master/occupations', { method: 'POST', body: JSON.stringify(payload) });
-        showToast('Tarif okupasi baru berhasil disimpan.');
+        showToast('Tarif okupasi saved successfully.');
       }
       lookups = (await apiRequest('/master/lookups')).data;
       await renderMasterOccupationsView(container);
@@ -4763,7 +4763,7 @@ async function renderMasterOccupationsView(container) {
     btn.onclick = async () => {
       try {
         await apiRequest(`/master/occupations/${btn.dataset.delOcc}/soft-delete`, { method: 'PATCH' });
-        showToast('Okupasi berhasil dinonaktifkan (soft delete).');
+        showToast('Okupasi deactivated (soft deleted).');
         lookups = (await apiRequest('/master/lookups')).data;
         await renderMasterOccupationsView(container);
       } catch (err) {
@@ -4776,7 +4776,7 @@ async function renderMasterOccupationsView(container) {
     btn.onclick = async () => {
       try {
         await apiRequest(`/master/occupations/${btn.dataset.restoreOcc}/restore`, { method: 'PATCH' });
-        showToast('Okupasi berhasil dipulihkan (ACTIVE).');
+        showToast('Okupasi restored (ACTIVE).');
         lookups = (await apiRequest('/master/lookups')).data;
         await renderMasterOccupationsView(container);
       } catch (err) {
@@ -4962,7 +4962,7 @@ async function renderMasterCoverageView(container) {
       <div class="bg-white rounded-lg shadow overflow-hidden">
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-code-branch mr-2 text-green-600"></i>Data Versioning</h3></div>
         <div class="p-4 space-y-2 text-xs" id="versionList">
-          ${recentVersions.length === 0 ? '<p class="text-sm text-gray-500">Belum ada riwayat revisi coverage.</p>' : recentVersions.slice(0, 4).map((v) => `
+          ${recentVersions.length === 0 ? '<p class="text-sm text-gray-500">No history revisi coverage.</p>' : recentVersions.slice(0, 4).map((v) => `
             <div class="p-2.5 bg-slate-50 rounded border border-slate-100 flex justify-between items-center">
               <div>
                 <div class="font-mono font-bold text-blue-900">${escapeHtml(v.transaction_ref || '-')}</div>
@@ -4977,7 +4977,7 @@ async function renderMasterCoverageView(container) {
       <div class="bg-white rounded-lg shadow overflow-hidden">
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-trash-restore mr-2 text-red-500"></i>Soft Delete</h3></div>
         <div class="p-4 space-y-2 text-xs" id="softDeleteList">
-          ${softDeletedRows.length === 0 ? '<p class="text-sm text-gray-500">Tidak ada coverage dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
+          ${softDeletedRows.length === 0 ? '<p class="text-sm text-gray-500">No coverage dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
             <div class="p-2.5 bg-red-50/60 rounded border border-red-100 flex justify-between items-center">
               <div>
                 <div class="font-bold text-slate-800">${escapeHtml(sd.name)}</div>
@@ -4993,7 +4993,7 @@ async function renderMasterCoverageView(container) {
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-project-diagram mr-2 text-purple-600"></i>Smart Dependency Control</h3></div>
         <div class="p-4 space-y-2 text-xs" id="dependencyList">
           <div class="p-2.5 bg-purple-50/70 rounded border border-purple-100 text-slate-700">
-            <strong>Hierarki Type → COB → Sub COB:</strong> Pilihan <em>COB</em> otomatis tersaring sesuai <em>Type</em>, dan <em>Sub COB</em> otomatis tersaring sesuai <em>COB</em>.
+            <strong>Hierarki Type → COB → Sub COB:</strong> Selection <em>COB</em> otomatis tersaring sesuai <em>Type</em>, dan <em>Sub COB</em> otomatis tersaring sesuai <em>COB</em>.
           </div>
           <div class="text-slate-500">Coverage aktif terdaftar: <strong>${totalAll - totalSoftDeleted} dari ${totalAll}</strong></div>
         </div>
@@ -5009,7 +5009,7 @@ async function renderMasterCoverageView(container) {
         </div>
         <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
           <i class="fas fa-filter text-sky-600 mr-1.5"></i>
-          <strong>Penyaringan Berjenjang:</strong> Pilih <em>Type</em> terlebih dahulu untuk memuat daftar <em>COB</em> dan <em>Sub COB</em> yang relevan.
+          <strong>Penyaringan Berjenjang:</strong> Select <em>Type</em> terlebih dahulu untuk memuat daftar <em>COB</em> dan <em>Sub COB</em> yang relevan.
         </div>
       </div>
     </div>
@@ -5035,7 +5035,7 @@ async function renderMasterCoverageView(container) {
           </thead>
           <tbody class="bg-white divide-y divide-gray-200 text-sm" id="coveragesTableBody">
             ${rows.length === 0 ? `
-              <tr><td colspan="6" class="px-4 py-6 text-center text-gray-400">Tidak ada data coverage ditemukan.</td></tr>
+              <tr><td colspan="6" class="px-4 py-6 text-center text-gray-400">No data coverage found.</td></tr>
             ` : rows.map((c, idx) => {
               const rowNum = (covPage - 1) * 15 + idx + 1;
               const isAct = Number(c.is_active) === 1;
@@ -5125,10 +5125,10 @@ async function renderMasterCoverageView(container) {
     try {
       if (editId) {
         await apiRequest(`/master/coverages/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
-        showToast('Coverage berhasil diperbarui.');
+        showToast('Coverage updated successfully.');
       } else {
         await apiRequest('/master/coverages', { method: 'POST', body: JSON.stringify(payload) });
-        showToast('Coverage baru berhasil disimpan.');
+        showToast('Coverage saved successfully.');
       }
       lookups = (await apiRequest('/master/lookups')).data;
       await renderMasterCoverageView(container);
@@ -5158,7 +5158,7 @@ async function renderMasterCoverageView(container) {
     btn.onclick = async () => {
       try {
         await apiRequest(`/master/coverages/${btn.dataset.delCov}/soft-delete`, { method: 'PATCH' });
-        showToast('Coverage berhasil dinonaktifkan (soft delete).');
+        showToast('Coverage deactivated (soft deleted).');
         lookups = (await apiRequest('/master/lookups')).data;
         await renderMasterCoverageView(container);
       } catch (err) {
@@ -5171,7 +5171,7 @@ async function renderMasterCoverageView(container) {
     btn.onclick = async () => {
       try {
         await apiRequest(`/master/coverages/${btn.dataset.restoreCov}/restore`, { method: 'PATCH' });
-        showToast('Coverage berhasil dipulihkan (ACTIVE).');
+        showToast('Coverage restored (ACTIVE).');
         lookups = (await apiRequest('/master/lookups')).data;
         await renderMasterCoverageView(container);
       } catch (err) {
@@ -5344,7 +5344,7 @@ async function renderMasterObjectGroupView(container) {
       <div class="bg-white rounded-lg shadow overflow-hidden">
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-code-branch mr-2 text-green-600"></i>Data Versioning</h3></div>
         <div class="p-4 space-y-2 text-xs" id="versionList">
-          ${recentVersions.length === 0 ? '<p class="text-sm text-gray-500">Belum ada riwayat revisi object group.</p>' : recentVersions.slice(0, 4).map((v) => `
+          ${recentVersions.length === 0 ? '<p class="text-sm text-gray-500">No history revisi object group.</p>' : recentVersions.slice(0, 4).map((v) => `
             <div class="p-2.5 bg-slate-50 rounded border border-slate-100 flex justify-between items-center">
               <div>
                 <div class="font-mono font-bold text-blue-900">${escapeHtml(v.transaction_ref || '-')}</div>
@@ -5359,7 +5359,7 @@ async function renderMasterObjectGroupView(container) {
       <div class="bg-white rounded-lg shadow overflow-hidden">
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-trash-restore mr-2 text-red-500"></i>Soft Delete</h3></div>
         <div class="p-4 space-y-2 text-xs" id="softDeleteList">
-          ${softDeletedRows.length === 0 ? '<p class="text-sm text-gray-500">Tidak ada object group dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
+          ${softDeletedRows.length === 0 ? '<p class="text-sm text-gray-500">No object group dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
             <div class="p-2.5 bg-red-50/60 rounded border border-red-100 flex justify-between items-center">
               <div>
                 <div class="font-bold text-slate-800">${escapeHtml(sd.name)}</div>
@@ -5387,11 +5387,11 @@ async function renderMasterObjectGroupView(container) {
       <div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs" id="aiSuggestionList">
         <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
           <i class="fas fa-boxes text-sky-600 mr-1.5"></i>
-          <strong>Nama Bilingual (ID & EN):</strong> Isi <em>Object Group Name (English)</em> agar jadwal polis dan ikhtisar pertanggungan multibahasa siap digunakan.
+          <strong>Nama Bilingual (ID & EN):</strong> Contents <em>Object Group Name (English)</em> agar jadwal polis dan ikhtisar pertanggungan multibahasa siap digunakan.
         </div>
         <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
           <i class="fas fa-filter text-sky-600 mr-1.5"></i>
-          <strong>Filter Berjenjang:</strong> Pilih <em>Type</em> lalu <em>COB</em> untuk menyaring <em>Sub COB</em> secara otomatis.
+          <strong>Filter Berjenjang:</strong> Select <em>Type</em> lalu <em>COB</em> untuk menyaring <em>Sub COB</em> secara otomatis.
         </div>
       </div>
     </div>
@@ -5418,7 +5418,7 @@ async function renderMasterObjectGroupView(container) {
           </thead>
           <tbody class="bg-white divide-y divide-gray-200 text-sm" id="tableBody">
             ${rows.length === 0 ? `
-              <tr><td colspan="7" class="px-4 py-6 text-center text-gray-400">Tidak ada data object group ditemukan.</td></tr>
+              <tr><td colspan="8" class="px-4 py-6 text-center text-gray-400">No data object group found.</td></tr>
             ` : rows.map((og, idx) => {
               const rowNum = (objPage - 1) * 15 + idx + 1;
               const isAct = Number(og.is_active) === 1;
@@ -5513,10 +5513,10 @@ async function renderMasterObjectGroupView(container) {
     try {
       if (editId) {
         await apiRequest(`/master/object-groups/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
-        showToast('Object Group berhasil diperbarui.');
+        showToast('Object Group updated successfully.');
       } else {
         await apiRequest('/master/object-groups', { method: 'POST', body: JSON.stringify(payload) });
-        showToast('Object Group baru berhasil disimpan.');
+        showToast('Object Group saved successfully.');
       }
       await renderMasterObjectGroupView(container);
     } catch (err) {
@@ -5547,7 +5547,7 @@ async function renderMasterObjectGroupView(container) {
     btn.onclick = async () => {
       try {
         await apiRequest(`/master/object-groups/${btn.dataset.delObj}/soft-delete`, { method: 'PATCH' });
-        showToast('Object Group berhasil dinonaktifkan (soft delete).');
+        showToast('Object Group deactivated (soft deleted).');
         await renderMasterObjectGroupView(container);
       } catch (err) {
         showToast(`[${err.code}] ${err.message}`, 'error');
@@ -5559,7 +5559,7 @@ async function renderMasterObjectGroupView(container) {
     btn.onclick = async () => {
       try {
         await apiRequest(`/master/object-groups/${btn.dataset.restoreObj}/restore`, { method: 'PATCH' });
-        showToast('Object Group berhasil dipulihkan (ACTIVE).');
+        showToast('Object Group restored (ACTIVE).');
         await renderMasterObjectGroupView(container);
       } catch (err) {
         showToast(`[${err.code}] ${err.message}`, 'error');
@@ -5725,7 +5725,7 @@ async function renderMasterCommissionsView(container) {
       <div class="bg-white rounded-lg shadow overflow-hidden">
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-code-branch mr-2 text-green-600"></i>Data Versioning</h3></div>
         <div class="p-4 space-y-2 text-xs" id="versionList">
-          ${recentVersions.length === 0 ? '<p class="text-sm text-gray-500">Belum ada riwayat revisi komisi.</p>' : recentVersions.slice(0, 4).map((v) => `
+          ${recentVersions.length === 0 ? '<p class="text-sm text-gray-500">No history revisi komisi.</p>' : recentVersions.slice(0, 4).map((v) => `
             <div class="p-2.5 bg-slate-50 rounded border border-slate-100 flex justify-between items-center">
               <div>
                 <div class="font-mono font-bold text-blue-900">${escapeHtml(v.transaction_ref || '-')}</div>
@@ -5740,7 +5740,7 @@ async function renderMasterCommissionsView(container) {
       <div class="bg-white rounded-lg shadow overflow-hidden">
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-trash-restore mr-2 text-red-500"></i>Soft Delete</h3></div>
         <div class="p-4 space-y-2 text-xs" id="softDeleteList">
-          ${softDeletedRows.length === 0 ? '<p class="text-sm text-gray-500">Tidak ada data komisi dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
+          ${softDeletedRows.length === 0 ? '<p class="text-sm text-gray-500">No data komisi dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
             <div class="p-2.5 bg-red-50/60 rounded border border-red-100 flex justify-between items-center">
               <div>
                 <div class="font-bold text-slate-800">${escapeHtml(sd.marketing_name)}</div>
@@ -5756,7 +5756,7 @@ async function renderMasterCommissionsView(container) {
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-project-diagram mr-2 text-purple-600"></i>Smart Dependency Control</h3></div>
         <div class="p-4 space-y-2 text-xs" id="dependencyList">
           <div class="p-2.5 bg-purple-50/70 rounded border border-purple-100 text-slate-700">
-            <strong>Rentang Premi & Tahun Polis:</strong> Aturan komisi mendukung batas bawah–atas nilai pertanggungan/premi serta persentase <em>Year I–III</em>.
+            <strong>Rentang Premi & Tahun Policy:</strong> Aturan komisi mendukung batas bawah–atas nilai pertanggungan/premi serta persentase <em>Year I–III</em>.
           </div>
           <div class="text-slate-500">Komisi aktif terdaftar: <strong>${totalAll - totalSoftDeleted} dari ${totalAll}</strong></div>
         </div>
@@ -5801,7 +5801,7 @@ async function renderMasterCommissionsView(container) {
           </thead>
           <tbody class="bg-white divide-y divide-gray-200 text-xs" id="commissionTableBody">
             ${rows.length === 0 ? `
-              <tr><td colspan="9" class="px-4 py-6 text-center text-gray-400">Tidak ada data commission ditemukan.</td></tr>
+              <tr><td colspan="9" class="px-4 py-6 text-center text-gray-400">No data commission found.</td></tr>
             ` : rows.map((cm, idx) => {
               const rowNum = (commPage - 1) * 15 + idx + 1;
               const isAct = Number(cm.is_active) === 1;
@@ -5865,10 +5865,10 @@ async function renderMasterCommissionsView(container) {
     try {
       if (editId) {
         await apiRequest(`/master/commissions/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
-        showToast('Commission berhasil diperbarui.');
+        showToast('Commission updated successfully.');
       } else {
         await apiRequest('/master/commissions', { method: 'POST', body: JSON.stringify(payload) });
-        showToast('Commission baru berhasil disimpan.');
+        showToast('Commission saved successfully.');
       }
       await renderMasterCommissionsView(container);
     } catch (err) {
@@ -5898,7 +5898,7 @@ async function renderMasterCommissionsView(container) {
     btn.onclick = async () => {
       try {
         await apiRequest(`/master/commissions/${btn.dataset.delComm}/soft-delete`, { method: 'PATCH' });
-        showToast('Commission berhasil dinonaktifkan (soft delete).');
+        showToast('Commission deactivated (soft deleted).');
         await renderMasterCommissionsView(container);
       } catch (err) {
         showToast(`[${err.code}] ${err.message}`, 'error');
@@ -5910,7 +5910,7 @@ async function renderMasterCommissionsView(container) {
     btn.onclick = async () => {
       try {
         await apiRequest(`/master/commissions/${btn.dataset.restoreComm}/restore`, { method: 'PATCH' });
-        showToast('Commission berhasil dipulihkan (ACTIVE).');
+        showToast('Commission restored (ACTIVE).');
         await renderMasterCommissionsView(container);
       } catch (err) {
         showToast(`[${err.code}] ${err.message}`, 'error');
@@ -6063,7 +6063,7 @@ async function renderMasterProductionTargetView(container) {
       <div class="bg-white rounded-lg shadow overflow-hidden">
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-code-branch mr-2 text-green-600"></i>Data Versioning</h3></div>
         <div class="p-4 space-y-2 text-xs" id="versionList">
-          ${recentVersions.length === 0 ? '<p class="text-sm text-gray-500">Belum ada riwayat revisi target produksi.</p>' : recentVersions.slice(0, 4).map((v) => `
+          ${recentVersions.length === 0 ? '<p class="text-sm text-gray-500">No history revisi target produksi.</p>' : recentVersions.slice(0, 4).map((v) => `
             <div class="p-2.5 bg-slate-50 rounded border border-slate-100 flex justify-between items-center">
               <div>
                 <div class="font-mono font-bold text-blue-900">${escapeHtml(v.transaction_ref || '-')}</div>
@@ -6078,7 +6078,7 @@ async function renderMasterProductionTargetView(container) {
       <div class="bg-white rounded-lg shadow overflow-hidden">
         <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-trash-restore mr-2 text-red-500"></i>Soft Delete</h3></div>
         <div class="p-4 space-y-2 text-xs" id="softDeleteList">
-          ${softDeletedRows.length === 0 ? '<p class="text-sm text-gray-500">Tidak ada target dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
+          ${softDeletedRows.length === 0 ? '<p class="text-sm text-gray-500">No target dalam status soft-deleted.</p>' : softDeletedRows.map((sd) => `
             <div class="p-2.5 bg-red-50/60 rounded border border-red-100 flex justify-between items-center">
               <div>
                 <div class="font-bold text-slate-800">${escapeHtml(sd.cob_name || sd.target_code)}</div>
@@ -6135,7 +6135,7 @@ async function renderMasterProductionTargetView(container) {
           </thead>
           <tbody class="bg-white divide-y divide-gray-200 text-sm" id="tableBody">
             ${rows.length === 0 ? `
-              <tr><td colspan="5" class="px-4 py-6 text-center text-gray-400">Tidak ada data production target ditemukan.</td></tr>
+              <tr><td colspan="5" class="px-4 py-6 text-center text-gray-400">No data production target found.</td></tr>
             ` : rows.map((pt) => {
               const isAct = Number(pt.is_active) === 1;
               return `
@@ -6191,10 +6191,10 @@ async function renderMasterProductionTargetView(container) {
     try {
       if (editId) {
         await apiRequest(`/master/production-targets/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
-        showToast('Production Target berhasil diperbarui.');
+        showToast('Production Target updated successfully.');
       } else {
         await apiRequest('/master/production-targets', { method: 'POST', body: JSON.stringify(payload) });
-        showToast('Production Target baru berhasil disimpan.');
+        showToast('Production Target saved successfully.');
       }
       await renderMasterProductionTargetView(container);
     } catch (err) {
@@ -6221,7 +6221,7 @@ async function renderMasterProductionTargetView(container) {
     btn.onclick = async () => {
       try {
         await apiRequest(`/master/production-targets/${btn.dataset.delTgt}/soft-delete`, { method: 'PATCH' });
-        showToast('Production Target berhasil dinonaktifkan (soft delete).');
+        showToast('Production Target deactivated (soft deleted).');
         await renderMasterProductionTargetView(container);
       } catch (err) {
         showToast(`[${err.code}] ${err.message}`, 'error');
@@ -6233,7 +6233,7 @@ async function renderMasterProductionTargetView(container) {
     btn.onclick = async () => {
       try {
         await apiRequest(`/master/production-targets/${btn.dataset.restoreTgt}/restore`, { method: 'PATCH' });
-        showToast('Production Target berhasil dipulihkan (ACTIVE).');
+        showToast('Production Target restored (ACTIVE).');
         await renderMasterProductionTargetView(container);
       } catch (err) {
         showToast(`[${err.code}] ${err.message}`, 'error');
@@ -6267,19 +6267,1066 @@ async function renderMasterProductionTargetView(container) {
 
 
 // ==================== TRANSACTIONS WORKSPACE VIEWS (ALL 8 MENUS FROM menu NavBar.txt) ====================
+
+
+function buildPrintLetterheadPageCss() {
+  return `
+    @page { size: A4; margin: 0; }
+    html, body { margin: 0; padding: 0; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .print-letterhead-page-bg,
+    .print-page-header-fixed,
+    .print-page-footer-fixed,
+    .print-header-space,
+    .print-footer-space { display: none; }
+    .print-page-frame { width: 100%; border-collapse: collapse; border: none; position: relative; z-index: 1; }
+    .print-page-frame > thead > tr > td,
+    .print-page-frame > tbody > tr > td,
+    .print-page-frame > tfoot > tr > td { padding: 0; border: none; vertical-align: top; }
+    @media print {
+      .print-inline-header, .print-inline-footer { display: none !important; }
+      .print-page-frame > thead { display: table-header-group !important; }
+      .print-page-frame > tfoot { display: table-footer-group !important; }
+      .print-header-space { display: block !important; height: 114px !important; }
+      .print-footer-space { display: block !important; height: 112px !important; }
+      .print-letterhead-page-bg {
+        display: block !important;
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        width: 210mm !important;
+        height: 297mm !important;
+        object-fit: fill !important;
+        z-index: 0 !important;
+        pointer-events: none !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      .print-page-header-fixed {
+        display: block !important;
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        width: 210mm !important;
+        margin: 0 auto !important;
+        padding: 26px 48px 0 48px !important;
+        box-sizing: border-box !important;
+        z-index: 2 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      .print-page-footer-fixed {
+        display: block !important;
+        position: fixed !important;
+        bottom: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        width: 210mm !important;
+        margin: 0 auto !important;
+        padding: 0 48px 22px 48px !important;
+        box-sizing: border-box !important;
+        z-index: 2 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      .print-page-footer-fixed > div {
+        margin-top: 0 !important;
+        padding-top: 0 !important;
+      }
+      .print-doc-page-sheet, #printableQuotationSlip {
+        background-image: none !important;
+        background-color: transparent !important;
+        padding-top: 0 !important;
+        padding-bottom: 0 !important;
+        min-height: auto !important;
+        display: block !important;
+        max-width: 210mm !important;
+        width: 100% !important;
+      }
+    }
+  `;
+}
+
+function buildPrintHeaderHtml() {
+  const ts = Date.now();
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;margin-bottom:14px;border-bottom:1.5px solid #cbd5e1;">
+      <div style="display:flex;align-items:center;height:62px;">
+        <img src="assets/header_kiri.png?v=${ts}" alt="Header Kiri" style="height:62px;width:auto;max-width:210px;object-fit:contain;display:block;" />
+      </div>
+      <div style="display:flex;align-items:center;justify-content:flex-end;height:62px;">
+        <img src="assets/header_kanan.png?v=${ts}" alt="Header Kanan" style="height:62px;width:auto;max-width:210px;object-fit:contain;display:block;" />
+      </div>
+    </div>
+  `;
+}
+
+function buildPrintFooterHtml(reprintRemarkText = '') {
+  const ts = Date.now();
+  const remarkHtml = reprintRemarkText
+    ? `<div style="margin-top:4px;font-size:8px;line-height:1.2;color:#b91c1c;font-weight:bold;letter-spacing:0.4px;text-align:right;">${escapeHtml(reprintRemarkText)}</div>`
+    : '';
+  return `
+    <div style="margin-top:28px;padding-top:10px;display:flex;justify-content:flex-end;">
+      <div style="text-align:right;">
+        <img src="assets/footer_kanan.png?v=${ts}" alt="Footer Kanan" style="height:60px;width:auto;object-fit:contain;display:inline-block;" />
+        ${remarkHtml}
+      </div>
+    </div>
+  `;
+}
+
+async function printBillingNoteDocument(noteId, onAfterPrint = null) {
+  try {
+    const res = await apiRequest(`/master/quotation-billing-notes/${noteId}/print`, { method: 'POST' });
+    const note = res.data;
+    const isDn = note.note_type === 'DEBIT_NOTE';
+    const docTitle = isDn ? 'DEBIT NOTE' : 'CREDIT NOTE';
+    const curr = note.currency_code || 'IDR';
+    const gross = Number(note.gross_premium || 0);
+    const discPct = Number(note.discount_pct || 0);
+    const discAmt = Number(note.discount_amount || 0);
+    const polFee = Number(note.policy_fee || 0);
+    const stamp = Number(note.stamp_duty || 0);
+    const brokPct = Number(note.brokerage_pct || 0);
+    const brokAmt = Number(note.brokerage_amount || 0);
+    const whtAmt = Number(note.wht_amount || 0);
+    const vatAmt = Number(note.vat_amount || 0);
+    const totalAmt = Number(note.total_amount || 0);
+    const issuedDate = new Date(note.issued_at || Date.now()).toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
+    const printedAt = new Date(note.printed_at || Date.now()).toLocaleString('en-GB');
+    const reprintRemarkText = note.is_reprint
+      ? `REMARK: REPRINT #${note.reprint_number} (${printedAt})`
+      : '';
+
+    const calcRows = isDn
+      ? `
+        <tr><td style="padding:5px 8px;border:1px solid #111827;">Gross Premium</td><td style="padding:5px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} ${formatSlipCommaDecimal(gross)}</td></tr>
+        ${discAmt > 0 ? `<tr><td style="padding:5px 8px;border:1px solid #111827;">Discount (${formatEnglishDecimal(discPct)}%)</td><td style="padding:5px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} (${formatSlipCommaDecimal(discAmt)})</td></tr>` : ''}
+        <tr><td style="padding:5px 8px;border:1px solid #111827;">Policy Cost</td><td style="padding:5px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} ${formatSlipCommaDecimal(polFee)}</td></tr>
+        <tr><td style="padding:5px 8px;border:1px solid #111827;">Stamp Duty</td><td style="padding:5px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} ${formatSlipCommaDecimal(stamp)}</td></tr>
+        <tr style="font-weight:bold;background:#f1f5f9;"><td style="padding:6px 8px;border:1px solid #111827;">Total Premium Due (Client)</td><td style="padding:6px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} ${formatSlipCommaDecimal(totalAmt)}</td></tr>
+      `
+      : `
+        <tr><td style="padding:5px 8px;border:1px solid #111827;">Gross Premium</td><td style="padding:5px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} ${formatSlipCommaDecimal(gross)}</td></tr>
+        ${discAmt > 0 ? `<tr><td style="padding:5px 8px;border:1px solid #111827;">Discount (${formatEnglishDecimal(discPct)}%)</td><td style="padding:5px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} (${formatSlipCommaDecimal(discAmt)})</td></tr>` : ''}
+        <tr><td style="padding:5px 8px;border:1px solid #111827;">Brokerage (${formatEnglishDecimal(brokPct)}%)</td><td style="padding:5px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} ${formatSlipCommaDecimal(brokAmt)}</td></tr>
+        <tr><td style="padding:5px 8px;border:1px solid #111827;">WHT / PPh</td><td style="padding:5px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} ${formatSlipCommaDecimal(whtAmt)}</td></tr>
+        <tr><td style="padding:5px 8px;border:1px solid #111827;">VAT / PPN</td><td style="padding:5px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} ${formatSlipCommaDecimal(vatAmt)}</td></tr>
+        <tr style="font-weight:bold;background:#f1f5f9;"><td style="padding:6px 8px;border:1px solid #111827;">Total Brokerage Commission (Insurer)</td><td style="padding:6px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} ${formatSlipCommaDecimal(totalAmt)}</td></tr>
+      `;
+
+    const originBase = window.location.origin ? `${window.location.origin}/` : '';
+    const lhUrl = `assets/letterhead.png?v=${Date.now()}`;
+    const html = `<!DOCTYPE html><html><head><title>${escapeHtml(docTitle)} - ${escapeHtml(note.note_number)}</title>
+      ${originBase ? `<base href="${originBase}">` : ''}
+      <style>${buildPrintLetterheadPageCss()}body{font-family:'Times New Roman',Georgia,serif;color:#111827;font-size:13px;line-height:1.5;}</style>
+      </head><body>
+      <img src="${lhUrl}" alt="" class="print-letterhead-page-bg" />
+      <div class="print-page-header-fixed">${buildPrintHeaderHtml()}</div>
+      <div class="print-page-footer-fixed">${buildPrintFooterHtml(reprintRemarkText)}</div>
+      <table class="print-page-frame">
+        <thead><tr><td><div class="print-header-space"></div></td></tr></thead>
+        <tbody><tr><td>
+      <div class="print-doc-page-sheet" style="position:relative;z-index:1;max-width:794px;min-height:1123px;margin:0 auto;padding:34px 48px;box-sizing:border-box;background-color:#ffffff;background-image:url('${lhUrl}');background-repeat:repeat-y;background-position:top center;background-size:100% 1123px;-webkit-print-color-adjust:exact;print-color-adjust:exact;display:flex;flex-direction:column;justify-content:space-between;">
+        <div style="position:relative;z-index:1;">
+        <div class="print-inline-header">${buildPrintHeaderHtml()}</div>
+        <div style="text-align:center;border-bottom:2px solid #111827;padding-bottom:10px;margin-bottom:16px;">
+          <div style="font-size:16px;font-weight:bold;text-decoration:underline;margin-top:2px;">${escapeHtml(docTitle)}</div>
+          <div style="font-size:12px;margin-top:2px;">No: <strong>${escapeHtml(note.note_number)}</strong> (v${note.version_no || 1})</div>
+        </div>
+        <table style="width:100%;border-collapse:collapse;margin-bottom:16px;font-size:13px;">
+          <tr><td style="width:26%;padding:4px 0;font-weight:bold;">${isDn ? 'To (Client / Insured)' : 'To (Insurer)'}</td><td style="width:3%;">:</td><td><strong>${escapeHtml(isDn ? (note.client_name || '-') : (note.insurer_name || '-'))}</strong></td></tr>
+          <tr><td style="padding:4px 0;font-weight:bold;">Reg No.</td><td>:</td><td>${escapeHtml(note.reg_no || '-')}</td></tr>
+          <tr><td style="padding:4px 0;font-weight:bold;">Policy No.</td><td>:</td><td><strong>${escapeHtml(note.policy_no || '-')}</strong></td></tr>
+          <tr><td style="padding:4px 0;font-weight:bold;">Insured Name</td><td>:</td><td><strong>${escapeHtml(note.client_qq && String(note.client_qq).trim() !== '-' ? `${note.client_name || '-'} QQ ${String(note.client_qq).trim()}` : (note.client_name || '-'))}</strong></td></tr>
+          <tr><td style="padding:4px 0;font-weight:bold;">Issue Date</td><td>:</td><td>${escapeHtml(issuedDate)}</td></tr>
+        </table>
+        <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:24px;">
+          <thead><tr style="background:#f1f5f9;"><th style="padding:6px 8px;border:1px solid #111827;text-align:left;">Description</th><th style="padding:6px 8px;border:1px solid #111827;text-align:right;width:36%;">Amount</th></tr></thead>
+          <tbody>${calcRows}</tbody>
+        </table>
+        <div style="margin-top:40px;text-align:right;">
+          <div>Jakarta, ${escapeHtml(issuedDate)}</div>
+          <div style="font-weight:bold;margin-top:4px;">PT Sinergi Adi Utama Insurance Brokers</div>
+          <div style="height:56px;"></div>
+          <div style="display:inline-block;border-top:1px solid #111827;padding-top:4px;min-width:180px;text-align:center;">Authorized Signatory</div>
+        </div>
+        </div>
+        <div class="print-inline-footer">${buildPrintFooterHtml(reprintRemarkText)}</div>
+      </div>
+        </td></tr></tbody>
+        <tfoot><tr><td><div class="print-footer-space"></div></td></tr></tfoot>
+      </table>
+      <script>window.onload=function(){window.print();};</script>
+      </body></html>`;
+
+    const w = window.open('', '_blank', 'width=860,height=780');
+    if (!w) {
+      showToast('Pop-up blocked by browser. Please allow pop-ups to print DN/CN.', 'error');
+      return;
+    }
+    w.document.write(html);
+    w.document.close();
+    showToast(note.is_reprint ? `${docTitle} ${note.note_number} printed (REPRINT #${note.reprint_number}).` : `${docTitle} ${note.note_number} printed (Original).`);
+    if (typeof onAfterPrint === 'function') await onAfterPrint();
+  } catch (err) {
+    showToast(`[${err.code}] ${err.message}`, 'error');
+  }
+}
+
+function openClosingPrintModal(regNo, billingNotes) {
+  const dn = billingNotes?.DEBIT_NOTE;
+  const cn = billingNotes?.CREDIT_NOTE;
+  if (!dn && !cn) return;
+  const modal = document.getElementById('modal-container');
+  if (!modal) return;
+  modal.innerHTML = `
+    <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+      <div class="bg-white rounded-xl max-w-lg w-full p-6 shadow-xl">
+        <div class="flex justify-between items-start border-b pb-3 mb-4">
+          <div>
+            <h3 class="text-base font-bold text-emerald-800"><i class="fas fa-check-circle mr-1.5"></i>Production Closed — Print DN & CN</h3>
+            <p class="text-xs text-slate-500 mt-0.5">Reg No: <strong class="font-mono">${escapeHtml(regNo || '-')}</strong></p>
+          </div>
+          <button type="button" id="btnCloseDnCnModalX" class="text-slate-400 hover:text-slate-700 text-xl font-bold">&times;</button>
+        </div>
+        <div class="space-y-2.5 text-xs mb-5">
+          ${dn ? `<div class="p-3 rounded-lg bg-blue-50 border border-blue-200 flex justify-between items-center">
+            <div><div class="font-bold text-blue-900">Debit Note (Client)</div><div class="font-mono text-slate-700">${escapeHtml(dn.note_number)}</div></div>
+            <div class="font-mono font-bold text-blue-900">${escapeHtml(dn.currency_code || 'IDR')} ${formatSlipCommaDecimal(dn.total_amount || 0)}</div>
+          </div>` : ''}
+          ${cn ? `<div class="p-3 rounded-lg bg-indigo-50 border border-indigo-200 flex justify-between items-center">
+            <div><div class="font-bold text-indigo-900">Credit Note (Insurer)</div><div class="font-mono text-slate-700">${escapeHtml(cn.note_number)}</div></div>
+            <div class="font-mono font-bold text-indigo-900">${escapeHtml(cn.currency_code || 'IDR')} ${formatSlipCommaDecimal(cn.total_amount || 0)}</div>
+          </div>` : ''}
+        </div>
+        <div class="flex flex-wrap justify-end gap-2 pt-3 border-t">
+          ${dn ? `<button type="button" id="btnModalPrintDn" class="px-3 py-2 text-xs font-semibold bg-blue-700 hover:bg-blue-800 text-white rounded-lg"><i class="fas fa-print mr-1"></i>Print DN</button>` : ''}
+          ${cn ? `<button type="button" id="btnModalPrintCn" class="px-3 py-2 text-xs font-semibold bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg"><i class="fas fa-print mr-1"></i>Print CN</button>` : ''}
+          ${(dn && cn) ? `<button type="button" id="btnModalPrintBoth" class="px-3 py-2 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg"><i class="fas fa-print mr-1"></i>Print Both</button>` : ''}
+          <button type="button" id="btnCloseDnCnModal" class="px-3 py-2 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50">Close</button>
+        </div>
+      </div>
+    </div>
+  `;
+  const closeModal = () => { modal.innerHTML = ''; };
+  document.getElementById('btnCloseDnCnModal').onclick = closeModal;
+  document.getElementById('btnCloseDnCnModalX').onclick = closeModal;
+  if (dn && document.getElementById('btnModalPrintDn')) {
+    document.getElementById('btnModalPrintDn').onclick = () => printBillingNoteDocument(dn.id);
+  }
+  if (cn && document.getElementById('btnModalPrintCn')) {
+    document.getElementById('btnModalPrintCn').onclick = () => printBillingNoteDocument(cn.id);
+  }
+  if (dn && cn && document.getElementById('btnModalPrintBoth')) {
+    document.getElementById('btnModalPrintBoth').onclick = async () => {
+      await printBillingNoteDocument(dn.id);
+      await printBillingNoteDocument(cn.id);
+    };
+  }
+}
+
+function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION') {
+  const activeStage = stageMode || 'CLIENT_QUOTATION';
+  const isPlacing = activeStage === 'INSURER_PLACING';
+  const showBrokerage = activeStage === 'INSURER_QUOTATION' || activeStage === 'INSURER_PLACING';
+  const showDiscount = activeStage === 'CLIENT_QUOTATION' || activeStage === 'INSURER_PLACING';
+  const docTitle = isPlacing ? 'PLACING SLIP' : 'QUOTATION SLIP';
+
+  const currCode = rec.currency_code || 'IDR';
+  const pd = rec.premium_details || {};
+  const wc = rec.wording_clauses || {};
+  const vehicles = Array.isArray(rec.vehicle_breakdown) ? rec.vehicle_breakdown : [];
+  const flatCoverages = Array.isArray(rec.coverage_breakdown) ? rec.coverage_breakdown : [];
+  const insurersArr = Array.isArray(rec.insurers) ? rec.insurers : [];
+
+  const cobTxt = `${rec.cob_code || ''} ${rec.cob_name || ''}`.toLowerCase();
+  const isMotor = String(rec.risk_type || '').toLowerCase() === 'vehicle'
+    || cobTxt.includes('motor') || cobTxt.includes('vehicle') || cobTxt.includes('auto');
+  const cobTitleSlip = escapeHtml(rec.cob_name || 'Motor Vehicle Insurance');
+
+  const clientNameRaw = String(rec.client_name || '-').trim();
+  const qqVal = String(rec.client_qq || '').trim();
+  const insuredDisplayName = qqVal && qqVal !== '-'
+    ? `${escapeHtml(clientNameRaw)} QQ ${escapeHtml(qqVal)}`
+    : escapeHtml(clientNameRaw);
+  const firstInsurerNameRaw = insurersArr.length > 0
+    ? String(insurersArr[0].insurance_name || insurersArr[0].insurer_name || insurersArr[0].name || '').trim()
+    : '';
+  const confirmedByDisplayName = (activeStage === 'INSURER_QUOTATION' || activeStage === 'INSURER_PLACING')
+    ? (firstInsurerNameRaw ? escapeHtml(firstInsurerNameRaw) : 'Insurance Company')
+    : insuredDisplayName;
+
+  const formatSlipPeriodDateEn = (isoStr) => {
+    if (!isoStr) return '';
+    const m = String(isoStr).slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return String(isoStr);
+    const monthsEn = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const monIdx = Math.max(0, Math.min(11, Number(m[2]) - 1));
+    return `${Number(m[3])} ${monthsEn[monIdx]} ${m[1]}`;
+  };
+
+  const incDate = rec.inception_date ? String(rec.inception_date).slice(0, 10) : '';
+  const expDate = rec.expiry_date ? String(rec.expiry_date).slice(0, 10) : '';
+  const periodText = incDate && expDate
+    ? `${formatSlipPeriodDateEn(incDate)}   to  ${formatSlipPeriodDateEn(expDate)}  (12:00  PM local time on the stated dates.)`
+    : (incDate ? `${formatSlipPeriodDateEn(incDate)}  (12:00  PM local time on the stated date.)` : 'T.B.A');
+  const poolLoc = String(rec.address || '').trim() || 'As Above';
+
+  const getItemCoverages = (v, idx) => {
+    if (Array.isArray(v.coverages) && v.coverages.length > 0) return v.coverages;
+    const key = v.object_key || `MOTOR_DTL_${idx + 1}`;
+    const matched = flatCoverages.filter((c) => c.object_key === key);
+    if (matched.length > 0) return matched;
+    if (idx === 0 && flatCoverages.length > 0) return flatCoverages;
+    return [];
+  };
+
+  const interestDetailBlocksHtml = vehicles.length > 0
+    ? vehicles.map((v, idx) => {
+        const itemNo = idx + 1;
+        const tsiNum = parseFormattedNumber(v.sum_insured);
+        const tsiStr = `${currCode}. ${formatSlipCommaDecimal(tsiNum)}`;
+        const regionFullLabel = formatRegionDisplayLabel(v.region_code);
+        const inspNotesVal = String(v.inspection_notes || '').trim() || '-';
+        if (isMotor) {
+          return `
+            <div style="border:1px solid #111827;background:rgba(255,255,255,0.92);margin-bottom:10px;">
+              <div style="background:#f1f5f9;font-weight:bold;padding:4px 8px;border-bottom:1px solid #111827;font-size:12px;">Item#${itemNo} - Detail</div>
+              <table style="width:100%;border-collapse:collapse;font-size:12px;">
+                <tr><td style="width:28%;padding:2px 8px;border-bottom:1px solid #e2e8f0;">Plate No.</td><td style="width:4%;padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.plate_number || '-')}</td></tr>
+                <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Brand</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.brand_name || '-')}</td></tr>
+                <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Model</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.model_name || '-')}</td></tr>
+                <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Type Vehicle</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.type_name || '-')}</td></tr>
+                <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Series</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.series_name || '-')}</td></tr>
+                <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Sub Series</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.sub_series_name || '-')}</td></tr>
+                <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Sum Insured</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;font-weight:bold;">${escapeHtml(tsiStr)}</td></tr>
+                <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Region</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(regionFullLabel)}</td></tr>
+                <tr><td style="padding:2px 8px;">Inspection Notes</td><td style="padding:2px 4px;">:</td><td style="padding:2px 8px;">${escapeHtml(inspNotesVal)}</td></tr>
+              </table>
+            </div>
+          `;
+        }
+        return `
+          <div style="border:1px solid #111827;background:rgba(255,255,255,0.92);margin-bottom:10px;">
+            <div style="background:#f1f5f9;font-weight:bold;padding:4px 8px;border-bottom:1px solid #111827;font-size:12px;">Item#${itemNo} - Detail</div>
+            <table style="width:100%;border-collapse:collapse;font-size:12px;">
+              <tr><td style="width:28%;padding:2px 8px;border-bottom:1px solid #e2e8f0;">Insured Interest</td><td style="width:4%;padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.unit_desc || '-')}</td></tr>
+              <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Sum Insured</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;font-weight:bold;">${escapeHtml(tsiStr)}</td></tr>
+              <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Region</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(regionFullLabel)}</td></tr>
+              <tr><td style="padding:2px 8px;">Inspection Notes</td><td style="padding:2px 4px;">:</td><td style="padding:2px 8px;">${escapeHtml(inspNotesVal)}</td></tr>
+            </table>
+          </div>
+        `;
+      }).join('')
+    : `<div>Total Sum Insured: <strong>${escapeHtml(currCode)}. ${formatSlipCommaDecimal(rec.tsi_amount || 0)}</strong></div>`;
+
+  const coverageDetailBlocksHtml = vehicles.length > 0
+    ? vehicles.map((v, idx) => {
+        const itemNo = idx + 1;
+        const itemTsi = parseFormattedNumber(v.sum_insured);
+        const itemCovs = getItemCoverages(v, idx).filter((c) => c.coverage_opt || c.coverage_name || c.name);
+        const rowsHtml = itemCovs.length > 0
+          ? itemCovs.map((c) => {
+              const label = c.coverage_opt || c.coverage_name || c.name || '-';
+              const covPrem = c.premium !== undefined && c.premium !== null && String(c.premium).trim() !== ''
+                ? parseFormattedNumber(c.premium)
+                : (itemTsi * parseFormattedNumber(c.rate)) / 100;
+              return `
+                <tr>
+                  <td style="width:52%;padding:3px 8px;border-left:1px solid #111827;border-right:1px solid #111827;border-top:none;border-bottom:none;">${escapeHtml(label)}</td>
+                  <td style="width:10%;padding:3px 6px;border:none;text-align:left;font-family:'Times New Roman',serif;">${escapeHtml(currCode)}</td>
+                  <td style="width:38%;padding:3px 8px;border-left:none;border-right:1px solid #111827;border-top:none;border-bottom:none;text-align:right;font-family:'Times New Roman',serif;">${formatSlipCommaDecimal(covPrem)}</td>
+                </tr>
+              `;
+            }).join('')
+          : `
+              <tr>
+                <td style="width:52%;padding:3px 8px;border-left:1px solid #111827;border-right:1px solid #111827;border-top:none;border-bottom:none;">As per quotation schedule</td>
+                <td style="width:10%;padding:3px 6px;border:none;text-align:left;font-family:'Times New Roman',serif;">${escapeHtml(currCode)}</td>
+                <td style="width:38%;padding:3px 8px;border-left:none;border-right:1px solid #111827;border-top:none;border-bottom:none;text-align:right;font-family:'Times New Roman',serif;">0,00</td>
+              </tr>
+            `;
+        return `
+          <table style="width:100%;border-collapse:collapse;table-layout:fixed;border:1px solid #111827;background:rgba(255,255,255,0.92);margin-bottom:10px;font-size:12px;">
+            <thead>
+              <tr style="background:#f1f5f9;">
+                <th style="width:52%;padding:4px 8px;border:1px solid #111827;text-align:center;font-weight:normal;">Item#${itemNo} - Coverage</th>
+                <th colspan="2" style="width:48%;padding:4px 8px;border:1px solid #111827;text-align:center;font-weight:normal;">Premium</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        `;
+      }).join('')
+    : '<div>As per quotation schedule</div>';
+
+  const formatTotalItemRateSlip = (rateNum) => {
+    const n = Number(rateNum || 0);
+    if (!Number.isFinite(n)) return '0%';
+    const rounded = Number(n.toFixed(4));
+    return `${String(rounded).replace('.', ',')}%`;
+  };
+
+  const premiumRateLinesHtml = vehicles.length > 0
+    ? vehicles.map((v, idx) => {
+        const itemCovs = getItemCoverages(v, idx);
+        const totalItemRate = itemCovs.reduce((acc, c) => acc + parseFormattedNumber(c.rate), 0);
+        return `<div>Item #${idx + 1} : ${formatTotalItemRateSlip(totalItemRate || rec.rate_pct || 0)}</div>`;
+      }).join('')
+    : `<div>${formatTotalItemRateSlip(rec.rate_pct || 0)}</div>`;
+
+  const securityHtml = insurersArr.length > 0
+    ? insurersArr.map((ins, i) => {
+        const insTitle = ins.insurer_name || 'Insurer';
+        const lineText = insurersArr.length > 1
+          ? `${insTitle} (${formatEnglishDecimal(ins.share_pct ?? 100)}% - ${i === 0 ? 'Leader' : 'Member'})`
+          : `${insTitle} (${formatEnglishDecimal(ins.share_pct ?? 100)}%)`;
+        return `<p style="margin:0 0 4px 0;">${escapeHtml(lineText)}</p>`;
+      }).join('')
+    : '<div>To Be Advised (T.B.A)</div>';
+
+  const grossPrem = Number(pd.gross_premium ?? rec.premium_amount ?? 0);
+  const discPctVal = Number(pd.discount_pct ?? 0);
+  const discAmt = Number(pd.discount_amount ?? ((grossPrem * discPctVal) / 100).toFixed(2));
+  const polFee = Number(pd.policy_fee ?? 0);
+  const stampDuty = Number(pd.stamp_duty ?? 0);
+  const brokPctVal = Number(pd.brokerage_pct ?? 0);
+  const totalPremiDue = Number(pd.total_premi ?? (grossPrem - discAmt + polFee + stampDuty));
+
+  const extLines = escapeHtml(wc.extended_coverage || '-').replace(/\n/g, '<br>');
+  const dedLines = escapeHtml(wc.deductible || '-').replace(/\n/g, '<br>');
+  const clauseLines = escapeHtml(wc.additional_clauses || '-').replace(/\n/g, '<br>');
+  const terrLimit = escapeHtml(wc.territorial_limit || wc.territorial || 'Indonesia');
+  const exclPerils = escapeHtml(wc.exclude_perils || '-');
+  const slipDate = new Date(rec.effective_date || rec.created_at || Date.now()).toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
+
+  const brokerageRowHtml = showBrokerage
+    ? `<tr><td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Brokerage</td><td style="padding:5px 2px;vertical-align:top;">:</td><td style="padding:5px 4px;vertical-align:top;"><strong>${escapeHtml(formatEnglishDecimal(brokPctVal))}%</strong></td></tr>`
+    : '';
+  const discountRowHtml = (showDiscount && (discPctVal > 0 || discAmt > 0))
+    ? `<tr><td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Discount</td><td style="padding:5px 2px;vertical-align:top;">:</td><td style="padding:5px 4px;vertical-align:top;"><strong>${escapeHtml(formatEnglishDecimal(discPctVal))}%</strong></td></tr>`
+    : '';
+
+  const lhUrl = `assets/letterhead.png?v=${Date.now()}`;
+  return `
+    <div class="print-doc-page-sheet" style="position:relative;z-index:1;font-family:'Times New Roman',Georgia,serif;color:#111827;max-width:794px;min-height:1123px;margin:0 auto;padding:34px 48px;line-height:1.45;font-size:13px;box-sizing:border-box;background-color:#ffffff;background-image:url('${lhUrl}');background-repeat:repeat-y;background-position:top center;background-size:100% 1123px;-webkit-print-color-adjust:exact;print-color-adjust:exact;display:flex;flex-direction:column;justify-content:space-between;">
+      <div style="position:relative;z-index:1;">
+        <div class="print-inline-header">${buildPrintHeaderHtml()}</div>
+
+        <div style="text-align:center;margin-bottom:18px;">
+          <div style="font-size:16px;font-weight:bold;text-decoration:underline;letter-spacing:1px;">${escapeHtml(docTitle)}</div>
+          <div style="font-size:12px;margin-top:2px;">No Reg. <strong>${escapeHtml(rec.reg_no || '-')}</strong>${rec.policy_no ? ` | Policy No. <strong>${escapeHtml(rec.policy_no)}</strong>` : ''}</div>
+        </div>
+
+        <table style="width:100%;border-collapse:collapse;vertical-align:top;">
+          <tr>
+            <td style="width:26%;padding:5px 4px;font-weight:bold;vertical-align:top;">Type of Insurance</td>
+            <td style="width:2%;padding:5px 2px;vertical-align:top;">:</td>
+            <td style="width:72%;padding:5px 4px;vertical-align:top;">${cobTitleSlip}</td>
+          </tr>
+          <tr>
+            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Insured Name</td>
+            <td style="padding:5px 2px;vertical-align:top;">:</td>
+            <td style="padding:5px 4px;vertical-align:top;text-align:justify;text-justify:inter-word;"><strong>${insuredDisplayName}</strong> and/or their associated and/or affiliated and/or interrelated and/or subsidiary companies and/or corporations and/or other companies owned / operated / managed / controlled by the aforementioned company (ies) as they now are or may hereinafter be created and/or constituted for their respective rights and interest may appear hereinafter known as the Insured.</td>
+          </tr>
+          <tr>
+            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Period of Insurance</td>
+            <td style="padding:5px 2px;vertical-align:top;">:</td>
+            <td style="padding:5px 4px;vertical-align:top;">${escapeHtml(periodText)}</td>
+          </tr>
+          <tr>
+            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Insured Interest</td>
+            <td style="padding:5px 2px;vertical-align:top;">:</td>
+            <td style="padding:5px 4px;vertical-align:top;">
+              <div style="margin-bottom:6px;">Detail as below:</div>
+              ${interestDetailBlocksHtml}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Pool Location</td>
+            <td style="padding:5px 2px;vertical-align:top;">:</td>
+            <td style="padding:5px 4px;vertical-align:top;">${escapeHtml(poolLoc)}</td>
+          </tr>
+          <tr>
+            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Coverage</td>
+            <td style="padding:5px 2px;vertical-align:top;">:</td>
+            <td style="padding:5px 4px;vertical-align:top;">
+              <div style="margin-bottom:6px;">Detail Coverages and Premium as below:</div>
+              ${coverageDetailBlocksHtml}
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Territorial Limit</td>
+            <td style="padding:5px 2px;vertical-align:top;">:</td>
+            <td style="padding:5px 4px;vertical-align:top;">${terrLimit}</td>
+          </tr>
+          <tr>
+            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Extended Coverage</td>
+            <td style="padding:5px 2px;vertical-align:top;">:</td>
+            <td style="padding:5px 4px;vertical-align:top;">${extLines}</td>
+          </tr>
+          <tr>
+            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Deductible</td>
+            <td style="padding:5px 2px;vertical-align:top;">:</td>
+            <td style="padding:5px 4px;vertical-align:top;">${dedLines}</td>
+          </tr>
+          <tr>
+            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Additional Clauses</td>
+            <td style="padding:5px 2px;vertical-align:top;">:</td>
+            <td style="padding:5px 4px;vertical-align:top;">${clauseLines}</td>
+          </tr>
+          <tr>
+            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Exclude Perils</td>
+            <td style="padding:5px 2px;vertical-align:top;">:</td>
+            <td style="padding:5px 4px;vertical-align:top;">${exclPerils}</td>
+          </tr>
+          <tr>
+            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Premium Rate</td>
+            <td style="padding:5px 2px;vertical-align:top;">:</td>
+            <td style="padding:5px 4px;vertical-align:top;">${premiumRateLinesHtml}</td>
+          </tr>
+          <tr>
+            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Security</td>
+            <td style="padding:5px 2px;vertical-align:top;">:</td>
+            <td style="padding:5px 4px;vertical-align:top;">${securityHtml}</td>
+          </tr>
+          ${brokerageRowHtml}
+          ${discountRowHtml}
+          <tr>
+            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Premium Calculation</td>
+            <td style="padding:5px 2px;vertical-align:top;">:</td>
+            <td style="padding:5px 4px;vertical-align:top;">
+              <div style="margin-bottom:6px;">Premium calculation summarize as below:</div>
+              <table style="width:100%;border-collapse:collapse;table-layout:fixed;border:1px solid #111827;background:rgba(255,255,255,0.92);font-size:12px;">
+                <thead>
+                  <tr style="background:#f1f5f9;">
+                    <th colspan="3" style="padding:4px 8px;border:1px solid #111827;text-align:left;">Premium Calculation</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td style="width:52%;padding:3px 8px;border-left:1px solid #111827;border-right:1px solid #111827;border-top:none;border-bottom:none;">Premium</td>
+                    <td style="width:10%;padding:3px 6px;border:none;text-align:left;">${escapeHtml(currCode)}</td>
+                    <td style="width:38%;padding:3px 8px;border-left:none;border-right:1px solid #111827;border-top:none;border-bottom:none;text-align:right;">${formatSlipCommaDecimal(grossPrem)}</td>
+                  </tr>
+                  ${(showDiscount && discAmt > 0) ? `
+                  <tr>
+                    <td style="width:52%;padding:3px 8px;border-left:1px solid #111827;border-right:1px solid #111827;border-top:none;border-bottom:none;">Discount</td>
+                    <td style="width:10%;padding:3px 6px;border:none;text-align:left;">${escapeHtml(currCode)}</td>
+                    <td style="width:38%;padding:3px 8px;border-left:none;border-right:1px solid #111827;border-top:none;border-bottom:none;text-align:right;">(${formatSlipCommaDecimal(discAmt)})</td>
+                  </tr>
+                  ` : ''}
+                  <tr>
+                    <td style="width:52%;padding:3px 8px;border-left:1px solid #111827;border-right:1px solid #111827;border-top:none;border-bottom:none;">Policy Cost</td>
+                    <td style="width:10%;padding:3px 6px;border:none;text-align:left;">${escapeHtml(currCode)}</td>
+                    <td style="width:38%;padding:3px 8px;border-left:none;border-right:1px solid #111827;border-top:none;border-bottom:none;text-align:right;">${formatSlipCommaDecimal(polFee)}</td>
+                  </tr>
+                  <tr>
+                    <td style="width:52%;padding:3px 8px;border-left:1px solid #111827;border-right:1px solid #111827;border-top:none;border-bottom:1px solid #111827;">Stamp Duty</td>
+                    <td style="width:10%;padding:3px 6px;border:none;border-bottom:1px solid #111827;text-align:left;">${escapeHtml(currCode)}</td>
+                    <td style="width:38%;padding:3px 8px;border-left:none;border-right:1px solid #111827;border-top:none;border-bottom:1px solid #111827;text-align:right;">${formatSlipCommaDecimal(stampDuty)}</td>
+                  </tr>
+                  <tr style="font-weight:bold;">
+                    <td style="width:52%;padding:4px 8px;border:1px solid #111827;">Total Premium Due</td>
+                    <td style="width:10%;padding:4px 6px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:none;border-right:none;text-align:left;">${escapeHtml(currCode)}</td>
+                    <td style="width:38%;padding:4px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:none;border-right:1px solid #111827;text-align:right;">${formatSlipCommaDecimal(totalPremiDue)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </td>
+          </tr>
+        </table>
+
+        <div style="margin-top:36px;padding-top:12px;">
+          <table style="width:100%;border-collapse:collapse;font-size:13px;line-height:1.45;">
+            <tr>
+              <td style="width:44%;padding:0;vertical-align:bottom;">
+                <div style="height:36px;"></div>
+                <div>Confirmed and Accepted by:</div>
+              </td>
+              <td style="width:12%;"></td>
+              <td style="width:44%;padding:0;text-align:center;vertical-align:bottom;">
+                <div>Jakarta, ${escapeHtml(slipDate)}</div>
+                <div>Signed for and behalf of</div>
+              </td>
+            </tr>
+            <tr>
+              <td style="width:44%;padding:0;vertical-align:top;">
+                <div style="height:68px;"></div>
+              </td>
+              <td style="width:12%;"></td>
+              <td style="width:44%;padding:0;text-align:center;vertical-align:top;">
+                <div style="font-weight:bold;text-decoration:underline;margin-top:4px;">PT Sinergi Adi Utama Insurance Brokers</div>
+                <div style="height:48px;"></div>
+              </td>
+            </tr>
+            <tr>
+              <td style="width:44%;padding:0;vertical-align:top;">
+                <div style="border-top:1px solid #111827;padding-top:4px;font-weight:bold;">${confirmedByDisplayName}</div>
+              </td>
+              <td style="width:12%;"></td>
+              <td style="width:44%;padding:0;text-align:center;vertical-align:top;">
+                <div style="border-top:1px solid #111827;padding-top:4px;">Authorized Signatory</div>
+              </td>
+            </tr>
+          </table>
+        </div>
+      </div>
+      <div class="print-inline-footer" style="position:relative;z-index:1;">
+        ${buildPrintFooterHtml()}
+      </div>
+    </div>
+  `;
+}
+
+function openHistoricalSlipWindow(rec, stageMode) {
+  const isPlacing = stageMode === 'INSURER_PLACING';
+  const docTitle = isPlacing ? 'PLACING SLIP' : 'QUOTATION SLIP';
+  const originBase = window.location.origin ? `${window.location.origin}/` : '';
+  const bodyHtml = buildFullSlipDocumentHtml(rec, stageMode);
+  const lhUrl = `assets/letterhead.png?v=${Date.now()}`;
+  const html = `<!DOCTYPE html><html><head><title>${escapeHtml(docTitle)} - ${escapeHtml(rec.reg_no || '-')}</title>
+    ${originBase ? `<base href="${originBase}">` : ''}
+    <style>${buildPrintLetterheadPageCss()}body{font-family:'Times New Roman',Georgia,serif;color:#111827;font-size:13px;line-height:1.45;}</style>
+    </head><body>
+    <img src="${lhUrl}" alt="" class="print-letterhead-page-bg" />
+    <div class="print-page-header-fixed">${buildPrintHeaderHtml()}</div>
+    <div class="print-page-footer-fixed">${buildPrintFooterHtml()}</div>
+    <table class="print-page-frame">
+      <thead><tr><td><div class="print-header-space"></div></td></tr></thead>
+      <tbody><tr><td>${bodyHtml}</td></tr></tbody>
+      <tfoot><tr><td><div class="print-footer-space"></div></td></tr></tfoot>
+    </table>
+    <script>window.onload=function(){window.print();};</script>
+    </body></html>`;
+
+  const w = window.open('', '_blank', 'width=900,height=820');
+  if (!w) {
+    showToast('Pop-up blocked by browser. Please allow pop-ups to preview slip history.', 'error');
+    return;
+  }
+  w.document.write(html);
+  w.document.close();
+}
+
+function openQuotationReadOnlyModal(rec) {
+  const modal = document.getElementById('modal-container');
+  if (!modal || !rec) return;
+  let activeStage = (rec.closing_status === 'Closed' || String(rec.accept_flag || '').toLowerCase() === 'yes')
+    ? 'INSURER_PLACING'
+    : 'CLIENT_QUOTATION';
+
+  const renderModalContent = () => {
+    const isPlacing = activeStage === 'INSURER_PLACING';
+    modal.innerHTML = `
+      <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 overflow-y-auto">
+        <div class="bg-white rounded-xl max-w-5xl w-full shadow-2xl my-6 overflow-hidden">
+          <div class="px-6 py-4 bg-blue-900 text-white flex flex-wrap justify-between items-center gap-2">
+            <div>
+              <div class="text-[11px] uppercase tracking-wider text-sky-200 font-semibold">Full ${isPlacing ? 'Placing Slip' : 'Quotation Slip'} — Read-Only Inquiry</div>
+              <h3 class="text-base font-bold font-mono">${escapeHtml(rec.reg_no || '-')} <span class="text-xs font-normal text-blue-200 ml-2">Policy No: ${escapeHtml(rec.policy_no || '-')}</span></h3>
+            </div>
+            <div class="flex items-center gap-2">
+              <div class="inline-flex rounded-lg bg-blue-950/60 p-0.5 border border-blue-400/30">
+                <button type="button" id="btnRoTabQSlip" class="px-3 py-1 rounded-md text-xs font-semibold transition ${!isPlacing ? 'bg-white text-blue-900' : 'text-blue-100 hover:text-white'}">Quotation Slip</button>
+                <button type="button" id="btnRoTabPSlip" class="px-3 py-1 rounded-md text-xs font-semibold transition ${isPlacing ? 'bg-white text-blue-900' : 'text-blue-100 hover:text-white'}">Placing Slip</button>
+              </div>
+              ${renderStatusBadge(rec.status || 'Not Closed')}
+              <button type="button" id="btnCloseQuotRoX" class="text-white/80 hover:text-white text-2xl font-bold leading-none ml-2">&times;</button>
+            </div>
+          </div>
+
+          <div class="p-4 bg-slate-200 max-h-[76vh] overflow-y-auto">
+            <div id="queriesFullSlipPreview" class="shadow-lg mx-auto">${buildFullSlipDocumentHtml(rec, activeStage)}</div>
+          </div>
+
+          <div class="px-6 py-3.5 bg-slate-50 border-t flex flex-wrap justify-between items-center gap-2">
+            <span class="text-[11px] text-slate-500"><i class="fas fa-lock mr-1"></i>Read-Only Mode — Complete ${isPlacing ? 'Placing Slip' : 'Quotation Slip'} Preview.</span>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" id="btnRoPrintFullSlip" class="px-3.5 py-1.5 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg"><i class="fas fa-print mr-1"></i>Print ${isPlacing ? 'Placing Slip' : 'Quotation Slip'}</button>
+              <button type="button" id="btnCloseQuotRo" class="px-3.5 py-1.5 text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-100 rounded-lg">Close</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const closeRo = () => { modal.innerHTML = ''; };
+    document.getElementById('btnCloseQuotRo').onclick = closeRo;
+    document.getElementById('btnCloseQuotRoX').onclick = closeRo;
+    document.getElementById('btnRoTabQSlip').onclick = () => { activeStage = 'CLIENT_QUOTATION'; renderModalContent(); };
+    document.getElementById('btnRoTabPSlip').onclick = () => { activeStage = 'INSURER_PLACING'; renderModalContent(); };
+    document.getElementById('btnRoPrintFullSlip').onclick = () => openHistoricalSlipWindow(rec, activeStage);
+  };
+
+  renderModalContent();
+}
+
+function openQuotationFormHistoryModal(rec) {
+  const modal = document.getElementById('modal-container');
+  if (!modal || !rec) return;
+
+  const curr = rec.currency_code || 'IDR';
+  const pd = rec.premium_details || {};
+  const wc = rec.wording_clauses || {};
+  const vehicles = Array.isArray(rec.vehicle_breakdown) ? rec.vehicle_breakdown : [];
+  const flatCoverages = Array.isArray(rec.coverage_breakdown) ? rec.coverage_breakdown : [];
+  const insurers = Array.isArray(rec.insurers) ? rec.insurers : [];
+  const installments = Array.isArray(rec.installments) ? rec.installments : [];
+  const attachments = Array.isArray(rec.attachments) ? rec.attachments : [];
+
+  const allCustomers = lookups.customers || [];
+  const findPartnerName = (idVal) => {
+    if (!idVal) return '-';
+    const found = allCustomers.find((c) => String(c.id) === String(idVal));
+    return found ? `${found.customer_code || ''} — ${found.name || ''}`.replace(/^ — /, '') : String(idVal);
+  };
+
+  const getItemCovs = (v, idx) => {
+    if (Array.isArray(v.coverages) && v.coverages.length > 0) return v.coverages;
+    const key = v.object_key || `MOTOR_DTL_${idx + 1}`;
+    const matched = flatCoverages.filter((c) => c.object_key === key);
+    if (matched.length > 0) return matched;
+    if (idx === 0 && flatCoverages.length > 0) return flatCoverages;
+    return [];
+  };
+
+  const grossPrem = Number(pd.gross_premium ?? rec.premium_amount ?? 0);
+  const discPct = Number(pd.discount_pct ?? 0);
+  const discAmt = Number(pd.discount_amount ?? ((grossPrem * discPct) / 100).toFixed(2));
+  const polFee = Number(pd.policy_fee ?? 0);
+  const stampDuty = Number(pd.stamp_duty ?? 0);
+  const totalPremi = Number(pd.total_premi ?? (grossPrem - discAmt + polFee + stampDuty));
+  const brokPct = Number(pd.brokerage_pct ?? 0);
+  const brokAmt = Number(pd.brokerage_amount ?? (((grossPrem - discAmt) * brokPct) / 100).toFixed(2));
+  const pphPct = Number(pd.pph_pct ?? 0);
+  const ppnPct = Number(pd.ppn_pct ?? 0);
+  const netToIns = Number(pd.net_to_insurer ?? (grossPrem - discAmt - brokAmt));
+
+  const roInput = (label, val, mono = false) => `
+    <div>
+      <label class="block text-[11px] font-semibold text-slate-600 mb-1">${escapeHtml(label)}</label>
+      <input type="text" readonly value="${escapeHtml(val === null || val === undefined || val === '' ? '-' : String(val))}" class="form-input bg-slate-50 text-slate-800 text-xs py-1.5 ${mono ? 'font-mono' : ''}" />
+    </div>
+  `;
+
+  const roTextarea = (label, val, rows = 3) => `
+    <div>
+      <label class="block text-[11px] font-semibold text-slate-600 mb-1">${escapeHtml(label)}</label>
+      <textarea readonly rows="${rows}" class="form-input bg-slate-50 text-slate-800 text-xs py-1.5">${escapeHtml(val === null || val === undefined || val === '' ? '-' : String(val))}</textarea>
+    </div>
+  `;
+
+  modal.innerHTML = `
+    <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 overflow-y-auto">
+      <div class="bg-white rounded-xl max-w-6xl w-full shadow-2xl my-6 overflow-hidden">
+        <div class="px-6 py-4 bg-blue-900 text-white flex flex-wrap justify-between items-center gap-2">
+          <div>
+            <div class="text-[11px] uppercase tracking-wider text-sky-200 font-semibold">Quotation Registration Form History — Read-Only</div>
+            <h3 class="text-base font-bold font-mono">${escapeHtml(rec.reg_no || '-')} <span class="text-xs font-normal text-blue-200 ml-2">Policy No: ${escapeHtml(rec.policy_no || '-')}</span></h3>
+          </div>
+          <div class="flex items-center gap-2">
+            ${renderStatusBadge(rec.status || 'Closed')}
+            <button type="button" id="btnCloseQuotHistX" class="text-white/80 hover:text-white text-2xl font-bold leading-none ml-2">&times;</button>
+          </div>
+        </div>
+
+        <div class="px-6 pt-4 pb-2 bg-slate-50 border-b flex flex-wrap gap-1.5" role="tablist">
+          <button type="button" class="qh-tab-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-700 text-white" data-qh-tab="qh-tab-risk">1. Risk</button>
+          <button type="button" class="qh-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-blue-50" data-qh-tab="qh-tab-insurance">2. Insurance</button>
+          <button type="button" class="qh-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-blue-50" data-qh-tab="qh-tab-installment">3. Installment</button>
+          <button type="button" class="qh-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-blue-50" data-qh-tab="qh-tab-wordquot">4. Word Quot.</button>
+          <button type="button" class="qh-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-blue-50" data-qh-tab="qh-tab-attachment">5. Attachment</button>
+          <button type="button" class="qh-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-blue-50" data-qh-tab="qh-tab-quotclient">6. Quot. Client</button>
+          <button type="button" class="qh-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-blue-50" data-qh-tab="qh-tab-closing">7. Closing</button>
+          <button type="button" class="qh-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-blue-50" data-qh-tab="qh-tab-audit">8. Audit Info</button>
+        </div>
+
+        <div class="p-6 max-h-[68vh] overflow-y-auto text-xs space-y-5">
+          <!-- TAB 1: RISK -->
+          <div id="qh-tab-risk" class="qh-tab-panel space-y-5">
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              ${roInput('Type Ins.', rec.type_ins || 'GI')}
+              ${roInput('COB', `${rec.cob_code || ''} ${rec.cob_name ? `— ${rec.cob_name}` : ''}`.trim() || '-')}
+              ${roInput('Sub COB', `${rec.sub_cob_code || ''} ${rec.sub_cob_name ? `— ${rec.sub_cob_name}` : ''}`.trim() || '-')}
+              ${roInput('Quotation Year', rec.quotation_year || '-', true)}
+              ${roInput('Endors', rec.endors || '-')}
+              ${roInput('Reg No', rec.reg_no || '-', true)}
+              ${roInput('Client (The Insured)', `${rec.client_code ? `${rec.client_code} — ` : ''}${rec.client_name || '-'}`)}
+              ${roInput('QQ', rec.client_qq || '-')}
+              ${roInput('Marketing', findPartnerName(rec.marketing_id))}
+              ${roInput('Agent', findPartnerName(rec.agent_id))}
+              ${roInput('Payment Type', rec.payment_type || 'Direct')}
+              ${roInput('Currency', curr, true)}
+              ${roInput('Period From (Inception)', String(rec.inception_date || '-').slice(0, 10), true)}
+              ${roInput('Period To (Expiry)', String(rec.expiry_date || '-').slice(0, 10), true)}
+              ${roInput('Effective Date', String(rec.effective_date || '-').slice(0, 10), true)}
+              ${roInput('Total Sum Insured (TSI)', formatCurrency(rec.tsi_amount || 0, curr), true)}
+              ${roInput('Premium', formatCurrency(rec.premium_amount || 0, curr), true)}
+              ${roInput('Rate (%) / Rate Type', `${formatEnglishDecimal(rec.rate_pct || 0)}% (${rec.rate_type || 'Flat'})`, true)}
+            </div>
+            ${roTextarea('Address / Pool Location', rec.address || '-', 2)}
+
+            <div class="border border-slate-200 rounded-lg overflow-hidden">
+              <div class="bg-slate-50 px-4 py-2 font-bold text-blue-900 border-b"><i class="fas fa-car mr-1.5"></i>Insured Object & Coverage Breakdown (${vehicles.length} item)</div>
+              <div class="p-3 space-y-3">
+                ${vehicles.length === 0 ? '<p class="text-slate-400">No insured object breakdown recorded.</p>' : vehicles.map((v, idx) => {
+                  const covs = getItemCovs(v, idx);
+                  return `
+                    <div class="border border-slate-200 rounded-lg p-3 bg-slate-50/60 space-y-2">
+                      <div class="flex flex-wrap justify-between items-center gap-2 border-b border-slate-200 pb-1.5">
+                        <span class="font-bold text-blue-900">Item #${idx + 1}: ${escapeHtml(formatInsuredInterestSummary(v) || '-')}</span>
+                        <span class="font-mono font-bold text-slate-800">TSI: ${formatCurrency(parseFormattedNumber(v.sum_insured), curr)}</span>
+                      </div>
+                      <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-[11px] text-slate-700">
+                        <div><strong>Plate:</strong> ${escapeHtml(v.plate_number || '-')}</div>
+                        <div><strong>Brand / Model:</strong> ${escapeHtml(v.brand_name || '-')} / ${escapeHtml(v.model_name || '-')}</div>
+                        <div><strong>Type / Year:</strong> ${escapeHtml(v.type_name || '-')} (${escapeHtml(v.manufacture_year || '-')})</div>
+                        <div><strong>Region:</strong> ${escapeHtml(formatRegionDisplayLabel(v.region_code))}</div>
+                        <div><strong>Chassis:</strong> ${escapeHtml(v.chassis_number || '-')}</div>
+                        <div><strong>Engine:</strong> ${escapeHtml(v.engine_number || '-')}</div>
+                        <div class="col-span-2"><strong>Inspection Notes:</strong> ${escapeHtml(v.inspection_notes || '-')}</div>
+                      </div>
+                      ${covs.length > 0 ? `
+                        <table class="min-w-full border border-slate-200 bg-white text-[11px]">
+                          <thead class="bg-slate-100">
+                            <tr>
+                              <th class="px-2.5 py-1 text-left">Coverage</th>
+                              <th class="px-2.5 py-1 text-right">Rate (%)</th>
+                              <th class="px-2.5 py-1 text-right">Premium</th>
+                            </tr>
+                          </thead>
+                          <tbody class="divide-y divide-slate-100">
+                            ${covs.map((c) => {
+                              const cPrem = c.premium !== undefined && c.premium !== null && String(c.premium).trim() !== ''
+                                ? parseFormattedNumber(c.premium)
+                                : (parseFormattedNumber(v.sum_insured) * parseFormattedNumber(c.rate)) / 100;
+                              return `
+                                <tr>
+                                  <td class="px-2.5 py-1">${escapeHtml(c.coverage_opt || c.coverage_name || c.name || '-')}</td>
+                                  <td class="px-2.5 py-1 text-right font-mono">${formatEnglishDecimal(parseFormattedNumber(c.rate))}%</td>
+                                  <td class="px-2.5 py-1 text-right font-mono">${formatCurrency(cPrem, curr)}</td>
+                                </tr>
+                              `;
+                            }).join('')}
+                          </tbody>
+                        </table>
+                      ` : ''}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: INSURANCE -->
+          <div id="qh-tab-insurance" class="qh-tab-panel hidden space-y-4">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              ${roInput('Co-Insurance', rec.co_insurance || 'No')}
+              ${roInput('Gross Premium', formatCurrency(grossPrem, curr), true)}
+              ${roInput('Discount (%) / Amount', `${formatEnglishDecimal(discPct)}% / ${formatCurrency(discAmt, curr)}`, true)}
+              ${roInput('Policy Cost', formatCurrency(polFee, curr), true)}
+              ${roInput('Stamp Duty', formatCurrency(stampDuty, curr), true)}
+              ${roInput('Total Premium Due', formatCurrency(totalPremi, curr), true)}
+              ${roInput('Brokerage (%) / Amount', `${formatEnglishDecimal(brokPct)}% / ${formatCurrency(brokAmt, curr)}`, true)}
+              ${roInput('PPh (%) / PPN (%)', `${formatEnglishDecimal(pphPct)}% / ${formatEnglishDecimal(ppnPct)}%`, true)}
+              ${roInput('Net to Insurer', formatCurrency(netToIns, curr), true)}
+            </div>
+            <div class="border border-slate-200 rounded-lg overflow-hidden">
+              <div class="bg-slate-50 px-4 py-2 font-bold text-blue-900 border-b">Security / Insurance Companies (${insurers.length})</div>
+              <div class="p-3">
+                ${insurers.length === 0 ? '<p class="text-slate-400">No insurer data recorded.</p>' : `
+                  <table class="min-w-full divide-y divide-slate-200 border text-xs">
+                    <thead class="bg-slate-50">
+                      <tr>
+                        <th class="px-3 py-2 text-left">No</th>
+                        <th class="px-3 py-2 text-left">Insurer Name</th>
+                        <th class="px-3 py-2 text-left">Role</th>
+                        <th class="px-3 py-2 text-right">Share (%)</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                      ${insurers.map((ins, i) => `
+                        <tr>
+                          <td class="px-3 py-2">${i + 1}</td>
+                          <td class="px-3 py-2 font-semibold">${escapeHtml(ins.insurer_name || 'Insurer')}</td>
+                          <td class="px-3 py-2">${insurers.length > 1 ? (i === 0 ? 'Leader' : 'Member') : 'Single Insurer'}</td>
+                          <td class="px-3 py-2 text-right font-mono">${formatEnglishDecimal(ins.share_pct ?? 100)}%</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                `}
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 3: INSTALLMENT -->
+          <div id="qh-tab-installment" class="qh-tab-panel hidden space-y-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              ${roInput('WPC Client', String(rec.wpc_client || '-').slice(0, 10), true)}
+              ${roInput('WPC Insurance', String(rec.wpc_insurance || '-').slice(0, 10), true)}
+            </div>
+            <div class="border border-slate-200 rounded-lg overflow-hidden">
+              <div class="bg-slate-50 px-4 py-2 font-bold text-blue-900 border-b">Installment Schedule (${installments.length})</div>
+              <div class="p-3">
+                ${installments.length === 0 ? '<p class="text-slate-400">No installment schedule recorded.</p>' : `
+                  <table class="min-w-full divide-y divide-slate-200 border text-xs">
+                    <thead class="bg-slate-50">
+                      <tr>
+                        <th class="px-3 py-2 text-left">No</th>
+                        <th class="px-3 py-2 text-left">Installment Label</th>
+                        <th class="px-3 py-2 text-left">Due Date</th>
+                        <th class="px-3 py-2 text-right">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                      ${installments.map((inst, i) => `
+                        <tr>
+                          <td class="px-3 py-2">${i + 1}</td>
+                          <td class="px-3 py-2 font-medium">${escapeHtml(inst.label || `Installment #${i + 1}`)}</td>
+                          <td class="px-3 py-2 font-mono">${String(inst.due_date || '-').slice(0, 10)}</td>
+                          <td class="px-3 py-2 text-right font-mono">${formatCurrency(parseFormattedNumber(inst.amount), curr)}</td>
+                        </tr>
+                      `).join('')}
+                    </tbody>
+                  </table>
+                `}
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 4: WORD QUOT -->
+          <div id="qh-tab-wordquot" class="qh-tab-panel hidden space-y-3.5">
+            ${roInput('Territorial Limit', wc.territorial_limit || wc.territorial || 'Indonesia')}
+            ${roTextarea('Extended Coverage', wc.extended_coverage || '-', 3)}
+            ${roTextarea('Deductible', wc.deductible || '-', 3)}
+            ${roTextarea('Additional Clauses', wc.additional_clauses || '-', 4)}
+            ${roTextarea('Exclude Perils', wc.exclude_perils || '-', 2)}
+          </div>
+
+          <!-- TAB 5: ATTACHMENT -->
+          <div id="qh-tab-attachment" class="qh-tab-panel hidden space-y-3">
+            ${attachments.length === 0 ? '<p class="text-slate-400">No attachments recorded for this quotation.</p>' : `
+              <table class="min-w-full divide-y divide-slate-200 border text-xs">
+                <thead class="bg-slate-50">
+                  <tr>
+                    <th class="px-3 py-2 text-left">No</th>
+                    <th class="px-3 py-2 text-left">File / Document Name</th>
+                    <th class="px-3 py-2 text-left">Note / Type</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${attachments.map((att, i) => `
+                    <tr>
+                      <td class="px-3 py-2">${i + 1}</td>
+                      <td class="px-3 py-2 font-semibold">${escapeHtml(att.name || att.file_name || 'Document')}</td>
+                      <td class="px-3 py-2 text-slate-600">${escapeHtml(att.type || att.note || '-')}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            `}
+          </div>
+
+          <!-- TAB 6: QUOT CLIENT -->
+          <div id="qh-tab-quotclient" class="qh-tab-panel hidden space-y-3.5">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              ${roInput('Client Accept', rec.accept_flag || '-')}
+              ${roInput('Insurer Approval', pd.insurer_approval || 'Approved')}
+              ${roInput('Quotation Late', computeQuotationAgeText(rec.created_at, rec.status, rec.closed_at), true)}
+            </div>
+            <div class="p-3 bg-blue-50 border border-blue-200 rounded-lg text-blue-900">
+              Use the <strong>Quotation Slip</strong> or <strong>Placing Slip</strong> buttons below to inspect or print the full formatted slip document.
+            </div>
+          </div>
+
+          <!-- TAB 7: CLOSING -->
+          <div id="qh-tab-closing" class="qh-tab-panel hidden space-y-3.5">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              ${roInput('Policy No.', rec.policy_no || '-', true)}
+              ${roInput('Closing Status', rec.closing_status || 'Closed')}
+              ${roInput('Status', rec.status || 'Closed')}
+              ${roInput('Endors Nota', rec.endors_nota || '-')}
+              ${roInput('Debit Note (Client)', rec.dn_number || '-', true)}
+              ${roInput('Credit Note (Insurer)', rec.cn_number || '-', true)}
+            </div>
+          </div>
+
+          <!-- TAB 8: AUDIT INFO -->
+          <div id="qh-tab-audit" class="qh-tab-panel hidden space-y-3.5">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              ${roInput('Version No.', `v${rec.version_no || 1}`, true)}
+              ${roInput('User Entry', rec.user_entry_name || '-')}
+              ${roInput('Created At', rec.created_at ? new Date(rec.created_at).toLocaleString('id-ID') : '-', true)}
+              ${roInput('User Update', rec.user_update_name || '-')}
+              ${roInput('User Close', rec.user_close_name || '-')}
+              ${roInput('Closed At', rec.closed_at ? new Date(rec.closed_at).toLocaleString('id-ID') : '-', true)}
+            </div>
+          </div>
+        </div>
+
+        <div class="px-6 py-3.5 bg-slate-50 border-t flex flex-wrap justify-between items-center gap-2">
+          <span class="text-[11px] text-slate-500"><i class="fas fa-lock mr-1"></i>Read-Only Quotation Registration History — Data cannot be modified here.</span>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="btnQhOpenQSlip" class="px-3 py-1.5 text-xs font-semibold bg-blue-700 hover:bg-blue-800 text-white rounded-lg"><i class="fas fa-file-alt mr-1"></i>Quotation Slip</button>
+            <button type="button" id="btnQhOpenPSlip" class="px-3 py-1.5 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg"><i class="fas fa-file-signature mr-1"></i>Placing Slip</button>
+            <button type="button" id="btnCloseQuotHist" class="px-3.5 py-1.5 text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-100 rounded-lg">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const closeHist = () => { modal.innerHTML = ''; };
+  document.getElementById('btnCloseQuotHist').onclick = closeHist;
+  document.getElementById('btnCloseQuotHistX').onclick = closeHist;
+  document.getElementById('btnQhOpenQSlip').onclick = () => openHistoricalSlipWindow(rec, 'CLIENT_QUOTATION');
+  document.getElementById('btnQhOpenPSlip').onclick = () => openHistoricalSlipWindow(rec, 'INSURER_PLACING');
+
+  const tabButtons = Array.from(modal.querySelectorAll('.qh-tab-btn'));
+  const tabPanels = Array.from(modal.querySelectorAll('.qh-tab-panel'));
+  tabButtons.forEach((btn) => {
+    btn.onclick = () => {
+      const target = btn.dataset.qhTab;
+      tabPanels.forEach((p) => p.classList.toggle('hidden', p.id !== target));
+      tabButtons.forEach((b) => {
+        const active = b.dataset.qhTab === target;
+        b.className = active
+          ? 'qh-tab-btn px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-700 text-white'
+          : 'qh-tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-200 hover:bg-blue-50';
+      });
+    };
+  });
+}
+
 async function renderTxnQueriesView(container) {
-  const [{ data: risks }, { data: quots }, { data: policies }] = await Promise.all([
+  const [{ data: risks }, { data: quots }, { data: policies }, allQuotRes] = await Promise.all([
     apiRequest('/underwriting/risks'),
     apiRequest('/underwriting/quotations'),
     apiRequest('/underwriting/policies'),
+    apiRequest(`/master/quotation-records?page=1&limit=100&status_filter=ALL_ACTIVE&_ts=${Date.now()}`, { cache: 'no-store' }).catch(() => ({ data: [] })),
   ]);
+  const allQuotRecords = allQuotRes.data || [];
+  const closedQuotRecords = allQuotRecords.filter((q) => q.closing_status === 'Closed' && q.status === 'Closed');
+  const notClosedCount = allQuotRecords.filter((q) => String(q.status || '').toLowerCase() === 'not closed').length;
+  const reOpenCount = allQuotRecords.filter((q) => String(q.status || '').toLowerCase() === 're open').length;
+
+  const formatClientWithQq = (nameVal, qqVal) => {
+    const base = String(nameVal || '').trim() || '-';
+    const qq = String(qqVal || '').trim();
+    if (qq && qq !== '-') return `${base} QQ ${qq}`;
+    return base;
+  };
 
   container.innerHTML = `
     <div class="mb-6">
       <div class="flex flex-wrap justify-between items-center gap-3">
         <div>
           <h1 class="text-2xl font-bold text-gray-800">Transactions — Queries (Risk & Portfolio Inquiry)</h1>
-          <p class="text-gray-600 text-sm">Pencarian dan penelusuran terpadu data Risiko (Motor & Property), Quotation, dan Polis aktif.</p>
+          <p class="text-gray-600 text-sm">Unified read-only inquiry across all Quotations (Closed, Not Closed, Re Open) and Production Records.</p>
         </div>
         <div class="flex gap-2">
           <button type="button" data-goto="risk_motor_form" class="txn-nav btn-secondary text-xs"><i class="fas fa-car mr-1 text-blue-600"></i>+ Motor Risk</button>
@@ -6289,41 +7336,126 @@ async function renderTxnQueriesView(container) {
     </div>
 
     <div class="health-grid mb-6">
-      <div class="health-card"><p class="health-label">Total Risks</p><p class="health-value">${risks.length}</p></div>
-      <div class="health-card"><p class="health-label">Total Quotations</p><p class="health-value">${quots.length}</p></div>
-      <div class="health-card"><p class="health-label">Total Policies</p><p class="health-value">${policies.length}</p></div>
-      <div class="health-card"><p class="health-label">Motor Risks</p><p class="health-value">${risks.filter((r) => r.lob_code === 'MOTOR').length}</p></div>
-      <div class="health-card"><p class="health-label">Property Risks</p><p class="health-value">${risks.filter((r) => r.lob_code === 'PROPERTY').length}</p></div>
+      <div class="health-card"><p class="health-label">Total Quotations</p><p class="health-value">${allQuotRecords.length}</p></div>
+      <div class="health-card"><p class="health-label">Closed</p><p class="health-value">${closedQuotRecords.length}</p></div>
+      <div class="health-card"><p class="health-label">Not Closed</p><p class="health-value">${notClosedCount}</p></div>
+      <div class="health-card"><p class="health-label">Re Open</p><p class="health-value">${reOpenCount}</p></div>
+      <div class="health-card"><p class="health-label">Legacy Risks / Policies</p><p class="health-value">${risks.length} / ${policies.length}</p></div>
     </div>
 
     <div class="bg-white rounded-lg shadow overflow-hidden">
       <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
-        <h3 class="font-bold text-gray-800"><i class="fas fa-search mr-2 text-blue-600"></i>Risk Register & Document Inquiry</h3>
-        <input type="text" id="txnQuerySearch" class="form-input sm:w-72" placeholder="Cari No. Risiko / Tertanggung / LoB...">
+        <div class="flex items-center gap-2.5">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-search mr-2 text-blue-600"></i>Risk Register & Document Inquiry</h3>
+          <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200"><i class="fas fa-lock mr-1"></i>Read-Only</span>
+          <span id="txnQueryCount" class="text-xs font-semibold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full">${allQuotRecords.length} Records</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <select id="txnQueryStatusFilter" class="form-input py-1.5 text-xs sm:w-36">
+            <option value="">All Status</option>
+            <option value="closed">Closed</option>
+            <option value="not closed">Not Closed</option>
+            <option value="re open">Re Open</option>
+          </select>
+          <div class="relative flex-1 sm:w-72">
+            <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+            <input type="text" id="txnQuerySearch" class="form-input pl-8 pr-8 py-1.5 text-xs w-full" placeholder="Search Policy No., Reg No., Client, COB...">
+            <button type="button" id="txnQuerySearchClear" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs" title="Clear search">&times;</button>
+          </div>
+        </div>
       </div>
       <div class="table-responsive">
         <table class="min-w-full divide-y divide-gray-200 text-sm" id="txnQueryTable">
           <thead class="bg-gray-50">
             <tr>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">No. Risiko</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">LoB</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Tertanggung</th>
-              <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Sum Insured (TSI)</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase w-12">No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reg No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Policy No.</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Client</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">COB</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Effective Date</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Quotation Late</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Aksi</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200" id="txnQueryBody">
-            ${risks.length === 0 ? `<tr><td colspan="6" class="px-4 py-6 text-center text-gray-400 text-xs">Belum ada data risiko terdaftar.</td></tr>` : risks.map((r) => `
-              <tr class="hover:bg-slate-50 txn-query-row" data-search="${escapeHtml(`${r.risk_number} ${r.lob_code} ${r.customer_name} ${r.status}`).toLowerCase()}">
-                <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900">${escapeHtml(r.risk_number)}</td>
-                <td class="px-4 py-3 text-xs font-semibold">${escapeHtml(r.lob_code)}</td>
-                <td class="px-4 py-3">${escapeHtml(r.customer_name)}</td>
-                <td class="px-4 py-3 text-right font-mono text-xs tabular-nums">${formatCurrency(r.sum_insured, r.currency_code)}</td>
-                <td class="px-4 py-3">${renderStatusBadge(r.status)}</td>
-                <td class="px-4 py-3"><button type="button" data-id="${r.id}" class="btn-detail-risk text-xs font-semibold text-blue-700 hover:underline"><i class="fas fa-folder-open mr-1"></i>Detail & Dokumen</button></td>
+            ${allQuotRecords.length === 0 ? `<tr><td colspan="9" class="px-4 py-6 text-center text-gray-400 text-xs">No quotation records found.</td></tr>` : allQuotRecords.map((q, idx) => {
+              const clientDisplay = formatClientWithQq(q.client_name, q.client_qq);
+              const statusNorm = String(q.status || 'Not Closed').trim().toLowerCase();
+              return `
+                <tr class="hover:bg-slate-50 txn-query-row" data-status="${escapeHtml(statusNorm)}" data-search="${escapeHtml(`${q.reg_no || ''} ${q.policy_no || ''} ${clientDisplay} ${q.cob_name || ''} ${q.cob_code || ''} ${q.status || ''} ${q.dn_number || ''} ${q.cn_number || ''}`).toLowerCase()}">
+                  <td class="px-4 py-3 text-xs text-slate-500 tabular-nums">${idx + 1}</td>
+                  <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">${escapeHtml(q.reg_no || '-')}</td>
+                  <td class="px-4 py-3 font-mono text-xs font-semibold text-emerald-800 whitespace-nowrap">${escapeHtml(q.policy_no || '-')}</td>
+                  <td class="px-4 py-3 font-semibold text-slate-800 text-xs">${escapeHtml(clientDisplay)}</td>
+                  <td class="px-4 py-3 text-xs text-slate-700">${escapeHtml(q.cob_name || q.cob_code || '-')}</td>
+                  <td class="px-4 py-3 font-mono text-xs whitespace-nowrap">${String(q.effective_date || '-').slice(0, 10)}</td>
+                  <td class="px-4 py-3 font-mono text-xs text-amber-800 font-semibold whitespace-nowrap">${escapeHtml(computeQuotationAgeText(q.created_at, q.status, q.closed_at))}</td>
+                  <td class="px-4 py-3">${renderStatusBadge(q.status || 'Not Closed')}</td>
+                  <td class="px-4 py-3 text-xs whitespace-nowrap">
+                    <button type="button" data-view-quot-ro="${q.id}" class="btn-view-quot-ro text-blue-700 hover:underline font-semibold">
+                      <i class="fas fa-eye mr-1"></i>View
+                    </button>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+            <tr id="txnQueryNoMatchRow" class="hidden"><td colspan="9" class="px-4 py-6 text-center text-gray-400 text-xs">No matching quotation records found.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-lg shadow overflow-hidden mt-6">
+      <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
+        <div class="flex items-center gap-2.5">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-check-double mr-2 text-emerald-600"></i>Closed Quotations (Production Records)</h3>
+          <span id="txnClosedQueryCount" class="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full">Total Production: ${closedQuotRecords.length}</span>
+        </div>
+        <div class="relative w-full sm:w-80">
+          <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+          <input type="text" id="txnClosedQuerySearch" class="form-input pl-8 pr-8 py-1.5 text-xs w-full" placeholder="Search Reg No., Policy No., Client, DN, CN...">
+          <button type="button" id="txnClosedQuerySearchClear" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs" title="Clear search">&times;</button>
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="min-w-full divide-y divide-gray-200 text-xs" id="txnClosedQueryTable">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Reg No.</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Policy No.</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Client</th>
+              <th class="px-4 py-3 text-right font-medium text-gray-500 uppercase">TSI</th>
+              <th class="px-4 py-3 text-right font-medium text-gray-500 uppercase">Premium</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Debit Note (Client)</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Credit Note (Insurer)</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Status</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Slip History</th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-gray-200" id="txnClosedQueryBody">
+            ${closedQuotRecords.length === 0 ? `<tr><td colspan="9" class="px-4 py-6 text-center text-gray-400">No closed quotations recorded as production yet.</td></tr>` : closedQuotRecords.map((cq) => `
+              <tr class="hover:bg-slate-50 txn-closed-query-row" data-search="${escapeHtml(`${cq.reg_no} ${cq.policy_no || ''} ${cq.client_name || ''} ${cq.client_qq || ''} ${cq.cob_name || ''} ${cq.cob_code || ''} ${cq.dn_number || ''} ${cq.cn_number || ''}`).toLowerCase()}">
+                <td class="px-4 py-3 font-mono font-bold whitespace-nowrap">
+                  <button type="button" data-closed-reg-id="${cq.id}" class="btn-closed-reg-history text-blue-800 hover:text-blue-600 hover:underline text-left font-mono font-bold" title="View Quotation Registration Form History">
+                    <i class="fas fa-history mr-1 text-[10px] text-blue-500"></i>${escapeHtml(cq.reg_no)}
+                  </button>
+                </td>
+                <td class="px-4 py-3 font-mono font-semibold text-emerald-800 whitespace-nowrap">${escapeHtml(cq.policy_no || '-')}</td>
+                <td class="px-4 py-3">${escapeHtml(formatClientWithQq(cq.client_name, cq.client_qq))}</td>
+                <td class="px-4 py-3 text-right font-mono tabular-nums">${formatCurrency(cq.tsi_amount, cq.currency_code)}</td>
+                <td class="px-4 py-3 text-right font-mono tabular-nums">${formatCurrency(cq.premium_amount, cq.currency_code)}</td>
+                <td class="px-4 py-3 font-mono text-blue-800 whitespace-nowrap">${escapeHtml(cq.dn_number || '-')}</td>
+                <td class="px-4 py-3 font-mono text-indigo-800 whitespace-nowrap">${escapeHtml(cq.cn_number || '-')}</td>
+                <td class="px-4 py-3">${renderStatusBadge('Closed')}</td>
+                <td class="px-4 py-3 space-x-1.5 whitespace-nowrap">
+                  <button type="button" data-hist-qslip="${cq.id}" class="btn-hist-qslip text-blue-700 hover:underline font-semibold"><i class="fas fa-file-alt mr-0.5"></i>Quotation Slip</button>
+                  <button type="button" data-hist-pslip="${cq.id}" class="btn-hist-pslip text-emerald-700 hover:underline font-semibold"><i class="fas fa-file-signature mr-0.5"></i>Placing Slip</button>
+                </td>
               </tr>
             `).join('')}
+            <tr id="txnClosedQueryNoMatchRow" class="hidden"><td colspan="9" class="px-4 py-6 text-center text-gray-400">No matching Closed Quotations found.</td></tr>
           </tbody>
         </table>
       </div>
@@ -6333,15 +7465,102 @@ async function renderTxnQueriesView(container) {
   document.querySelectorAll('.txn-nav').forEach((btn) => {
     btn.onclick = () => { activeView = btn.dataset.goto; renderUnderwritingShell(); loadActiveView(); };
   });
-  document.querySelectorAll('.btn-detail-risk').forEach((btn) => {
-    btn.onclick = () => openRiskDetailModal(btn.dataset.id);
+  document.querySelectorAll('.btn-view-quot-ro').forEach((btn) => {
+    btn.onclick = () => {
+      const rec = allQuotRecords.find((x) => String(x.id) === String(btn.dataset.viewQuotRo));
+      if (rec) openQuotationReadOnlyModal(rec);
+    };
   });
-  document.getElementById('txnQuerySearch').oninput = (e) => {
-    const q = e.target.value.trim().toLowerCase();
-    document.querySelectorAll('.txn-query-row').forEach((tr) => {
-      tr.style.display = !q || tr.dataset.search.includes(q) ? '' : 'none';
-    });
+  document.querySelectorAll('.btn-closed-reg-history').forEach((btn) => {
+    btn.onclick = () => {
+      const rec = closedQuotRecords.find((x) => String(x.id) === String(btn.dataset.closedRegId));
+      if (rec) openQuotationFormHistoryModal(rec);
+    };
+  });
+  document.querySelectorAll('.btn-hist-qslip').forEach((btn) => {
+    btn.onclick = () => {
+      const rec = closedQuotRecords.find((x) => String(x.id) === String(btn.dataset.histQslip));
+      if (rec) openHistoricalSlipWindow(rec, 'CLIENT_QUOTATION');
+    };
+  });
+  document.querySelectorAll('.btn-hist-pslip').forEach((btn) => {
+    btn.onclick = () => {
+      const rec = closedQuotRecords.find((x) => String(x.id) === String(btn.dataset.histPslip));
+      if (rec) openHistoricalSlipWindow(rec, 'INSURER_PLACING');
+    };
+  });
+
+  const qSearchInput = document.getElementById('txnQuerySearch');
+  const qSearchClear = document.getElementById('txnQuerySearchClear');
+  const qStatusFilter = document.getElementById('txnQueryStatusFilter');
+  const qCountBadge = document.getElementById('txnQueryCount');
+  const qNoMatchRow = document.getElementById('txnQueryNoMatchRow');
+
+  const applyTxnQueryFilter = () => {
+    const q = qSearchInput ? qSearchInput.value.trim().toLowerCase() : '';
+    const st = qStatusFilter ? qStatusFilter.value.trim().toLowerCase() : '';
+    if (qSearchClear) qSearchClear.classList.toggle('hidden', q.length === 0);
+
+    const rows = Array.from(document.querySelectorAll('.txn-query-row'));
+    let visibleCount = 0;
+    for (const tr of rows) {
+      const matchText = !q || String(tr.dataset.search || '').includes(q);
+      const matchStatus = !st || String(tr.dataset.status || '') === st;
+      const show = matchText && matchStatus;
+      tr.style.display = show ? '' : 'none';
+      if (show) visibleCount += 1;
+    }
+    if (qCountBadge) {
+      qCountBadge.textContent = (q || st) ? `${visibleCount} / ${rows.length} Records` : `${rows.length} Records`;
+    }
+    if (qNoMatchRow) {
+      qNoMatchRow.classList.toggle('hidden', !(rows.length > 0 && visibleCount === 0));
+    }
   };
+
+  if (qSearchInput) qSearchInput.oninput = applyTxnQueryFilter;
+  if (qStatusFilter) qStatusFilter.onchange = applyTxnQueryFilter;
+  if (qSearchClear) {
+    qSearchClear.onclick = () => {
+      qSearchInput.value = '';
+      applyTxnQueryFilter();
+      qSearchInput.focus();
+    };
+  }
+
+  const closedSearchInput = document.getElementById('txnClosedQuerySearch');
+  const closedSearchClear = document.getElementById('txnClosedQuerySearchClear');
+  const closedCountBadge = document.getElementById('txnClosedQueryCount');
+  const closedNoMatchRow = document.getElementById('txnClosedQueryNoMatchRow');
+
+  const applyClosedQueryFilter = () => {
+    const q = closedSearchInput ? closedSearchInput.value.trim().toLowerCase() : '';
+    if (closedSearchClear) closedSearchClear.classList.toggle('hidden', q.length === 0);
+    const rows = Array.from(document.querySelectorAll('.txn-closed-query-row'));
+    let visibleCount = 0;
+    for (const tr of rows) {
+      const show = !q || String(tr.dataset.search || '').includes(q);
+      tr.style.display = show ? '' : 'none';
+      if (show) visibleCount += 1;
+    }
+    if (closedCountBadge) {
+      closedCountBadge.textContent = q
+        ? `Showing ${visibleCount} / ${rows.length} Production`
+        : `Total Production: ${rows.length}`;
+    }
+    if (closedNoMatchRow) {
+      closedNoMatchRow.classList.toggle('hidden', !(rows.length > 0 && visibleCount === 0));
+    }
+  };
+
+  if (closedSearchInput) closedSearchInput.oninput = applyClosedQueryFilter;
+  if (closedSearchClear) {
+    closedSearchClear.onclick = () => {
+      closedSearchInput.value = '';
+      applyClosedQueryFilter();
+      closedSearchInput.focus();
+    };
+  }
 }
 
 // ==================== QUOTATION MANAGEMENT (GIBSYSNET 8 TABS + QUOTATION SLIP PRINT OUTPUT) ====================
@@ -6422,8 +7641,28 @@ let quotObjectRows = [
   },
 ];
 let quotInstallmentRows = [
-  { label: 'Installment #1', due_date: '', amount: 0 },
+  { label: 'Installment 100% premium', due_date: '', amount: 0 },
 ];
+
+function normalizeInstallmentRowLabels(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return [{ label: 'Installment 100% premium', due_date: '', amount: 0 }];
+  }
+  const isDefaultInstLabel = (lbl) => {
+    const s = String(lbl || '').trim();
+    return !s || /^Installment\s*(#\d+|100%\s*premium)$/i.test(s);
+  };
+  if (rows.length === 1) {
+    return [{
+      ...rows[0],
+      label: isDefaultInstLabel(rows[0].label) ? 'Installment 100% premium' : rows[0].label,
+    }];
+  }
+  return rows.map((row, idx) => ({
+    ...row,
+    label: isDefaultInstLabel(row.label) ? `Installment #${idx + 1}` : row.label,
+  }));
+}
 let quotCoinsRows = [];
 let quotAttachments = [];
 
@@ -6456,15 +7695,23 @@ function formatOptionalSumInsured(val) {
   return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-function computeQuotationAgeText(entryDateStr, statusStr) {
-  if (!entryDateStr) return '0 hari';
-  const start = new Date(`${String(entryDateStr).slice(0, 10)}T00:00:00`);
-  if (Number.isNaN(start.getTime())) return '0 hari';
-  const now = new Date();
-  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const diffDays = Math.max(0, Math.floor((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
+function computeQuotationAgeText(quotationCreatedDateStr, statusStr, closedDateStr = null) {
+  if (!quotationCreatedDateStr) return '0 days';
+  const start = new Date(`${String(quotationCreatedDateStr).slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(start.getTime())) return '0 days';
   const isClosed = String(statusStr || '').toLowerCase() === 'closed';
-  return isClosed ? `${diffDays} hari (Closed)` : `${diffDays} hari (Open)`;
+  let end;
+  if (isClosed && closedDateStr) {
+    const parsedClosed = new Date(`${String(closedDateStr).slice(0, 10)}T00:00:00`);
+    end = Number.isNaN(parsedClosed.getTime())
+      ? new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate())
+      : parsedClosed;
+  } else {
+    const now = new Date();
+    end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }
+  const diffDays = Math.max(0, Math.floor((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)));
+  return isClosed ? `${diffDays} days (Closed)` : `${diffDays} days (Open)`;
 }
 
 function addDaysToIsoDate(isoDateStr, daysToAdd) {
@@ -6500,7 +7747,7 @@ function detectMainCoverType(labelOrCode) {
 
 async function renderTxnRegistrationQuotationView(container) {
   const [{ data: rows, meta }, lookupsRes] = await Promise.all([
-    apiRequest(`/master/quotation-records?page=${quotMgmtPage}&limit=15&search=${encodeURIComponent(quotMgmtSearch)}&_ts=${Date.now()}`, { cache: 'no-store' }),
+    apiRequest(`/master/quotation-records?page=${quotMgmtPage}&limit=15&status_filter=OPEN_LIST&search=${encodeURIComponent(quotMgmtSearch)}&_ts=${Date.now()}`, { cache: 'no-store' }),
     apiRequest(`/master/lookups?_ts=${Date.now()}`, { cache: 'no-store' }).catch(() => ({ data: null })),
   ]);
   if (lookupsRes && lookupsRes.data) {
@@ -6768,11 +8015,29 @@ async function renderTxnRegistrationQuotationView(container) {
                     </select>
                   </div>
                   <div>
-                    <label class="form-label" for="accept">Accept</label>
+                    <label class="form-label" for="accept">Accept (Client Approval)</label>
                     <select id="accept" name="accept" class="form-input">
                       <option value="">-- Select --</option>
-                      <option value="Yes">Yes</option>
-                      <option value="No">No</option>
+                      <option value="Yes">Yes (Client Approved)</option>
+                      <option value="No">No (Not Approved)</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="form-label" for="insurerApproval">Insurer Approval (Terms)</label>
+                    <select id="insurerApproval" name="insurer_approval" class="form-input">
+                      <option value="">-- Pending / Not Approved --</option>
+                      <option value="Approved">Approved by Insurer</option>
+                      <option value="Rejected">Rejected / Pending</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="form-label" for="slipStageMode">Slip Stage Mode</label>
+                    <select id="slipStageMode" name="slip_stage_mode" class="form-input">
+                      <option value="INSURER_QUOTATION">1. Quotation Slip (To Insurer)</option>
+                      <option value="CLIENT_QUOTATION">2. Quotation Slip (To Client)</option>
+                      <option value="INSURER_PLACING">3. Placing Slip (To Insurer)</option>
                     </select>
                   </div>
                 </div>
@@ -6833,6 +8098,7 @@ async function renderTxnRegistrationQuotationView(container) {
                     <label class="form-label" for="status">Status <span class="text-red-500">*</span></label>
                     <select id="status" name="status" required class="form-input">
                       <option value="Not Closed" selected>Not Closed</option>
+                      <option value="Re Open">Re Open</option>
                       <option value="Closed">Closed</option>
                     </select>
                   </div>
@@ -7231,13 +8497,21 @@ async function renderTxnRegistrationQuotationView(container) {
           <div id="tab-quotclient" class="quot-tab-panel hidden">
             <div class="flex flex-wrap justify-between items-center gap-2 mb-4">
               <div>
-                <h3 class="text-base font-bold text-gray-800"><i class="fas fa-file-alt mr-2 text-blue-600"></i>Quotation Slip Preview (Motor Vehicle Insurance)</h3>
-                <p class="text-xs text-slate-500">Live preview synced directly with current form inputs & database record.</p>
+                <h3 class="text-base font-bold text-gray-800"><i class="fas fa-file-alt mr-2 text-blue-600"></i>Quotation / Placing Slip Preview (Motor Vehicle Insurance)</h3>
+                <p class="text-xs text-slate-500">Workflow: (1) Quotation Slip to Insurer [+Brokerage] → (2) Insurer Approval → Quotation Slip to Client [No Brokerage, +Discount if any] → (3) Client Accept=Yes → Placing Slip to Insurer [+Brokerage & Discount].</p>
               </div>
-              <button type="button" id="btnPrintSlipInsideTab" class="btn-primary text-xs bg-emerald-700 hover:bg-emerald-800">
-                <i class="fas fa-print mr-1.5"></i> Print / Save Quotation Slip
-              </button>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="slipStageQuickSelect" class="form-input text-xs py-1.5 w-56">
+                  <option value="INSURER_QUOTATION">1. Quotation Slip → Insurer</option>
+                  <option value="CLIENT_QUOTATION">2. Quotation Slip → Client</option>
+                  <option value="INSURER_PLACING">3. Placing Slip → Insurer</option>
+                </select>
+                <button type="button" id="btnPrintSlipInsideTab" class="btn-primary text-xs bg-emerald-700 hover:bg-emerald-800">
+                  <i class="fas fa-print mr-1.5"></i> Print / Save Slip
+                </button>
+              </div>
             </div>
+            <div id="slipWorkflowGuardBanner" class="mb-3 px-4 py-2.5 rounded-lg border text-xs font-medium bg-blue-50 border-blue-200 text-blue-900"></div>
             <div id="quotationSlipPreviewBox" class="border border-slate-300 rounded-lg p-4 bg-slate-100 overflow-x-auto"></div>
           </div>
 
@@ -7331,6 +8605,7 @@ async function renderTxnRegistrationQuotationView(container) {
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Client</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">COB</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Effective Date</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Quotation Late</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
             </tr>
@@ -7348,6 +8623,7 @@ async function renderTxnRegistrationQuotationView(container) {
                   <td class="px-4 py-3 font-semibold text-slate-800">${escapeHtml(q.client_name || '-')}</td>
                   <td class="px-4 py-3 text-xs text-slate-700">${escapeHtml(q.cob_name || q.cob_code || '-')}</td>
                   <td class="px-4 py-3 font-mono text-xs">${String(q.effective_date || '').slice(0, 10)}</td>
+                  <td class="px-4 py-3 font-mono text-xs text-amber-800 font-semibold">${escapeHtml(computeQuotationAgeText(q.created_at, q.status, q.closed_at))}</td>
                   <td class="px-4 py-3">${renderStatusBadge(isAct ? q.status : 'DELETED')}</td>
                   <td class="px-4 py-3 text-xs space-x-2 whitespace-nowrap">
                     <button type="button" data-edit-quot="${q.id}" class="btn-edit-quot text-blue-700 hover:underline font-semibold">Edit</button>
@@ -7423,10 +8699,11 @@ async function renderTxnRegistrationQuotationView(container) {
   }
 
   const refreshQuotationLateField = () => {
-    const entryVal = document.getElementById('entryDate')?.value || todayIso;
+    const createdVal = document.getElementById('entryDate')?.value || todayIso;
     const statusVal = document.getElementById('status')?.value || 'Not Closed';
+    const closedVal = document.getElementById('closeDate')?.value || null;
     const lateEl = document.getElementById('quotationLate');
-    if (lateEl) lateEl.value = computeQuotationAgeText(entryVal, statusVal);
+    if (lateEl) lateEl.value = computeQuotationAgeText(createdVal, statusVal, closedVal);
   };
 
   const periodeEl = document.getElementById('periode');
@@ -7678,14 +8955,7 @@ async function renderTxnRegistrationQuotationView(container) {
       btn.onclick = () => {
         installmentManualEdited = true;
         quotInstallmentRows.splice(Number(btn.dataset.idel), 1);
-        if (quotInstallmentRows.length === 0) {
-          quotInstallmentRows = [{ label: 'Installment #1', due_date: '', amount: 0 }];
-        } else {
-          quotInstallmentRows = quotInstallmentRows.map((row, idx) => ({
-            ...row,
-            label: /^Installment #\d+$/i.test(String(row.label || '').trim()) ? `Installment #${idx + 1}` : row.label,
-          }));
-        }
+        quotInstallmentRows = normalizeInstallmentRowLabels(quotInstallmentRows);
         renderInstallmentRows();
       };
     });
@@ -7694,10 +8964,10 @@ async function renderTxnRegistrationQuotationView(container) {
   const syncDefaultInstallmentToTotalPremium = (totalPremVal, forceSync = false) => {
     if (!forceSync && installmentManualEdited) return;
     if (quotInstallmentRows.length === 0) {
-      quotInstallmentRows = [{ label: 'Installment #1', due_date: '', amount: Number(totalPremVal || 0) }];
+      quotInstallmentRows = [{ label: 'Installment 100% premium', due_date: '', amount: Number(totalPremVal || 0) }];
     } else if (quotInstallmentRows.length === 1) {
-      quotInstallmentRows[0].label = quotInstallmentRows[0].label || 'Installment #1';
       quotInstallmentRows[0].amount = Number(totalPremVal || 0);
+      quotInstallmentRows = normalizeInstallmentRowLabels(quotInstallmentRows);
     }
     renderInstallmentRows();
   };
@@ -8053,7 +9323,7 @@ async function renderTxnRegistrationQuotationView(container) {
           existingOtherMain &&
           ((nextMainType === 'COMP' && existingOtherMain === 'TLO') || (nextMainType === 'TLO' && existingOtherMain === 'COMP'))
         ) {
-          showToast('Jaminan Utama Comprehensive dan TLO tidak dapat dipilih bersamaan pada 1 item.', 'error');
+          showToast('Main covers Comprehensive and TLO cannot be selected together on the same item.', 'error');
           renderCoverageBreakdown();
           return;
         }
@@ -8185,11 +9455,11 @@ async function renderTxnRegistrationQuotationView(container) {
     if (count === 1) {
       const totalSingle = Number((baseNetPremium + extraFirst).toFixed(2));
       const prevRow = quotInstallmentRows[0] || {};
-      quotInstallmentRows = [{
-        label: prevRow.label || 'Installment #1',
+      quotInstallmentRows = normalizeInstallmentRowLabels([{
+        label: prevRow.label || 'Installment 100% premium',
         due_date: prevRow.due_date || '',
         amount: totalSingle,
-      }];
+      }]);
       renderInstallmentRows();
       return;
     }
@@ -8197,7 +9467,7 @@ async function renderTxnRegistrationQuotationView(container) {
     const perPart = Number((baseNetPremium / count).toFixed(2));
     const remainder = Number((baseNetPremium - perPart * count).toFixed(2));
 
-    quotInstallmentRows = quotInstallmentRows.map((row, idx) => {
+    quotInstallmentRows = normalizeInstallmentRowLabels(quotInstallmentRows.map((row, idx) => {
       const isFirst = idx === 0;
       const amt = isFirst
         ? Number((perPart + remainder + extraFirst).toFixed(2))
@@ -8207,22 +9477,23 @@ async function renderTxnRegistrationQuotationView(container) {
         due_date: row.due_date || '',
         amount: amt,
       };
-    });
+    }));
     renderInstallmentRows();
   };
 
   document.getElementById('addInstallmentRow').onclick = () => {
     if (quotInstallmentRows.length >= 12) {
-      showToast('Maksimum installment adalah 12x (Installment #1 s.d. Installment #12).', 'error');
+      showToast('Maksimum installment adalah 12x (Installment #1 to Installment #12).', 'error');
       return;
     }
     installmentManualEdited = true;
     quotInstallmentRows.push({ label: `Installment #${quotInstallmentRows.length + 1}`, due_date: '', amount: 0 });
+    quotInstallmentRows = normalizeInstallmentRowLabels(quotInstallmentRows);
     renderInstallmentRows();
   };
   document.getElementById('autoSplitInstallment').onclick = () => {
     applyAutoSplitInstallment();
-    showToast('Cicilan otomatis dibagi rata; biaya polis & materai dibebankan pada cicilan pertama.');
+    showToast('Installments are split evenly; policy fee and stamp duty are included in the first installment.');
   };
   document.getElementById('distributeInstallment').onclick = () => {
     installmentManualEdited = false;
@@ -8230,7 +9501,7 @@ async function renderTxnRegistrationQuotationView(container) {
     const fallbackPrem = parseFormattedNumber(document.getElementById('insPremi').value || document.getElementById('premium').value || 0);
     const targetAmt = totalPrem > 0 ? totalPrem : fallbackPrem;
     quotInstallmentRows = [
-      { label: 'Installment #1', due_date: '', amount: Number(targetAmt.toFixed(2)) },
+      { label: 'Installment 100% premium', due_date: '', amount: Number(targetAmt.toFixed(2)) },
     ];
     renderInstallmentRows();
   };
@@ -8411,8 +9682,66 @@ async function renderTxnRegistrationQuotationView(container) {
     }
   };
 
-  const buildQuotationSlipHtml = () => {
+  const getSlipStageState = () => {
+    const stageVal = document.getElementById('slipStageMode')?.value
+      || document.getElementById('slipStageQuickSelect')?.value
+      || 'INSURER_QUOTATION';
+    const insurerApprovedVal = String(document.getElementById('insurerApproval')?.value || '').trim();
+    const clientAcceptVal = String(document.getElementById('accept')?.value || '').trim();
+    const isInsurerApproved = insurerApprovedVal === 'Approved';
+    const isClientAccepted = clientAcceptVal === 'Yes';
+    return { stageVal, insurerApprovedVal, clientAcceptVal, isInsurerApproved, isClientAccepted };
+  };
+
+  const validateSlipDispatchAllowed = (targetStage = null) => {
+    const { stageVal, isInsurerApproved, isClientAccepted } = getSlipStageState();
+    const activeStage = targetStage || stageVal;
+    if (activeStage === 'CLIENT_QUOTATION' && !isInsurerApproved) {
+      return {
+        allowed: false,
+        message: 'Quotation Slip to Client cannot be issued before Insurer Approval is set to Approved.',
+      };
+    }
+    if (activeStage === 'INSURER_PLACING' && !isClientAccepted) {
+      return {
+        allowed: false,
+        message: 'Placing Slip cannot be issued to Insurer unless Client Accept is set to Yes.',
+      };
+    }
+    return { allowed: true, message: '' };
+  };
+
+  const updateSlipWorkflowBanner = () => {
+    const banner = document.getElementById('slipWorkflowGuardBanner');
+    if (!banner) return;
+    const { stageVal, isInsurerApproved, isClientAccepted } = getSlipStageState();
+    const check = validateSlipDispatchAllowed(stageVal);
+    if (!check.allowed) {
+      banner.className = 'mb-3 px-4 py-2.5 rounded-lg border text-xs font-semibold bg-red-50 border-red-300 text-red-800';
+      banner.innerHTML = `<i class="fas fa-ban mr-1.5"></i>${escapeHtml(check.message)}`;
+      return;
+    }
+    if (stageVal === 'INSURER_QUOTATION') {
+      banner.className = 'mb-3 px-4 py-2.5 rounded-lg border text-xs font-medium bg-blue-50 border-blue-200 text-blue-900';
+      banner.innerHTML = '<i class="fas fa-file-signature mr-1.5"></i>Stage 1 — <strong>Quotation Slip to Insurer</strong>: Displays full terms & conditions including <strong>Brokerage</strong> (Discount hidden).';
+    } else if (stageVal === 'CLIENT_QUOTATION') {
+      banner.className = 'mb-3 px-4 py-2.5 rounded-lg border text-xs font-medium bg-emerald-50 border-emerald-200 text-emerald-900';
+      banner.innerHTML = '<i class="fas fa-user-check mr-1.5"></i>Stage 2 — <strong>Quotation Slip to Client</strong> (Insurer Approval: <strong>Approved</strong>): Title is <strong>QUOTATION SLIP</strong>, <strong>Brokerage is hidden</strong>, and <strong>Discount is displayed</strong> when applicable.';
+    } else {
+      banner.className = 'mb-3 px-4 py-2.5 rounded-lg border text-xs font-medium bg-amber-50 border-amber-300 text-amber-900';
+      banner.innerHTML = `<i class="fas fa-paper-plane mr-1.5"></i>Stage 3 — <strong>Placing Slip to Insurer</strong> (Client Accept: <strong>Yes</strong>, Insurer Approval: <strong>${escapeHtml(isInsurerApproved ? 'Approved' : 'Pending')}</strong>): Title switches to <strong>PLACING SLIP</strong> and displays <strong>Brokerage</strong> and <strong>Discount</strong> (when applicable).`;
+    }
+  };
+
+  const buildQuotationSlipHtml = (overrideStage = null) => {
     commitActiveVehicleFormToState();
+
+    const { stageVal } = getSlipStageState();
+    const activeStage = overrideStage || stageVal;
+    const isPlacingSlip = activeStage === 'INSURER_PLACING';
+    const showBrokerage = activeStage === 'INSURER_QUOTATION' || activeStage === 'INSURER_PLACING';
+    const showDiscount = activeStage === 'CLIENT_QUOTATION' || activeStage === 'INSURER_PLACING';
+    const slipDocTitle = isPlacingSlip ? 'PLACING SLIP' : 'QUOTATION SLIP';
 
     const regNoVal = document.getElementById('regNo').value || 'AUTO-REG-2026';
     const clientSel = document.getElementById('client');
@@ -8422,6 +9751,25 @@ async function renderTxnRegistrationQuotationView(container) {
     const insuredDisplayName = qqVal && qqVal !== '-'
       ? `${escapeHtml(clientNameRaw)} QQ ${escapeHtml(qqVal)}`
       : escapeHtml(clientNameRaw);
+    const activeInsurerFromTab = (() => {
+      const insSelects = Array.from(document.querySelectorAll('#insuranceTableBody select, [data-insurer-select], #quotInsuranceBody select, select[name="insurer_id"], select[id^="insurer"]'));
+      for (const sel of insSelects) {
+        const opt = sel.selectedOptions && sel.selectedOptions[0];
+        if (opt && opt.value) {
+          const txt = String(opt.textContent || '').replace(/^[A-Z0-9-]+\s+—\s+/, '').trim();
+          if (txt && txt !== '-- Select --') return txt;
+        }
+      }
+      if (typeof quotInsurerRows !== 'undefined' && Array.isArray(quotInsurerRows) && quotInsurerRows.length > 0) {
+        const r = quotInsurerRows[0] || {};
+        const nm = String(r.insurance_name || r.insurer_name || r.name || '').trim();
+        if (nm) return nm;
+      }
+      return '';
+    })();
+    const confirmedByDisplayName = (activeStage === 'INSURER_QUOTATION' || activeStage === 'INSURER_PLACING')
+      ? (activeInsurerFromTab ? escapeHtml(activeInsurerFromTab) : 'Insurance Company')
+      : insuredDisplayName;
 
     const formatSlipPeriodDateEn = (isoStr) => {
       if (!isoStr) return '';
@@ -8491,25 +9839,25 @@ async function renderTxnRegistrationQuotationView(container) {
             const covPrem = (itemTsi * parseFormattedNumber(c.rate)) / 100;
             return `
               <tr>
-                <td style="padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;border-right:1px solid #111827;">${escapeHtml(c.coverage_opt)}</td>
-                <td style="width:10%;padding:3px 6px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;text-align:center;">${escapeHtml(currCode)}.</td>
-                <td style="width:24%;padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-right:1px solid #111827;text-align:right;font-family:'Times New Roman',serif;">${formatSlipCommaDecimal(covPrem)}</td>
+                <td style="width:52%;padding:3px 8px;border-left:1px solid #111827;border-right:1px solid #111827;border-top:none;border-bottom:none;">${escapeHtml(c.coverage_opt)}</td>
+                <td style="width:10%;padding:3px 6px;border:none;text-align:left;font-family:'Times New Roman',serif;">${escapeHtml(currCode)}</td>
+                <td style="width:38%;padding:3px 8px;border-left:none;border-right:1px solid #111827;border-top:none;border-bottom:none;text-align:right;font-family:'Times New Roman',serif;">${formatSlipCommaDecimal(covPrem)}</td>
               </tr>
             `;
           }).join('')
         : `
             <tr>
-              <td style="padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;border-right:1px solid #111827;">As per quotation schedule</td>
-              <td style="width:10%;padding:3px 6px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;text-align:center;">${escapeHtml(currCode)}.</td>
-              <td style="width:24%;padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-right:1px solid #111827;text-align:right;">0,00</td>
+              <td style="width:52%;padding:3px 8px;border-left:1px solid #111827;border-right:1px solid #111827;border-top:none;border-bottom:none;">As per quotation schedule</td>
+              <td style="width:10%;padding:3px 6px;border:none;text-align:left;font-family:'Times New Roman',serif;">${escapeHtml(currCode)}</td>
+              <td style="width:38%;padding:3px 8px;border-left:none;border-right:1px solid #111827;border-top:none;border-bottom:none;text-align:right;font-family:'Times New Roman',serif;">0,00</td>
             </tr>
           `;
       return `
-        <table style="width:100%;border-collapse:collapse;background:rgba(255,255,255,0.92);margin-bottom:10px;font-size:12px;">
+        <table style="width:100%;border-collapse:collapse;table-layout:fixed;border:1px solid #111827;background:rgba(255,255,255,0.92);margin-bottom:10px;font-size:12px;">
           <thead>
             <tr style="background:#f1f5f9;">
-              <th style="padding:4px 8px;border:1px solid #111827;text-align:left;">Item#${itemNo} - Coverage</th>
-              <th colspan="2" style="padding:4px 8px;border:1px solid #111827;text-align:center;">Premium</th>
+              <th style="width:52%;padding:4px 8px;border:1px solid #111827;text-align:center;font-weight:normal;">Item#${itemNo} - Coverage</th>
+              <th colspan="2" style="width:48%;padding:4px 8px;border:1px solid #111827;text-align:center;font-weight:normal;">Premium</th>
             </tr>
           </thead>
           <tbody>${rowsHtml}</tbody>
@@ -8549,7 +9897,9 @@ async function renderTxnRegistrationQuotationView(container) {
     const grossPrem = parseFormattedNumber(document.getElementById('insPremi').value || document.getElementById('premium').value || 0);
     const polFee = parseFormattedNumber(document.getElementById('insBiayaPolis').value || 0);
     const stampDuty = parseFormattedNumber(document.getElementById('insMaterai').value || 0);
-    const discAmt = parseFormattedNumber(document.getElementById('insDiskon').value || 0);
+    const discPctVal = parseFormattedNumber(document.getElementById('insDiskonPct').value || 0);
+    const discAmt = parseFormattedNumber(document.getElementById('insDiskon').value || ((grossPrem * discPctVal) / 100));
+    const brokPctVal = parseFormattedNumber(document.getElementById('insBrokeragePct').value || 0);
     const totalPremiDue = parseFormattedNumber(document.getElementById('insTotalPremi').value || (grossPrem - discAmt + polFee + stampDuty));
 
     const extLines = escapeHtml(document.getElementById('wqExtendedCoverage').value).replace(/\n/g, '<br>');
@@ -8558,15 +9908,36 @@ async function renderTxnRegistrationQuotationView(container) {
     const terrLimit = escapeHtml(document.getElementById('wqTerritorial').value);
     const exclPerils = escapeHtml(document.getElementById('wqExcludePerils').value);
     const slipDate = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
-    const bgUrl = `assets/background_sau.jpg?v=${Date.now()}`;
 
+
+    const brokerageRowHtml = showBrokerage
+      ? `
+            <tr>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Brokerage</td>
+              <td style="padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;vertical-align:top;"><strong>${escapeHtml(formatEnglishDecimal(brokPctVal))}%</strong></td>
+            </tr>
+      `
+      : '';
+
+    const discountRowHtml = (showDiscount && (discPctVal > 0 || discAmt > 0))
+      ? `
+            <tr>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Discount</td>
+              <td style="padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;vertical-align:top;"><strong>${escapeHtml(formatEnglishDecimal(discPctVal))}%</strong></td>
+            </tr>
+      `
+      : '';
+
+    const lhUrl = `assets/letterhead.png?v=${Date.now()}`;
     return `
-      <div id="printableQuotationSlip" style="position:relative;font-family:'Times New Roman',Georgia,serif;color:#111827;max-width:794px;min-height:1123px;margin:0 auto;padding:42px 54px;line-height:1.45;font-size:13px;background-color:#ffffff;background-image:url('${bgUrl}');background-repeat:no-repeat;background-position:top center;background-size:100% 100%;-webkit-print-color-adjust:exact;print-color-adjust:exact;">
+      <div id="printableQuotationSlip" class="print-doc-page-sheet" style="position:relative;z-index:1;font-family:'Times New Roman',Georgia,serif;color:#111827;max-width:794px;min-height:1123px;margin:0 auto;padding:34px 48px;line-height:1.45;font-size:13px;box-sizing:border-box;background-color:#ffffff;background-image:url('${lhUrl}');background-repeat:repeat-y;background-position:top center;background-size:100% 1123px;-webkit-print-color-adjust:exact;print-color-adjust:exact;display:flex;flex-direction:column;justify-content:space-between;">
         <div style="position:relative;z-index:1;">
-          <div style="height:110px;"></div>
+          <div class="print-inline-header">${buildPrintHeaderHtml()}</div>
 
           <div style="text-align:center;margin-bottom:18px;">
-            <div style="font-size:16px;font-weight:bold;text-decoration:underline;letter-spacing:1px;">QUOTATION SLIP</div>
+            <div style="font-size:16px;font-weight:bold;text-decoration:underline;letter-spacing:1px;">${escapeHtml(slipDocTitle)}</div>
             <div style="font-size:12px;margin-top:2px;">No Reg. <strong>${escapeHtml(regNoVal)}</strong></div>
           </div>
 
@@ -8579,7 +9950,7 @@ async function renderTxnRegistrationQuotationView(container) {
             <tr>
               <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Insured Name</td>
               <td style="padding:5px 2px;vertical-align:top;">:</td>
-              <td style="padding:5px 4px;vertical-align:top;"><strong>${insuredDisplayName}</strong> and/or their associated and/or affiliated and/or interrelated and/or subsidiary companies and/or corporations and/or other companies owned / operated / managed / controlled by the aforementioned company (ies) as they now are or may hereinafter be created and/or constituted for their respective rights and interest may appear hereinafter known as the Insured.</td>
+              <td style="padding:5px 4px;vertical-align:top;text-align:justify;text-justify:inter-word;"><strong>${insuredDisplayName}</strong> and/or their associated and/or affiliated and/or interrelated and/or subsidiary companies and/or corporations and/or other companies owned / operated / managed / controlled by the aforementioned company (ies) as they now are or may hereinafter be created and/or constituted for their respective rights and interest may appear hereinafter known as the Insured.</td>
             </tr>
             <tr>
               <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Period of Insurance</td>
@@ -8642,12 +10013,14 @@ async function renderTxnRegistrationQuotationView(container) {
               <td style="padding:5px 2px;vertical-align:top;">:</td>
               <td style="padding:5px 4px;vertical-align:top;">${securityHtml}</td>
             </tr>
+            ${brokerageRowHtml}
+            ${discountRowHtml}
             <tr>
               <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Premium Calculation</td>
               <td style="padding:5px 2px;vertical-align:top;">:</td>
               <td style="padding:5px 4px;vertical-align:top;">
                 <div style="margin-bottom:6px;">Premium calculation summarize as below:</div>
-                <table style="width:100%;border-collapse:collapse;background:rgba(255,255,255,0.92);font-size:12px;">
+                <table style="width:100%;border-collapse:collapse;table-layout:fixed;border:1px solid #111827;background:rgba(255,255,255,0.92);font-size:12px;">
                   <thead>
                     <tr style="background:#f1f5f9;">
                       <th colspan="3" style="padding:4px 8px;border:1px solid #111827;text-align:left;">Premium Calculation</th>
@@ -8655,31 +10028,31 @@ async function renderTxnRegistrationQuotationView(container) {
                   </thead>
                   <tbody>
                     <tr>
-                      <td style="padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;border-right:1px solid #111827;">Premium</td>
-                      <td style="width:10%;padding:3px 6px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;text-align:center;">${escapeHtml(currCode)}.</td>
-                      <td style="width:26%;padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-right:1px solid #111827;text-align:right;">${formatSlipCommaDecimal(grossPrem)}</td>
+                      <td style="width:52%;padding:3px 8px;border-left:1px solid #111827;border-right:1px solid #111827;border-top:none;border-bottom:none;">Premium</td>
+                      <td style="width:10%;padding:3px 6px;border:none;text-align:left;">${escapeHtml(currCode)}</td>
+                      <td style="width:38%;padding:3px 8px;border-left:none;border-right:1px solid #111827;border-top:none;border-bottom:none;text-align:right;">${formatSlipCommaDecimal(grossPrem)}</td>
                     </tr>
-                    ${discAmt > 0 ? `
+                    ${(showDiscount && discAmt > 0) ? `
                     <tr>
-                      <td style="padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;border-right:1px solid #111827;">Discount</td>
-                      <td style="padding:3px 6px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;text-align:center;">${escapeHtml(currCode)}.</td>
-                      <td style="padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-right:1px solid #111827;text-align:right;">${formatSlipCommaDecimal(discAmt)}</td>
+                      <td style="width:52%;padding:3px 8px;border-left:1px solid #111827;border-right:1px solid #111827;border-top:none;border-bottom:none;">Discount</td>
+                      <td style="width:10%;padding:3px 6px;border:none;text-align:left;">${escapeHtml(currCode)}</td>
+                      <td style="width:38%;padding:3px 8px;border-left:none;border-right:1px solid #111827;border-top:none;border-bottom:none;text-align:right;">(${formatSlipCommaDecimal(discAmt)})</td>
                     </tr>
                     ` : ''}
                     <tr>
-                      <td style="padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;border-right:1px solid #111827;">Policy Cost</td>
-                      <td style="padding:3px 6px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;text-align:center;">${escapeHtml(currCode)}.</td>
-                      <td style="padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-right:1px solid #111827;text-align:right;">${formatSlipCommaDecimal(polFee)}</td>
+                      <td style="width:52%;padding:3px 8px;border-left:1px solid #111827;border-right:1px solid #111827;border-top:none;border-bottom:none;">Policy Cost</td>
+                      <td style="width:10%;padding:3px 6px;border:none;text-align:left;">${escapeHtml(currCode)}</td>
+                      <td style="width:38%;padding:3px 8px;border-left:none;border-right:1px solid #111827;border-top:none;border-bottom:none;text-align:right;">${formatSlipCommaDecimal(polFee)}</td>
                     </tr>
                     <tr>
-                      <td style="padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;border-right:1px solid #111827;">Stamp Duty</td>
-                      <td style="padding:3px 6px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;text-align:center;">${escapeHtml(currCode)}.</td>
-                      <td style="padding:3px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-right:1px solid #111827;text-align:right;">${formatSlipCommaDecimal(stampDuty)}</td>
+                      <td style="width:52%;padding:3px 8px;border-left:1px solid #111827;border-right:1px solid #111827;border-top:none;border-bottom:1px solid #111827;">Stamp Duty</td>
+                      <td style="width:10%;padding:3px 6px;border:none;border-bottom:1px solid #111827;text-align:left;">${escapeHtml(currCode)}</td>
+                      <td style="width:38%;padding:3px 8px;border-left:none;border-right:1px solid #111827;border-top:none;border-bottom:1px solid #111827;text-align:right;">${formatSlipCommaDecimal(stampDuty)}</td>
                     </tr>
                     <tr style="font-weight:bold;">
-                      <td style="padding:4px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;border-right:1px solid #111827;">Total Premium Due</td>
-                      <td style="padding:4px 6px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:1px solid #111827;text-align:center;">${escapeHtml(currCode)}.</td>
-                      <td style="padding:4px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-right:1px solid #111827;text-align:right;">${formatSlipCommaDecimal(totalPremiDue)}</td>
+                      <td style="width:52%;padding:4px 8px;border:1px solid #111827;">Total Premium Due</td>
+                      <td style="width:10%;padding:4px 6px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:none;border-right:none;text-align:left;">${escapeHtml(currCode)}</td>
+                      <td style="width:38%;padding:4px 8px;border-top:1px solid #111827;border-bottom:1px solid #111827;border-left:none;border-right:1px solid #111827;text-align:right;">${formatSlipCommaDecimal(totalPremiDue)}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -8687,44 +10060,150 @@ async function renderTxnRegistrationQuotationView(container) {
             </tr>
           </table>
 
-          <div style="display:flex;justify-content:space-between;margin-top:36px;padding-top:12px;">
-            <div style="width:42%;">
-              <div>Confirmed and Accepted by:</div>
-              <div style="height:64px;"></div>
-              <div style="border-top:1px solid #111827;padding-top:4px;font-weight:bold;">${insuredDisplayName}</div>
-            </div>
-            <div style="width:42%;text-align:center;">
-              <div>Jakarta, ${escapeHtml(slipDate)}</div>
-              <div>Signed for and behalf of</div>
-              <div style="font-weight:bold;text-decoration:underline;">PT Sinergi Adi Utama Insurance Brokers</div>
-              <div style="height:52px;"></div>
-              <div style="border-top:1px solid #111827;padding-top:4px;">Authorized Signatory</div>
-            </div>
+          <div style="margin-top:36px;padding-top:12px;">
+            <table style="width:100%;border-collapse:collapse;font-size:13px;line-height:1.45;">
+              <tr>
+                <td style="width:44%;padding:0;vertical-align:bottom;">
+                  <div style="height:36px;"></div>
+                  <div>Confirmed and Accepted by:</div>
+                </td>
+                <td style="width:12%;"></td>
+                <td style="width:44%;padding:0;text-align:center;vertical-align:bottom;">
+                  <div>Jakarta, ${escapeHtml(slipDate)}</div>
+                  <div>Signed for and behalf of</div>
+                </td>
+              </tr>
+              <tr>
+                <td style="width:44%;padding:0;vertical-align:top;">
+                  <div style="height:68px;"></div>
+                </td>
+                <td style="width:12%;"></td>
+                <td style="width:44%;padding:0;text-align:center;vertical-align:top;">
+                  <div style="font-weight:bold;text-decoration:underline;margin-top:4px;">PT Sinergi Adi Utama Insurance Brokers</div>
+                  <div style="height:48px;"></div>
+                </td>
+              </tr>
+              <tr>
+                <td style="width:44%;padding:0;vertical-align:top;">
+                  <div style="border-top:1px solid #111827;padding-top:4px;font-weight:bold;">${confirmedByDisplayName}</div>
+                </td>
+                <td style="width:12%;"></td>
+                <td style="width:44%;padding:0;text-align:center;vertical-align:top;">
+                  <div style="border-top:1px solid #111827;padding-top:4px;">Authorized Signatory</div>
+                </td>
+              </tr>
+            </table>
           </div>
+        </div>
+        <div class="print-inline-footer" style="position:relative;z-index:1;">
+          ${buildPrintFooterHtml()}
         </div>
       </div>
     `;
   };
 
   const renderSlipPreviewFresh = () => {
+    updateSlipWorkflowBanner();
     const box = document.getElementById('quotationSlipPreviewBox');
     if (box) {
       box.innerHTML = '';
+      const check = validateSlipDispatchAllowed();
+      if (!check.allowed) {
+        box.innerHTML = `
+          <div class="p-6 bg-white border border-red-200 rounded-lg text-center space-y-2">
+            <div class="text-red-700 font-bold text-sm"><i class="fas fa-lock mr-1.5"></i>Slip Dispatch / Issuance Blocked</div>
+            <p class="text-xs text-slate-600">${escapeHtml(check.message)}</p>
+          </div>
+        `;
+        return;
+      }
       box.innerHTML = buildQuotationSlipHtml();
     }
   };
 
   const openPrintWindowForSlip = () => {
+    const check = validateSlipDispatchAllowed();
+    if (!check.allowed) {
+      showToast(check.message, 'error');
+      updateSlipWorkflowBanner();
+      return;
+    }
+    const { stageVal } = getSlipStageState();
     const slipHtml = buildQuotationSlipHtml();
+    const docTitle = stageVal === 'INSURER_PLACING'
+      ? 'Placing Slip - Motor Vehicle Insurance'
+      : 'Quotation Slip - Motor Vehicle Insurance';
     const originBase = window.location.origin ? `${window.location.origin}/` : '';
     const w = window.open('', '_blank', 'width=920,height=800');
     if (!w) {
       showToast('Pop-up blocked by browser. Use tab "6. Quot. Client" to preview.', 'error');
       return;
     }
-    w.document.write(`<!DOCTYPE html><html><head><title>Quotation Slip - Motor Vehicle Insurance</title>${originBase ? `<base href="${originBase}">` : ''}<style>@page{size:A4;margin:0;}body{margin:0;padding:0;background:#fff;}</style></head><body>${slipHtml}<script>window.onload=function(){window.print();};</script></body></html>`);
+    const lhUrl = `assets/letterhead.png?v=${Date.now()}`;
+    w.document.write(`<!DOCTYPE html><html><head><title>${escapeHtml(docTitle)}</title>${originBase ? `<base href="${originBase}">` : ''}<style>${buildPrintLetterheadPageCss()}</style></head><body><img src="${lhUrl}" alt="" class="print-letterhead-page-bg" /><div class="print-page-header-fixed">${buildPrintHeaderHtml()}</div><div class="print-page-footer-fixed">${buildPrintFooterHtml()}</div><table class="print-page-frame"><thead><tr><td><div class="print-header-space"></div></td></tr></thead><tbody><tr><td>${slipHtml}</td></tr></tbody><tfoot><tr><td><div class="print-footer-space"></div></td></tr></tfoot></table><script>window.onload=function(){window.print();};</script></body></html>`);
     w.document.close();
   };
+
+  const syncSlipStageSelectors = (sourceId) => {
+    const modeEl = document.getElementById('slipStageMode');
+    const quickEl = document.getElementById('slipStageQuickSelect');
+    if (sourceId === 'slipStageMode' && modeEl && quickEl) {
+      quickEl.value = modeEl.value;
+    } else if (sourceId === 'slipStageQuickSelect' && modeEl && quickEl) {
+      modeEl.value = quickEl.value;
+    }
+    const currentStage = modeEl?.value || quickEl?.value || 'INSURER_QUOTATION';
+    const check = validateSlipDispatchAllowed(currentStage);
+    if (!check.allowed) {
+      showToast(check.message, 'error');
+    }
+    updateSlipWorkflowBanner();
+    if (!document.getElementById('tab-quotclient')?.classList.contains('hidden')) {
+      renderSlipPreviewFresh();
+    }
+  };
+
+  document.getElementById('slipStageMode')?.addEventListener('change', () => syncSlipStageSelectors('slipStageMode'));
+  document.getElementById('slipStageQuickSelect')?.addEventListener('change', () => syncSlipStageSelectors('slipStageQuickSelect'));
+  document.getElementById('insurerApproval')?.addEventListener('change', () => {
+    updateSlipWorkflowBanner();
+    if (!document.getElementById('tab-quotclient')?.classList.contains('hidden')) renderSlipPreviewFresh();
+  });
+  document.getElementById('closingStatus')?.addEventListener('change', (e) => {
+    if (e.target.value === 'Closed') {
+      const polVal = String(document.getElementById('policyNo')?.value || '').trim();
+      if (!polVal || polVal === '-') {
+        e.target.value = 'Not Closed';
+        showToast('Policy No. must be filled before setting Closing Status to Closed.', 'error');
+        document.getElementById('policyNo')?.focus();
+        return;
+      }
+      document.getElementById('status').value = 'Closed';
+    }
+  });
+  document.getElementById('status')?.addEventListener('change', (e) => {
+    if (e.target.value === 'Closed') {
+      const polVal = String(document.getElementById('policyNo')?.value || '').trim();
+      if (!polVal || polVal === '-') {
+        e.target.value = 'Not Closed';
+        showToast('Policy No. must be filled before setting Status to Closed.', 'error');
+        document.getElementById('policyNo')?.focus();
+        return;
+      }
+      document.getElementById('closingStatus').value = 'Closed';
+    }
+  });
+  document.getElementById('accept')?.addEventListener('change', () => {
+    const clientAccept = document.getElementById('accept')?.value;
+    const stageEl = document.getElementById('slipStageMode');
+    const quickEl = document.getElementById('slipStageQuickSelect');
+    if (clientAccept === 'Yes' && stageEl && stageEl.value === 'CLIENT_QUOTATION') {
+      stageEl.value = 'INSURER_PLACING';
+      if (quickEl) quickEl.value = 'INSURER_PLACING';
+    }
+    updateSlipWorkflowBanner();
+    if (!document.getElementById('tab-quotclient')?.classList.contains('hidden')) renderSlipPreviewFresh();
+  });
 
   const activateTab = (tabId) => {
     document.querySelectorAll('.quot-tab-panel').forEach((p) => p.classList.add('hidden'));
@@ -8788,17 +10267,31 @@ async function renderTxnRegistrationQuotationView(container) {
     if (Math.abs(totalSharePct - 100) >= 0.001) {
       activateTab('tab-insurance');
       updateCoinsTotalShareBadge();
-      showToast(`Warning: Total Share pada tab Insurance adalah ${formatEnglishDecimal(totalSharePct)}%. Jumlah share harus tepat 100.00% sebelum disimpan.`, 'error');
+      showToast(`Warning: Total Share on the Insurance tab is ${formatEnglishDecimal(totalSharePct)}%. Total share must equal 100.00% before saving.`, 'error');
       return;
     }
     if (quotInstallmentRows.length > 12) {
       activateTab('tab-installment');
-      showToast('Warning: Maksimum jumlah installment adalah 12x (Installment #1 s.d. Installment #12).', 'error');
+      showToast('Warning: Maximum number of installments is 12 (Installment #1 to Installment #12).', 'error');
       return;
     }
     if (forceStatus) {
       document.getElementById('status').value = forceStatus;
       document.getElementById('closingStatus').value = forceStatus;
+    }
+    const closingSelVal = document.getElementById('closingStatus').value;
+    const statusSelVal = document.getElementById('status').value;
+    const policyNoInputVal = String(document.getElementById('policyNo').value || '').trim();
+    const isClosingNow = (closingSelVal === 'Closed' && statusSelVal !== 'Re Open') || statusSelVal === 'Closed';
+    if (isClosingNow) {
+      if (!policyNoInputVal || policyNoInputVal === '-') {
+        activateTab('tab-risk');
+        document.getElementById('policyNo').focus();
+        showToast('Policy No. must be filled before setting Closing Status to Closed.', 'error');
+        return;
+      }
+      document.getElementById('closingStatus').value = 'Closed';
+      document.getElementById('status').value = 'Closed';
     }
     refreshQuotationLateField();
     commitActiveVehicleFormToState();
@@ -8893,6 +10386,8 @@ async function renderTxnRegistrationQuotationView(container) {
         ppn_pct: parseFormattedNumber(document.getElementById('insPpnPct').value),
       },
       wording_clauses: {
+        insurer_approval: document.getElementById('insurerApproval')?.value || '',
+        slip_stage_mode: document.getElementById('slipStageMode')?.value || 'INSURER_QUOTATION',
         territorial: document.getElementById('wqTerritorial').value,
         exclude_perils: document.getElementById('wqExcludePerils').value,
         extended_coverage: document.getElementById('wqExtendedCoverage').value,
@@ -8903,14 +10398,33 @@ async function renderTxnRegistrationQuotationView(container) {
     };
 
     try {
+      let closedRegNo = null;
+      let closedBillingNotes = null;
       if (editId) {
-        await apiRequest(`/master/quotation-records/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
-        showToast('Quotation updated successfully.');
+        const res = await apiRequest(`/master/quotation-records/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
+        const bn = res.data?.billing_notes;
+        if (bn?.DEBIT_NOTE && bn?.CREDIT_NOTE) {
+          closedRegNo = res.data?.reg_no || payload.reg_no;
+          closedBillingNotes = bn;
+          showToast(`Quotation closed as production. Issued DN: ${bn.DEBIT_NOTE.note_number} & CN: ${bn.CREDIT_NOTE.note_number}.`);
+        } else {
+          showToast('Quotation updated successfully.');
+        }
       } else {
         const res = await apiRequest('/master/quotation-records', { method: 'POST', body: JSON.stringify(payload) });
-        showToast(`Quotation saved successfully (${res.data.reg_no}).`);
+        const bn = res.data?.billing_notes;
+        if (bn?.DEBIT_NOTE && bn?.CREDIT_NOTE) {
+          closedRegNo = res.data?.reg_no || payload.reg_no;
+          closedBillingNotes = bn;
+          showToast(`Quotation closed (${res.data.reg_no}). Issued DN: ${bn.DEBIT_NOTE.note_number} & CN: ${bn.CREDIT_NOTE.note_number}.`);
+        } else {
+          showToast(`Quotation saved successfully (${res.data.reg_no}).`);
+        }
       }
       await renderTxnRegistrationQuotationView(container);
+      if (closedBillingNotes) {
+        openClosingPrintModal(closedRegNo, closedBillingNotes);
+      }
     } catch (err) {
       showToast(`[${err.code}] ${err.message}`, 'error');
     }
@@ -9051,6 +10565,17 @@ async function renderTxnRegistrationQuotationView(container) {
     recalcInsurance();
 
     const wc = item.wording_clauses || {};
+    if (document.getElementById('insurerApproval')) {
+      document.getElementById('insurerApproval').value = wc.insurer_approval || (item.accept_flag === 'Yes' ? 'Approved' : '');
+    }
+    if (document.getElementById('slipStageMode')) {
+      const inferredStage = wc.slip_stage_mode || (item.accept_flag === 'Yes' ? 'INSURER_PLACING' : 'INSURER_QUOTATION');
+      document.getElementById('slipStageMode').value = inferredStage;
+      if (document.getElementById('slipStageQuickSelect')) {
+        document.getElementById('slipStageQuickSelect').value = inferredStage;
+      }
+    }
+    updateSlipWorkflowBanner();
     if (wc.territorial) document.getElementById('wqTerritorial').value = wc.territorial;
     if (wc.exclude_perils) document.getElementById('wqExcludePerils').value = wc.exclude_perils;
     if (wc.extended_coverage) document.getElementById('wqExtendedCoverage').value = wc.extended_coverage;
@@ -9061,10 +10586,11 @@ async function renderTxnRegistrationQuotationView(container) {
     document.getElementById('userUpdate').value = item.user_update_name || '-';
     document.getElementById('userClose').value = item.user_close_name || '-';
     const createdIso = item.created_at ? String(item.created_at).slice(0, 10) : todayIso;
+    const closedIso = item.closed_at ? String(item.closed_at).slice(0, 10) : null;
     if (item.created_at) document.getElementById('entryDate').value = createdIso;
     if (item.updated_at) document.getElementById('updateDate').value = String(item.updated_at).slice(0, 10);
-    if (item.closed_at) document.getElementById('closeDate').value = String(item.closed_at).slice(0, 10);
-    document.getElementById('quotationLate').value = item.quotation_late || computeQuotationAgeText(createdIso, item.status);
+    if (item.closed_at) document.getElementById('closeDate').value = closedIso;
+    document.getElementById('quotationLate').value = computeQuotationAgeText(createdIso, item.status, closedIso);
 
     document.getElementById('quotModeBadge').textContent = `Mode: Edit (${item.reg_no} • v${item.version_no || 1})`;
     if (openSlipAfter) {
@@ -9129,7 +10655,7 @@ async function renderTxnRegistrationQuotationView(container) {
 
   const resetQuotationStateAndView = () => {
     installmentManualEdited = false;
-    quotInstallmentRows = [{ label: 'Installment #1', due_date: '', amount: 0 }];
+    quotInstallmentRows = [{ label: 'Installment 100% premium', due_date: '', amount: 0 }];
     quotObjectRows = [{
       object_key: '',
       unit_desc: '',
@@ -9185,16 +10711,16 @@ async function renderTxnRenewalQuotationView(container) {
   container.innerHTML = `
     <div class="mb-6">
       <h1 class="text-2xl font-bold text-gray-800">Transactions — Renewal Quotation & Placement</h1>
-      <p class="text-gray-600 text-sm">Pemantauan jatuh tempo polis untuk perpanjangan (Renewal) serta pengajuan & persetujuan Placement (Single / Co-Insurance).</p>
+      <p class="text-gray-600 text-sm">Policy expiry monitoring for renewals and Placement submission & approval (Single / Co-Insurance).</p>
     </div>
 
     <div class="bg-white rounded-lg shadow p-5 mb-6">
       <div class="flex flex-wrap justify-between items-center gap-2 border-b pb-3 mb-4">
         <h3 class="font-bold text-gray-800"><i class="fas fa-handshake mr-2 text-emerald-600"></i>Ajukan Insurance Placement (Single / Co-Insurance)</h3>
-        <span class="text-xs text-slate-500">Total share insurer wajib tepat <strong>100.00%</strong></span>
+        <span class="text-xs text-slate-500">Total insurer share must equal <strong>100.00%</strong></span>
       </div>
       ${approvedPlacements.length === 0 ? `
-        <p class="text-xs text-slate-500">Belum ada Quotation berstatus <strong>APPROVED</strong> untuk dibuatkan Placement baru.</p>
+        <p class="text-xs text-slate-500">No <strong>APPROVED</strong> Quotations available for new Placement.</p>
       ` : `
         <form id="txnPlcForm" class="space-y-3 text-sm">
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -9216,13 +10742,13 @@ async function renderTxnRenewalQuotationView(container) {
     </div>
 
     <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
-      <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-sync-alt mr-2 text-blue-600"></i>Daftar Polis & Jadwal Perpanjangan (Renewal Schedule)</h3></div>
+      <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-sync-alt mr-2 text-blue-600"></i>Policies & Renewal Schedule (Renewal Schedule)</h3></div>
       <div class="table-responsive">
         <table class="min-w-full divide-y divide-gray-200 text-sm">
           <thead class="bg-gray-50">
             <tr>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">No. Polis</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Tertanggung</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Policy No.</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Insured</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">LoB</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Expiry Date</th>
               <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Gross Premium</th>
@@ -9230,11 +10756,11 @@ async function renderTxnRenewalQuotationView(container) {
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200">
-            ${policies.length === 0 ? `<tr><td colspan="6" class="px-4 py-6 text-center text-gray-400 text-xs">Belum ada polis tercatat untuk renewal.</td></tr>` : policies.map((pol) => `
+            ${policies.length === 0 ? `<tr><td colspan="6" class="px-4 py-6 text-center text-gray-400 text-xs">No policies recorded for renewal.</td></tr>` : policies.map((pol) => `
               <tr class="hover:bg-slate-50">
                 <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900">${escapeHtml(pol.policy_number)}</td>
                 <td class="px-4 py-3">${escapeHtml(pol.customer_name)}</td>
-                <td class="px-4 py-3 text-xs font-semibold">${escapeHtml(pol.lob_code)}</td>
+                <td class="px-4 py-3 text-xs font-semibold">${escapeHtml(pol.lob_name || pol.lob_code || '-')}</td>
                 <td class="px-4 py-3 font-mono text-xs">${String(pol.expiry_date).slice(0, 10)}</td>
                 <td class="px-4 py-3 text-right font-mono text-xs tabular-nums">${formatCurrency(pol.gross_premium, pol.currency_code)}</td>
                 <td class="px-4 py-3">${renderStatusBadge(pol.status)}</td>
@@ -9270,7 +10796,7 @@ async function renderTxnRenewalQuotationView(container) {
     btn.onclick = async () => {
       try {
         await apiRequest(`/underwriting/placements/${btn.dataset.id}/approve`, { method: 'POST', body: JSON.stringify({}) });
-        showToast('Placement berhasil disetujui');
+        showToast('Placement approved successfully');
         await renderTxnRenewalQuotationView(container);
       } catch (err) {
         showToast(`[${err.code}] ${err.message}`, 'error');
@@ -9289,7 +10815,7 @@ async function renderTxnClosedQuotationView(container) {
   container.innerHTML = `
     <div class="mb-6">
       <h1 class="text-2xl font-bold text-gray-800">Transactions — Closed Quotation</h1>
-      <p class="text-gray-600 text-sm">Daftar quotation yang telah disetujui (APPROVED) dan siap dilanjutkan ke Placement / Penerbitan Polis.</p>
+      <p class="text-gray-600 text-sm">Quotations approved and ready for Placement or Policy issuance.</p>
     </div>
     <div class="bg-white rounded-lg shadow overflow-hidden">
       <div class="table-responsive">
@@ -9326,7 +10852,7 @@ async function renderTxnDeletedQuotationView(container) {
   container.innerHTML = `
     <div class="mb-6">
       <h1 class="text-2xl font-bold text-gray-800">Transactions — Deleted Quotation</h1>
-      <p class="text-gray-600 text-sm">Riwayat quotation yang ditolak atau dibatalkan secara terkendali dengan jejak audit.</p>
+      <p class="text-gray-600 text-sm">History of rejected or cancelled quotations with audit trail.</p>
     </div>
     <div class="bg-white rounded-lg shadow overflow-hidden">
       <div class="table-responsive">
@@ -9341,7 +10867,7 @@ async function renderTxnDeletedQuotationView(container) {
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200">
-            ${deletedOrRejected.length === 0 ? `<tr><td colspan="5" class="px-4 py-6 text-center text-gray-400 text-xs">Tidak ada quotation yang dibatalkan/ditolak.</td></tr>` : deletedOrRejected.map((q) => `
+            ${deletedOrRejected.length === 0 ? `<tr><td colspan="5" class="px-4 py-6 text-center text-gray-400 text-xs">No quotation yang dibatalkan/denied.</td></tr>` : deletedOrRejected.map((q) => `
               <tr class="hover:bg-slate-50">
                 <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900">${escapeHtml(q.quotation_number)}</td>
                 <td class="px-4 py-3">${escapeHtml(q.customer_name)}</td>
@@ -9358,28 +10884,72 @@ async function renderTxnDeletedQuotationView(container) {
 }
 
 async function renderTxnRollbackView(container) {
-  const { data: logs } = await apiRequest('/audit-logs');
+  const [{ data: closedRows }, { data: logs }] = await Promise.all([
+    apiRequest('/master/quotation-records?page=1&limit=100&status_filter=CLOSED').catch(() => ({ data: [] })),
+    apiRequest('/audit-logs').catch(() => ({ data: [] })),
+  ]);
+
   container.innerHTML = `
     <div class="mb-6">
-      <h1 class="text-2xl font-bold text-gray-800">Transactions — Rollback & Audit Trail</h1>
-      <p class="text-gray-600 text-sm">Kontrol integritas transaksi: transaksi yang telah diproses/disetujui tidak dihapus permanen; setiap koreksi dicatat melalui reversal/endorsement dan audit trail.</p>
+      <h1 class="text-2xl font-bold text-gray-800">Transactions — Rollback Closed Quotations</h1>
+      <p class="text-gray-600 text-sm">Only quotations with Closing Status = Closed and Status = Closed are eligible for rollback. Rolled-back quotations return to Quotation List with Status = Re Open for correction.</p>
     </div>
-    <div class="bg-white rounded-lg shadow overflow-hidden">
-      <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-undo-alt mr-2 text-amber-600"></i>Transaction Audit & Reversal Log</h3></div>
+
+    <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
+      <div class="px-6 py-4 border-b flex justify-between items-center">
+        <h3 class="font-bold text-gray-800"><i class="fas fa-undo-alt mr-2 text-amber-600"></i>Closed Quotations Eligible for Rollback</h3>
+        <span class="text-xs text-slate-500">Eligible Records: <strong>${closedRows.length}</strong></span>
+      </div>
       <div class="table-responsive">
         <table class="min-w-full divide-y divide-gray-200 text-xs">
           <thead class="bg-gray-50">
             <tr>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Waktu</th>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">User</th>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Aksi</th>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Ref Transaksi</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Reg No.</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Policy No.</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Client</th>
+              <th class="px-4 py-3 text-right font-medium text-gray-500 uppercase">Premium</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Closing Status</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Status</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Action</th>
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200">
-            ${logs.slice(0, 25).map((log) => `
+            ${closedRows.length === 0 ? `<tr><td colspan="7" class="px-4 py-6 text-center text-gray-400">No closed quotations available for rollback.</td></tr>` : closedRows.map((q) => `
               <tr class="hover:bg-slate-50">
-                <td class="px-4 py-2.5 font-mono text-slate-500">${new Date(log.created_at).toLocaleString('id-ID')}</td>
+                <td class="px-4 py-3 font-mono font-bold text-blue-900">${escapeHtml(q.reg_no)}</td>
+                <td class="px-4 py-3 font-mono font-semibold text-emerald-800">${escapeHtml(q.policy_no || '-')}</td>
+                <td class="px-4 py-3">${escapeHtml(q.client_name || '-')}</td>
+                <td class="px-4 py-3 text-right font-mono tabular-nums">${formatCurrency(q.premium_amount, q.currency_code)}</td>
+                <td class="px-4 py-3">${renderStatusBadge(q.closing_status)}</td>
+                <td class="px-4 py-3">${renderStatusBadge(q.status)}</td>
+                <td class="px-4 py-3">
+                  <button type="button" data-rb-id="${q.id}" data-rb-reg="${escapeHtml(q.reg_no)}" class="btn-do-rollback px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded text-xs font-semibold">
+                    <i class="fas fa-undo mr-1"></i>Rollback (Re Open)
+                  </button>
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-lg shadow overflow-hidden">
+      <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-history mr-2 text-blue-600"></i>Transaction Audit & Reversal Log</h3></div>
+      <div class="table-responsive">
+        <table class="min-w-full divide-y divide-gray-200 text-xs">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Timestamp</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">User</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Action</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Transaction Ref.</th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-gray-200">
+            ${logs.slice(0, 20).map((log) => `
+              <tr class="hover:bg-slate-50">
+                <td class="px-4 py-2.5 font-mono text-slate-500">${new Date(log.created_at).toLocaleString('en-GB')}</td>
                 <td class="px-4 py-2.5 font-semibold">${escapeHtml(log.user_name || log.username || '-')}</td>
                 <td class="px-4 py-2.5 font-bold text-blue-900">${escapeHtml(log.action)}</td>
                 <td class="px-4 py-2.5 font-mono">${escapeHtml(log.transaction_ref || '-')}</td>
@@ -9390,42 +10960,296 @@ async function renderTxnRollbackView(container) {
       </div>
     </div>
   `;
+
+  document.querySelectorAll('.btn-do-rollback').forEach((btn) => {
+    btn.onclick = async () => {
+      const reason = window.prompt(`Enter rollback reason for ${btn.dataset.rbReg}:`, 'Correction required after closing');
+      if (reason === null) return;
+      try {
+        await apiRequest(`/master/quotation-records/${btn.dataset.rbId}/rollback`, {
+          method: 'PATCH',
+          body: JSON.stringify({ reason }),
+        });
+        showToast(`Quotation ${btn.dataset.rbReg} rolled back to Re Open and returned to Quotation List.`);
+        await renderTxnRollbackView(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
 }
 
 async function renderTxnInvoiceView(container) {
-  const { data: policies } = await apiRequest('/underwriting/policies');
+  const [polRes, closedQuotRes, bnRes, lookupsRes] = await Promise.all([
+    apiRequest('/underwriting/policies').catch(() => ({ data: [] })),
+    apiRequest('/master/quotation-records?page=1&limit=100&status_filter=CLOSED').catch(() => ({ data: [] })),
+    apiRequest('/master/quotation-billing-notes?limit=100').catch(() => ({ data: [] })),
+    (Array.isArray(lookups?.lobs) && lookups.lobs.length > 0)
+      ? Promise.resolve({ data: lookups })
+      : apiRequest('/master/lookups').catch(() => ({ data: null })),
+  ]);
+  if (lookupsRes?.data?.lobs && Array.isArray(lookupsRes.data.lobs)) {
+    lookups = { ...lookups, ...lookupsRes.data };
+  }
+  const lobsMaster = Array.isArray(lookups?.lobs) ? lookups.lobs : [];
+  const resolveLobName = (lobId, lobCode, fallbackName = '') => {
+    if (lobId !== undefined && lobId !== null && String(lobId).trim() !== '') {
+      const byId = lobsMaster.find((l) => String(l.id) === String(lobId));
+      if (byId?.name) return byId.name;
+    }
+    const codeNorm = String(lobCode || '').trim().toUpperCase();
+    if (codeNorm) {
+      const byCode = lobsMaster.find((l) => String(l.code || '').trim().toUpperCase() === codeNorm);
+      if (byCode?.name) return byCode.name;
+    }
+    const fb = String(fallbackName || '').trim();
+    if (fb) return fb;
+    return String(lobCode || '-').trim() || '-';
+  };
+  const rawPolicies = polRes.data || [];
+  const closedQuotRecords = closedQuotRes.data || [];
+  const policyMap = new Map();
+  const formatInsuredWithQq = (nameVal, qqVal) => {
+    const baseName = String(nameVal || '-').trim() || '-';
+    const qq = String(qqVal || '').trim();
+    return qq && qq !== '-' ? `${baseName} QQ ${qq}` : baseName;
+  };
+  for (const pol of rawPolicies) {
+    const key = String(pol.policy_number || '').trim().toUpperCase();
+    if (!key) continue;
+    policyMap.set(key, {
+      policy_number: pol.policy_number,
+      customer_name: formatInsuredWithQq(pol.customer_name, pol.client_qq),
+      lob_name: resolveLobName(pol.lob_id, pol.lob_code, pol.lob_name),
+      gross_premium: Number(pol.gross_premium || 0),
+      currency_code: pol.currency_code || 'IDR',
+      status: pol.status || 'ACTIVE',
+    });
+  }
+  for (const rec of closedQuotRecords) {
+    const polNo = String(rec.policy_no || '').trim();
+    if (!polNo || polNo === '-') continue;
+    const key = polNo.toUpperCase();
+    const pd = rec.premium_details || {};
+    const grossPrem = Number(pd.gross_premium ?? rec.premium_amount ?? 0);
+    const insuredDisplay = formatInsuredWithQq(rec.client_name, rec.client_qq);
+    const lobDisplay = resolveLobName(rec.cob_id, rec.cob_code, rec.cob_name);
+    if (!policyMap.has(key)) {
+      policyMap.set(key, {
+        policy_number: polNo,
+        customer_name: insuredDisplay,
+        lob_name: lobDisplay,
+        gross_premium: grossPrem,
+        currency_code: rec.currency_code || 'IDR',
+        status: rec.status || 'Closed',
+      });
+    } else {
+      const existingPol = policyMap.get(key);
+      policyMap.set(key, {
+        ...existingPol,
+        customer_name: insuredDisplay,
+        lob_name: lobDisplay || existingPol.lob_name,
+      });
+    }
+  }
+  const policies = Array.from(policyMap.values());
+  const billingNotes = bnRes.data || [];
+  const debitNotes = billingNotes.filter((n) => n.note_type === 'DEBIT_NOTE');
+  const creditNotes = billingNotes.filter((n) => n.note_type === 'CREDIT_NOTE');
+
   container.innerHTML = `
     <div class="mb-6">
-      <h1 class="text-2xl font-bold text-gray-800">Transactions — Invoice & Debit Note Summary</h1>
-      <p class="text-gray-600 text-sm">Ringkasan tagihan premi bruto & komisi pialang berdasarkan polis resmi yang telah dicatat.</p>
+      <h1 class="text-2xl font-bold text-gray-800">Transactions — Invoice, Debit Note & Credit Note</h1>
+      <p class="text-gray-600 text-sm">Auto-generated Debit Notes (Client premium billing) and Credit Notes (Insurer brokerage commission billing) upon quotation closing.</p>
     </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-5 py-4 border-b flex flex-wrap justify-between items-center gap-2.5">
+          <div class="flex items-center gap-2">
+            <h3 class="font-bold text-blue-900"><i class="fas fa-file-invoice-dollar mr-2 text-blue-600"></i>Debit Notes (Client Premium Billing)</h3>
+            <span id="invoiceDnCount" class="text-xs font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full">${debitNotes.length} DN</span>
+          </div>
+          <div class="relative w-full sm:w-64">
+            <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+            <input type="text" id="invoiceDnSearch" class="form-input pl-8 pr-8 py-1.5 text-xs w-full" placeholder="Search DN No., Policy No., Client..." />
+            <button type="button" id="invoiceDnSearchClear" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs" title="Clear search">&times;</button>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table class="min-w-full divide-y divide-gray-200 text-xs">
+            <thead class="bg-gray-50">
+              <tr>
+                <th class="px-3 py-2.5 text-left uppercase text-gray-500">DN No.</th>
+                <th class="px-3 py-2.5 text-left uppercase text-gray-500">Policy No.</th>
+                <th class="px-3 py-2.5 text-left uppercase text-gray-500">Client</th>
+                <th class="px-3 py-2.5 text-right uppercase text-gray-500">Total Due</th>
+                <th class="px-3 py-2.5 text-left uppercase text-gray-500">Status</th>
+                <th class="px-3 py-2.5 text-left uppercase text-gray-500">Action</th>
+              </tr>
+            </thead>
+            <tbody id="invoiceDnTbody" class="divide-y divide-gray-200 bg-white">
+              ${debitNotes.length === 0 ? `<tr><td colspan="6" class="px-4 py-6 text-center text-gray-400">No Debit Notes issued yet.</td></tr>` : debitNotes.map((dn) => `
+                <tr class="hover:bg-slate-50 invoice-dn-row" data-search="${escapeHtml(`${dn.note_number || ''} ${dn.policy_no || ''} ${dn.reg_no || ''} ${dn.client_name || ''} ${dn.client_qq || ''} ${dn.status || ''}`).toLowerCase()}">
+                  <td class="px-3 py-2.5 font-mono font-bold text-blue-900">${escapeHtml(dn.note_number)}</td>
+                  <td class="px-3 py-2.5 font-mono">${escapeHtml(dn.policy_no)}</td>
+                  <td class="px-3 py-2.5">${escapeHtml(dn.client_name || '-')}</td>
+                  <td class="px-3 py-2.5 text-right font-mono tabular-nums font-semibold">${formatCurrency(dn.total_amount, dn.currency_code)}</td>
+                  <td class="px-3 py-2.5">${renderStatusBadge(dn.status || 'ISSUED')}${Number(dn.print_count || 0) > 0 ? `<span class="ml-1 text-[10px] font-mono text-amber-700">(Printed x${dn.print_count})</span>` : ''}</td>
+                  <td class="px-3 py-2.5 whitespace-nowrap">${String(dn.status || '').toUpperCase() === 'ROLLED_BACK' ? '<span class="text-slate-400 italic">Rolled Back</span>' : `<button type="button" data-print-bn="${dn.id}" class="btn-print-bn text-blue-700 hover:underline font-semibold"><i class="fas fa-print mr-0.5"></i>${Number(dn.print_count || 0) > 0 ? 'Reprint' : 'Print'}</button>`}</td>
+                </tr>
+              `).join('')}
+              <tr id="invoiceDnNoMatchRow" class="hidden"><td colspan="6" class="px-4 py-6 text-center text-gray-400">No matching Debit Notes found.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-5 py-4 border-b flex flex-wrap justify-between items-center gap-2.5">
+          <div class="flex items-center gap-2">
+            <h3 class="font-bold text-indigo-900"><i class="fas fa-receipt mr-2 text-indigo-600"></i>Credit Notes (Insurer Brokerage Billing)</h3>
+            <span id="invoiceCnCount" class="text-xs font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full">${creditNotes.length} CN</span>
+          </div>
+          <div class="relative w-full sm:w-64">
+            <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+            <input type="text" id="invoiceCnSearch" class="form-input pl-8 pr-8 py-1.5 text-xs w-full" placeholder="Search CN No., Policy No., Insurer..." />
+            <button type="button" id="invoiceCnSearchClear" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs" title="Clear search">&times;</button>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table class="min-w-full divide-y divide-gray-200 text-xs">
+            <thead class="bg-gray-50">
+              <tr>
+                <th class="px-3 py-2.5 text-left uppercase text-gray-500">CN No.</th>
+                <th class="px-3 py-2.5 text-left uppercase text-gray-500">Policy No.</th>
+                <th class="px-3 py-2.5 text-left uppercase text-gray-500">Insurer</th>
+                <th class="px-3 py-2.5 text-right uppercase text-gray-500">Brokerage</th>
+                <th class="px-3 py-2.5 text-left uppercase text-gray-500">Status</th>
+                <th class="px-3 py-2.5 text-left uppercase text-gray-500">Action</th>
+              </tr>
+            </thead>
+            <tbody id="invoiceCnTbody" class="divide-y divide-gray-200 bg-white">
+              ${creditNotes.length === 0 ? `<tr><td colspan="6" class="px-4 py-6 text-center text-gray-400">No Credit Notes issued yet.</td></tr>` : creditNotes.map((cn) => `
+                <tr class="hover:bg-slate-50 invoice-cn-row" data-search="${escapeHtml(`${cn.note_number || ''} ${cn.policy_no || ''} ${cn.reg_no || ''} ${cn.insurer_name || ''} ${cn.client_name || ''} ${cn.client_qq || ''} ${cn.status || ''}`).toLowerCase()}">
+                  <td class="px-3 py-2.5 font-mono font-bold text-indigo-900">${escapeHtml(cn.note_number)}</td>
+                  <td class="px-3 py-2.5 font-mono">${escapeHtml(cn.policy_no)}</td>
+                  <td class="px-3 py-2.5">${escapeHtml(cn.insurer_name || '-')}</td>
+                  <td class="px-3 py-2.5 text-right font-mono tabular-nums font-semibold text-emerald-800">${formatCurrency(cn.total_amount, cn.currency_code)}</td>
+                  <td class="px-3 py-2.5">${renderStatusBadge(cn.status || 'ISSUED')}${Number(cn.print_count || 0) > 0 ? `<span class="ml-1 text-[10px] font-mono text-amber-700">(Printed x${cn.print_count})</span>` : ''}</td>
+                  <td class="px-3 py-2.5 whitespace-nowrap">${String(cn.status || '').toUpperCase() === 'ROLLED_BACK' ? '<span class="text-slate-400 italic">Rolled Back</span>' : `<button type="button" data-print-bn="${cn.id}" class="btn-print-bn text-indigo-700 hover:underline font-semibold"><i class="fas fa-print mr-0.5"></i>${Number(cn.print_count || 0) > 0 ? 'Reprint' : 'Print'}</button>`}</td>
+                </tr>
+              `).join('')}
+              <tr id="invoiceCnNoMatchRow" class="hidden"><td colspan="6" class="px-4 py-6 text-center text-gray-400">No matching Credit Notes found.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
     <div class="bg-white rounded-lg shadow overflow-hidden">
+      <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
+        <div class="flex items-center gap-2.5">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-file-contract mr-2 text-blue-600"></i>Recorded Official Policies</h3>
+          <span id="invoicePolicyCount" class="text-xs font-semibold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full">Showing ${policies.length} of ${policies.length} Policies</span>
+        </div>
+        <div class="relative w-full sm:w-80">
+          <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+          <input type="text" id="invoicePolicySearch" class="form-input pl-8 pr-8 py-1.5 text-xs w-full" placeholder="Search Policy No., Insured / QQ, LoB, Status..." />
+          <button type="button" id="invoicePolicySearchClear" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs" title="Clear search">&times;</button>
+        </div>
+      </div>
       <div class="table-responsive">
         <table class="min-w-full divide-y divide-gray-200 text-sm">
           <thead class="bg-gray-50">
             <tr>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">No. Polis</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Tertanggung</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Policy No.</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Insured</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">LoB</th>
               <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Gross Premium</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
             </tr>
           </thead>
-          <tbody class="bg-white divide-y divide-gray-200">
-            ${policies.length === 0 ? `<tr><td colspan="5" class="px-4 py-6 text-center text-gray-400 text-xs">Belum ada polis/tagihan tercatat.</td></tr>` : policies.map((pol) => `
-              <tr class="hover:bg-slate-50">
+          <tbody id="invoicePoliciesTbody" class="bg-white divide-y divide-gray-200">
+            ${policies.length === 0 ? `<tr><td colspan="5" class="px-4 py-6 text-center text-gray-400 text-xs">No official policies recorded yet.</td></tr>` : policies.map((pol) => `
+              <tr class="hover:bg-slate-50 invoice-policy-row" data-search="${escapeHtml(`${pol.policy_number} ${pol.customer_name} ${pol.lob_name || ''} ${pol.status || ''}`).toLowerCase()}">
                 <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900">${escapeHtml(pol.policy_number)}</td>
                 <td class="px-4 py-3">${escapeHtml(pol.customer_name)}</td>
-                <td class="px-4 py-3 text-xs font-semibold">${escapeHtml(pol.lob_code)}</td>
+                <td class="px-4 py-3 text-xs font-semibold">${escapeHtml(pol.lob_name || '-')}</td>
                 <td class="px-4 py-3 text-right font-mono text-xs tabular-nums">${formatCurrency(pol.gross_premium, pol.currency_code)}</td>
                 <td class="px-4 py-3">${renderStatusBadge(pol.status)}</td>
               </tr>
             `).join('')}
+            <tr id="invoicePolicyNoMatchRow" class="hidden"><td colspan="5" class="px-4 py-6 text-center text-gray-400 text-xs">No matching official policies found.</td></tr>
           </tbody>
         </table>
       </div>
     </div>
   `;
+
+  const wireInvoiceTableSearch = (inputId, clearId, countId, rowSelector, noMatchId, unitLabel) => {
+    const inp = document.getElementById(inputId);
+    const clr = document.getElementById(clearId);
+    const cnt = document.getElementById(countId);
+    const noMatch = document.getElementById(noMatchId);
+    const applyFilter = () => {
+      if (!inp) return;
+      const q = inp.value.trim().toLowerCase();
+      if (clr) clr.classList.toggle('hidden', q.length === 0);
+      const rows = Array.from(document.querySelectorAll(rowSelector));
+      let visibleCount = 0;
+      for (const tr of rows) {
+        const matched = !q || String(tr.dataset.search || '').includes(q);
+        tr.style.display = matched ? '' : 'none';
+        if (matched) visibleCount += 1;
+      }
+      if (cnt) cnt.textContent = q ? `${visibleCount} / ${rows.length} ${unitLabel}` : `${rows.length} ${unitLabel}`;
+      if (noMatch) noMatch.classList.toggle('hidden', !(rows.length > 0 && visibleCount === 0));
+    };
+    if (inp) inp.oninput = applyFilter;
+    if (clr) {
+      clr.onclick = () => {
+        inp.value = '';
+        applyFilter();
+        inp.focus();
+      };
+    }
+  };
+  wireInvoiceTableSearch('invoiceDnSearch', 'invoiceDnSearchClear', 'invoiceDnCount', '.invoice-dn-row', 'invoiceDnNoMatchRow', 'DN');
+  wireInvoiceTableSearch('invoiceCnSearch', 'invoiceCnSearchClear', 'invoiceCnCount', '.invoice-cn-row', 'invoiceCnNoMatchRow', 'CN');
+
+  const policySearchInput = document.getElementById('invoicePolicySearch');
+  const policySearchClear = document.getElementById('invoicePolicySearchClear');
+  const policyCountEl = document.getElementById('invoicePolicyCount');
+  const noMatchRow = document.getElementById('invoicePolicyNoMatchRow');
+  const applyPolicySearchFilter = () => {
+    if (!policySearchInput) return;
+    const q = policySearchInput.value.trim().toLowerCase();
+    if (policySearchClear) policySearchClear.classList.toggle('hidden', q.length === 0);
+    const rows = Array.from(document.querySelectorAll('.invoice-policy-row'));
+    let visibleCount = 0;
+    for (const tr of rows) {
+      const matched = !q || String(tr.dataset.search || '').includes(q);
+      tr.style.display = matched ? '' : 'none';
+      if (matched) visibleCount += 1;
+    }
+    if (policyCountEl) policyCountEl.textContent = `Showing ${visibleCount} of ${rows.length} Policies`;
+    if (noMatchRow) noMatchRow.classList.toggle('hidden', !(rows.length > 0 && visibleCount === 0));
+  };
+  if (policySearchInput) {
+    policySearchInput.oninput = applyPolicySearchFilter;
+  }
+  if (policySearchClear) {
+    policySearchClear.onclick = () => {
+      policySearchInput.value = '';
+      applyPolicySearchFilter();
+      policySearchInput.focus();
+    };
+  }
+
+  document.querySelectorAll('.btn-print-bn').forEach((btn) => {
+    btn.onclick = () => printBillingNoteDocument(btn.dataset.printBn, () => renderTxnInvoiceView(container));
+  });
 }
 
 async function renderQuotationsFilteredView(container, statusFilter, titleLabel) {
@@ -9439,7 +11263,7 @@ async function renderQuotationsFilteredView(container, statusFilter, titleLabel)
           <tr><th class="py-2.5 px-4">Quote No</th><th class="py-2.5 px-4">Client</th><th class="py-2.5 px-4">Risk No</th><th class="py-2.5 px-4 text-right">Premium</th><th class="py-2.5 px-4">Status</th></tr>
         </thead>
         <tbody class="divide-y">
-          ${filtered.length === 0 ? `<tr><td colspan="5" class="py-6 text-center text-gray-400 text-xs">Tidak ada data pada status ${escapeHtml(statusFilter)}.</td></tr>` : filtered.map((q) => `
+          ${filtered.length === 0 ? `<tr><td colspan="5" class="py-6 text-center text-gray-400 text-xs">No data pada status ${escapeHtml(statusFilter)}.</td></tr>` : filtered.map((q) => `
             <tr>
               <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(q.quotation_number)}</td>
               <td class="py-2.5 px-4">${escapeHtml(q.customer_name)}</td>
@@ -9464,7 +11288,7 @@ function renderComplianceModuleView(container, name, desc) {
         </div>
         ${renderStatusBadge('ACTIVE')}
       </div>
-      <p class="text-sm text-slate-600">Modul kepatuhan <strong>${escapeHtml(name)}</strong> telah tersedia di struktur navigasi IIBMS dan terhubung dengan jejak audit serta data master perusahaan.</p>
+      <p class="text-sm text-slate-600">Compliance module <strong>${escapeHtml(name)}</strong> telah tersedia di struktur navigasi IIBMS dan terhubung dengan jejak audit serta data master perusahaan.</p>
     </div>
   `;
 }
@@ -9482,7 +11306,7 @@ function renderChangePasswordView(container) {
   `;
   document.getElementById('form-change-pwd').onsubmit = (e) => {
     e.preventDefault();
-    showToast('Permintaan perubahan password dicatat ke log keamanan sesi.');
+    showToast('Password change request logged to session security audit.');
     e.target.reset();
   };
 }
@@ -9505,7 +11329,7 @@ async function bootModuleWorkspace() {
   }
 
   if (!userCanAccessModule(user, authenticatedModule)) {
-    showToast(`[ERR_FORBIDDEN] Hak akses ke modul ${authenticatedModule} ditolak.`, 'error');
+    showToast(`[ERR_FORBIDDEN] Access to module ${authenticatedModule} denied.`, 'error');
     renderLandingPage();
     return;
   }
@@ -9520,14 +11344,14 @@ async function bootModuleWorkspace() {
           </div>
           <h2 class="text-xl font-bold text-slate-800">${escapeHtml(mod.title)}</h2>
           <p class="text-xs text-emerald-700 font-semibold mt-1">
-            <i class="fas fa-check-circle mr-1"></i>Autentikasi & RBAC Terverifikasi (${escapeHtml(user.full_name)})
+            <i class="fas fa-check-circle mr-1"></i>Authentication & RBAC Verified (${escapeHtml(user.full_name)})
           </p>
           <p class="text-sm text-slate-600 mt-3 leading-relaxed">
-            Antarmuka operasional modul <strong>${escapeHtml(mod.title)}</strong> dijadwalkan pada <strong>${escapeHtml(mod.phaseLabel)}</strong> sesuai roadmap System of Truth (SOT) yang telah disetujui CEO.
+            Operational interface for module <strong>${escapeHtml(mod.title)}</strong> is scheduled for <strong>${escapeHtml(mod.phaseLabel)}</strong> sesuai roadmap System of Truth (SOT) yang telah disetujui CEO.
           </p>
           <div class="mt-6 flex justify-center gap-3">
             <button id="btn-mod-back-portal" class="px-4 py-2 text-xs font-semibold bg-blue-700 hover:bg-blue-800 text-white rounded-lg">
-              <i class="fas fa-th-large mr-1"></i> Kembali ke Landing Page Modul
+              <i class="fas fa-th-large mr-1"></i> Back to Module Portal
             </button>
           </div>
         </div>

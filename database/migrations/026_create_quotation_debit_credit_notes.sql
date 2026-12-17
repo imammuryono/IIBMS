@@ -1,0 +1,35 @@
+-- MIGRATION 026: CREATE QUOTATION_BILLING_NOTES (DEBIT NOTE & CREDIT NOTE) FOR CLOSING PRODUCTION
+SET NAMES utf8mb4;
+
+CREATE TABLE IF NOT EXISTS quotation_billing_notes (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  company_id BIGINT UNSIGNED NOT NULL DEFAULT 1,
+  quotation_record_id BIGINT UNSIGNED NOT NULL,
+  note_type ENUM('DEBIT_NOTE', 'CREDIT_NOTE') NOT NULL,
+  note_number VARCHAR(50) NOT NULL,
+  reg_no VARCHAR(40) NOT NULL,
+  policy_no VARCHAR(80) NOT NULL,
+  client_id BIGINT UNSIGNED NULL,
+  insurer_name VARCHAR(200) NULL,
+  currency_code VARCHAR(10) NOT NULL DEFAULT 'IDR',
+  gross_premium DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+  discount_pct DECIMAL(10,4) NOT NULL DEFAULT 0.0000,
+  discount_amount DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+  policy_fee DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+  stamp_duty DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+  brokerage_pct DECIMAL(10,4) NOT NULL DEFAULT 0.0000,
+  brokerage_amount DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+  wht_amount DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+  vat_amount DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+  total_amount DECIMAL(18,2) NOT NULL DEFAULT 0.00,
+  status VARCHAR(20) NOT NULL DEFAULT 'ISSUED',
+  version_no INT UNSIGNED NOT NULL DEFAULT 1,
+  issued_by BIGINT UNSIGNED NULL,
+  issued_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_qbn_quot_type (company_id, quotation_record_id, note_type),
+  UNIQUE KEY uq_qbn_note_number (company_id, note_number),
+  KEY idx_qbn_reg_no (reg_no),
+  KEY idx_qbn_policy_no (policy_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
