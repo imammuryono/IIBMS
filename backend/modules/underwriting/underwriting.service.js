@@ -661,8 +661,8 @@ async function listPolicies(companyId) {
 
 async function createPolicy(companyId, userId, payload) {
   const { placement_id, policy_number, inception_date, expiry_date, gross_premium } = payload;
-  if (!placement_id || !policy_number || !inception_date || !expiry_date) {
-    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'placement_id, policy_number, inception_date, dan expiry_date wajib diisi.');
+  if (!policy_number || !inception_date || !expiry_date) {
+    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'policy_number, inception_date, dan expiry_date wajib diisi.');
   }
   if (new Date(expiry_date) <= new Date(inception_date)) {
     throw new AppError(422, 'ERR_VALIDATION_FAILED', 'expiry_date harus lebih besar dari inception_date.');
@@ -674,6 +674,54 @@ async function createPolicy(companyId, userId, payload) {
     const [dup] = await conn.query('SELECT id FROM policies WHERE company_id = ? AND policy_number = ?', [companyId, policy_number.trim()]);
     if (dup.length > 0) {
       throw new AppError(409, 'ERR_DUPLICATE_DOCUMENT', `Nomor polis '${policy_number}' sudah terdaftar.`);
+    }
+
+    if (payload.source_quotation_id) {
+      const [quotationRows] = await conn.query(
+        `SELECT id, client_id, cob_id, currency_code, tsi_amount, premium_amount, premium_details_json
+         FROM quotation_records
+         WHERE company_id = ? AND id = ? AND is_active = 1`,
+        [companyId, payload.source_quotation_id]
+      );
+      if (quotationRows.length === 0) {
+        throw new AppError(404, 'ERR_NOT_FOUND', 'Closed quotation tidak ditemukan.');
+      }
+      const quotation = quotationRows[0];
+      let premiumDetails = {};
+      try { premiumDetails = JSON.parse(quotation.premium_details_json || '{}'); } catch {}
+      const tsiAmount = round2(quotation.tsi_amount ?? premiumDetails.sum_insured ?? 0);
+      const grossPremium = round2(gross_premium || quotation.premium_amount || premiumDetails.gross_premium || 0);
+
+      const [res] = await conn.query(
+        `INSERT INTO policies (company_id, policy_number, placement_id, customer_id, lob_id, currency_code, inception_date, expiry_date, sum_insured, gross_premium, status, created_by)
+         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 'CLOSED', ?)`,
+        [
+          companyId,
+          policy_number.trim(),
+          quotation.client_id,
+          quotation.cob_id,
+          quotation.currency_code || 'IDR',
+          inception_date,
+          expiry_date,
+          tsiAmount,
+          grossPremium,
+          userId,
+        ]
+      );
+
+      const created = { id: res.insertId, policy_number: policy_number.trim(), placement_id: null, status: 'CLOSED' };
+      await recordAudit(conn, {
+        companyId,
+        userId,
+        module: 'underwriting',
+        action: 'CREATE_OFFICIAL_POLICY_FROM_CLOSED_QUOTATION',
+        entityType: 'policies',
+        entityId: res.insertId,
+        beforeData: null,
+        afterData: created,
+      });
+      await conn.commit();
+      return created;
     }
 
     const [plcs] = await conn.query(
@@ -726,9 +774,19 @@ async function createPolicy(companyId, userId, payload) {
 }
 
 async function createEndorsement(companyId, userId, policyId, payload) {
-  const { effective_date, description, premium_delta } = payload;
+  const { effective_date, description, premium_delta, endorsement_type, financial_type } = payload;
   if (!effective_date || !description) {
     throw new AppError(422, 'ERR_VALIDATION_FAILED', 'effective_date dan description endorsement wajib diisi.');
+  }
+  const normalizedType = String(endorsement_type || 'NON_FINANCIAL').trim().toUpperCase();
+  if (!['NON_FINANCIAL', 'FINANCIAL'].includes(normalizedType)) {
+    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Jenis endorsement tidak valid.');
+  }
+  const normalizedFinancialType = normalizedType === 'FINANCIAL'
+    ? String(financial_type || '').trim().toUpperCase()
+    : null;
+  if (normalizedType === 'FINANCIAL' && !['CANCELLATION', 'PREMIUM_ADJUSTMENT'].includes(normalizedFinancialType)) {
+    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Jenis financial endorsement tidak valid.');
   }
   const conn = await pool.getConnection();
   try {
@@ -737,15 +795,30 @@ async function createEndorsement(companyId, userId, policyId, payload) {
     if (pols.length === 0) throw new AppError(404, 'ERR_NOT_FOUND', 'Polis tidak ditemukan.');
 
     const endNumber = await generateDocumentNumber(conn, companyId, 'ENDORSEMENT', 'END');
-    const delta = round2(premium_delta || 0);
+    const delta = normalizedType === 'NON_FINANCIAL'
+      ? 0
+      : round2(premium_delta || 0);
+    if (normalizedType === 'FINANCIAL' && delta === 0) {
+      throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Nilai penyesuaian atau refund premi harus diisi.');
+    }
+    const newGross = round2(Number(pols[0].gross_premium) + delta);
+    if (!Number.isFinite(newGross) || newGross < 0) {
+      throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Refund or premium reduction cannot exceed gross premium.');
+    }
     const [res] = await conn.query(
-      `INSERT INTO policy_endorsements (company_id, policy_id, endorsement_number, effective_date, description, premium_delta, status, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, 'APPROVED', ?)`,
-      [companyId, policyId, endNumber, effective_date, description.trim(), delta, userId]
+      `INSERT INTO policy_endorsements (company_id, policy_id, endorsement_number, effective_date, description, premium_delta, endorsement_type, financial_type, status, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'APPROVED', ?)`,
+      [companyId, policyId, endNumber, effective_date, description.trim(), delta, normalizedType, normalizedFinancialType, userId]
     );
 
-    const newGross = round2(Number(pols[0].gross_premium) + delta);
-    await conn.query('UPDATE policies SET gross_premium = ?, updated_by = ? WHERE id = ?', [newGross, userId, policyId]);
+    if (normalizedFinancialType === 'CANCELLATION') {
+      await conn.query(
+        'UPDATE policies SET gross_premium = ?, status = ?, updated_by = ? WHERE id = ?',
+        [newGross, 'CANCELLED', userId, policyId]
+      );
+    } else {
+      await conn.query('UPDATE policies SET gross_premium = ?, updated_by = ? WHERE id = ?', [newGross, userId, policyId]);
+    }
 
     const created = { id: res.insertId, endorsement_number: endNumber, policy_id: policyId, premium_delta: delta, updated_gross_premium: newGross };
     await recordAudit(conn, {

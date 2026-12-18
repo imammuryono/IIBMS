@@ -57,5 +57,9 @@ assert.ok(appSource.includes('<label class="form-label" for="endors">Renewal</la
 assert.ok(appSource.includes('value="00"'), 'New quotation Renewal default must be 00');
 assert.ok(appSource.includes('resolveNextRenewalCode(source.endors)'), 'Renewal quotation must calculate the next renewal code');
 assert.ok(appSource.includes("nextInception.setDate(nextInception.getDate() + 1)"), 'Renewal inception must start after the previous expiry');
+assert.ok(appSource.includes('renewalPlacementPage'), 'Placement candidates must have pagination state');
+assert.ok(appSource.includes('renewalSchedulePage'), 'Renewal Schedule must have pagination state');
+assert.ok(appSource.includes('renewalPageSize = 10'), 'Both Renewal tables must display 10 policies per page');
+assert.ok(appSource.includes('id="renewalSchedulePagination"'), 'Renewal Schedule table must render pagination controls');
 
 console.log('v1.83 Renewal Schedule filter & sort tests passed.');

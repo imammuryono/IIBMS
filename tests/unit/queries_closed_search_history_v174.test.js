@@ -16,6 +16,7 @@ test('Transactions -> Queries Closed Quotations provides dedicated search tool a
   assert.ok(hSlice.includes('qh-tab-risk') && hSlice.includes('qh-tab-insurance') && hSlice.includes('qh-tab-installment') && hSlice.includes('qh-tab-closing'), 'Modal must include Quotation Registration tabs');
   assert.ok(hSlice.includes('readonly'), 'Modal inputs must be read-only');
   assert.ok(!hSlice.includes('type="submit"'), 'Read-only history modal must not have submit button');
+  assert.ok(hSlice.includes("roInput('Renewal'"), 'Closed Quotation history must label endors renewal code as Renewal');
 
   const qStart = code.indexOf('async function renderTxnQueriesView(container)');
   const qEnd = code.indexOf('// ==================== QUOTATION MANAGEMENT', qStart);

@@ -26,6 +26,10 @@ test('Transactions -> Queries displays all Quotation Registration statuses (Clos
   assert.ok(fnSlice.includes('btn-edit-query-reg'), 'Reg No. must be clickable to open Quotation Registration');
   assert.ok(fnSlice.includes('pendingQuotationEditId'), 'Reg No. click must pass the selected record for edit');
   assert.ok(fnSlice.includes("activeView = 'quotations'"), 'Reg No. click must navigate to Quotation Registration');
+  assert.ok(fnSlice.includes('txnQueryPageSize = 10'), 'Risk Register must paginate 10 rows per page');
+  assert.ok(fnSlice.includes('txnClosedQueryPageSize = 10'), 'Closed Production table must paginate 10 rows per page');
+  assert.ok(fnSlice.includes('txnQueryPagination'), 'Risk Register must render pagination controls');
+  assert.ok(fnSlice.includes('txnClosedQueryPagination'), 'Closed Production table must render pagination controls');
   assert.ok(!fnSlice.includes('btn-edit-quot'), 'Queries table must not expose Edit button');
   assert.ok(!fnSlice.includes('btn-del-quot'), 'Queries table must not expose Delete button');
 });

@@ -2329,6 +2329,7 @@ async function renderAdminOverview(container) {
       </div>
     </div>
   `;
+
 }
 
 // ==================== MASTER DATA: COMPANY PROFILE / COMPANY MANAGEMENT ====================
@@ -3686,6 +3687,7 @@ async function renderPlacements(container) {
     </div>
   `;
 
+
   document.querySelectorAll('.btn-renewal-policy').forEach((btn) => {
     btn.onclick = async () => {
       const policyNo = String(btn.dataset.renewalPolicy || '').trim();
@@ -3783,18 +3785,61 @@ async function renderPlacements(container) {
 }
 
 async function renderPolicies(container) {
-  const [{ data: policies }, { data: placements }] = await Promise.all([
-    apiRequest('/underwriting/policies'),
-    apiRequest('/underwriting/placements'),
+  const [{ data: policies }, { data: placements }, closedQuotRes] = await Promise.all([
+    apiRequest('/underwriting/policies').catch(() => ({ data: [] })),
+    apiRequest('/underwriting/placements').catch(() => ({ data: [] })),
+    apiRequest('/master/quotation-records?page=1&limit=100&status_filter=CLOSED').catch(() => ({ data: [] })),
   ]);
   const approvedPlacements = placements.filter((p) => p.status === 'APPROVED');
+  const closedPolicies = new Map();
+
+  for (const pol of (policies || [])) {
+    const status = String(pol.status || '').trim().toLowerCase();
+    const closingStatus = String(pol.closing_status || '').trim().toLowerCase();
+    if (status !== 'closed' && closingStatus !== 'closed') continue;
+    const policyNo = String(pol.policy_number || '').trim();
+    if (!policyNo) continue;
+    closedPolicies.set(policyNo.toUpperCase(), pol);
+  }
+
+  for (const rec of (closedQuotRes.data || [])) {
+    const policyNo = String(rec.policy_no || '').trim();
+    if (!policyNo || policyNo === '-') continue;
+    const key = policyNo.toUpperCase();
+    if (!closedPolicies.has(key)) {
+      const pd = rec.premium_details || {};
+      closedPolicies.set(key, {
+        id: null,
+        source_quotation_id: rec.id,
+        policy_number: policyNo,
+        customer_name: rec.client_name || '-',
+        lob_code: rec.cob_code || rec.cob_name || '-',
+        inception_date: rec.inception_date,
+        expiry_date: rec.expiry_date || rec.conversion_to,
+        sum_insured: Number(rec.tsi_amount ?? pd.sum_insured ?? 0),
+        gross_premium: Number(pd.gross_premium ?? rec.premium_amount ?? 0),
+        currency_code: rec.currency_code || 'IDR',
+        status: 'Closed',
+        closing_status: 'Closed',
+      });
+    }
+  }
+
+  const closedPolicyRows = Array.from(closedPolicies.values());
+  let pendingOfficialPolicySource = null;
 
   container.innerHTML = `
-    <div class="flex justify-between items-center mb-4">
+    <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
       <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-file-contract text-blue-600 mr-2"></i>Policy Administration & Endorsements</h2>
-      <button id="btn-new-pol" class="bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-sm">
-        <i class="fas fa-plus mr-1"></i> Record Official Policy
-      </button>
+      <div class="flex items-center gap-2">
+        <div class="relative">
+          <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+          <input type="text" id="endorsementPolicySearch" class="form-input pl-8 py-1.5 text-xs w-72" placeholder="Search Policy No., Insured, LoB...">
+        </div>
+        <button id="btn-new-pol" class="bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-sm">
+          <i class="fas fa-plus mr-1"></i> Record Official Policy
+        </button>
+      </div>
     </div>
 
     <div class="bg-white rounded-xl shadow overflow-x-auto">
@@ -3812,8 +3857,8 @@ async function renderPolicies(container) {
           </tr>
         </thead>
         <tbody class="divide-y divide-gray-100">
-          ${policies.length === 0 ? `<tr><td colspan="8" class="py-6 text-center text-gray-400">No policies recorded.</td></tr>` : policies.map((pol) => `
-            <tr class="hover:bg-slate-50">
+          ${closedPolicyRows.length === 0 ? `<tr><td colspan="8" class="py-6 text-center text-gray-400">No closed policies recorded.</td></tr>` : closedPolicyRows.map((pol) => `
+            <tr class="hover:bg-slate-50 endorsement-policy-row" data-search="${escapeHtml(`${pol.policy_number || ''} ${pol.customer_name || ''} ${pol.lob_code || pol.lob_name || ''}`).toLowerCase()}">
               <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(pol.policy_number)}</td>
               <td class="py-2.5 px-4">${escapeHtml(pol.customer_name)}</td>
               <td class="py-2.5 px-4 text-xs font-semibold">${escapeHtml(pol.lob_code)}</td>
@@ -3822,8 +3867,16 @@ async function renderPolicies(container) {
               <td class="py-2.5 px-4 text-right font-mono tabular-nums">${formatCurrency(pol.gross_premium, pol.currency_code)}</td>
               <td class="py-2.5 px-4">${renderStatusBadge(pol.status)}</td>
               <td class="py-2.5 px-4">
-                <button data-id="${pol.id}" data-num="${escapeHtml(pol.policy_number)}" class="btn-endorse text-xs font-semibold text-blue-700 hover:underline">
-                  + Endorsement
+                <button
+                  data-id="${escapeHtml(pol.id || '')}"
+                  data-source-quotation-id="${escapeHtml(pol.source_quotation_id || '')}"
+                  data-inception="${escapeHtml(String(pol.inception_date || '').slice(0, 10))}"
+                  data-expiry="${escapeHtml(String(pol.expiry_date || '').slice(0, 10))}"
+                  data-gross="${escapeHtml(String(pol.gross_premium || 0))}"
+                  data-num="${escapeHtml(pol.policy_number)}"
+                  class="btn-endorse px-2.5 py-1.5 rounded-md border border-blue-200 bg-blue-50 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                >
+                  <i class="fas fa-file-signature mr-1"></i>+ Endorsement
                 </button>
               </td>
             </tr>
@@ -3833,40 +3886,60 @@ async function renderPolicies(container) {
     </div>
   `;
 
+  const endorsementPolicySearch = document.getElementById('endorsementPolicySearch');
+  if (endorsementPolicySearch) {
+    endorsementPolicySearch.oninput = () => {
+      const query = endorsementPolicySearch.value.trim().toLowerCase();
+      let visible = 0;
+      document.querySelectorAll('.endorsement-policy-row').forEach((row) => {
+        const matches = !query || row.dataset.search.includes(query);
+        row.classList.toggle('hidden', !matches);
+        if (matches) visible += 1;
+      });
+    };
+  }
+
   document.getElementById('btn-new-pol').onclick = () => {
-    if (approvedPlacements.length === 0) {
+    if (!pendingOfficialPolicySource && approvedPlacements.length === 0) {
       showToast('No APPROVED Placement available for policy recording.', 'error');
       return;
     }
+    const sourcePolicy = pendingOfficialPolicySource;
     const modal = document.getElementById('modal-container');
     modal.innerHTML = `
       <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
         <div class="bg-white rounded-xl max-w-lg w-full p-6 shadow-xl">
           <h3 class="text-base font-bold text-blue-900 mb-4">Official Policy Recording</h3>
           <form id="form-pol" class="space-y-3 text-sm">
+            ${sourcePolicy ? `<input type="hidden" name="source_quotation_id" value="${escapeHtml(sourcePolicy.sourceQuotationId)}">` : ''}
             <div>
-              <label class="block text-xs font-semibold mb-1">Placement Approved *</label>
-              <select name="placement_id" required class="w-full border rounded-lg px-3 py-2">
-                ${approvedPlacements.map((p) => `<option value="${p.id}">${escapeHtml(p.placement_number)} - ${escapeHtml(p.customer_name)}</option>`).join('')}
-              </select>
+              ${sourcePolicy ? `
+                <label class="block text-xs font-semibold mb-1">Source Closed Quotation</label>
+                <input type="text" readonly value="${escapeHtml(sourcePolicy.policyNo)}" class="w-full border rounded-lg px-3 py-2 bg-slate-50 font-mono">
+              ` : `
+                <label class="block text-xs font-semibold mb-1">Placement Approved *</label>
+                <select name="placement_id" required class="w-full border rounded-lg px-3 py-2">
+                  ${approvedPlacements.map((p) => `<option value="${p.id}">${escapeHtml(p.placement_number)} - ${escapeHtml(p.customer_name)}</option>`).join('')}
+                </select>
+              `}
             </div>
             <div>
               <label class="block text-xs font-semibold mb-1">Official Policy Number (from Insurer) *</label>
-              <input name="policy_number" required placeholder="POL-MV-2026-0001" class="w-full border rounded-lg px-3 py-2 font-mono" />
+              <input name="policy_number" required value="${escapeHtml(sourcePolicy?.policyNo || '')}" placeholder="POL-MV-2026-0001" class="w-full border rounded-lg px-3 py-2 font-mono" />
             </div>
             <div class="grid grid-cols-2 gap-3">
               <div>
                 <label class="block text-xs font-semibold mb-1">Inception Date *</label>
-                <input name="inception_date" type="date" required value="2026-12-12" class="w-full border rounded-lg px-3 py-2" />
+                <input name="inception_date" type="date" required value="${escapeHtml(sourcePolicy?.inceptionDate || '2026-12-12')}" class="w-full border rounded-lg px-3 py-2" />
               </div>
               <div>
                 <label class="block text-xs font-semibold mb-1">Expiry Date *</label>
-                <input name="expiry_date" type="date" required value="2027-12-12" class="w-full border rounded-lg px-3 py-2" />
+                <input name="expiry_date" type="date" required value="${escapeHtml(sourcePolicy?.expiryDate || '2027-12-12')}" class="w-full border rounded-lg px-3 py-2" />
               </div>
             </div>
             <div>
               <label class="block text-xs font-semibold mb-1">Gross Premium (IDR) *</label>
-              <input name="gross_premium" type="number" step="0.01" required value="5250000" class="w-full border rounded-lg px-3 py-2 font-mono" />
+              <input name="gross_premium" type="number" step="0.01" required value="${escapeHtml(sourcePolicy?.grossPremium || '5250000')}" class="w-full border rounded-lg px-3 py-2 font-mono" />
             </div>
             <div class="flex justify-end gap-2 pt-3">
               <button type="button" id="close-modal" class="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
@@ -3883,6 +3956,7 @@ async function renderPolicies(container) {
       try {
         await apiRequest('/underwriting/policies', { method: 'POST', body: JSON.stringify(fd) });
         modal.innerHTML = '';
+        pendingOfficialPolicySource = null;
         showToast('Polis recorded successfully');
         await renderPolicies(container);
       } catch (err) {
@@ -3893,24 +3967,65 @@ async function renderPolicies(container) {
 
   document.querySelectorAll('.btn-endorse').forEach((btn) => {
     btn.onclick = () => {
+      if (!btn.dataset.id) {
+        pendingOfficialPolicySource = {
+          sourceQuotationId: btn.dataset.sourceQuotationId,
+          policyNo: btn.dataset.num,
+          inceptionDate: btn.dataset.inception,
+          expiryDate: btn.dataset.expiry,
+          grossPremium: btn.dataset.gross,
+        };
+        showToast('Recording this Closed Quotation as an Official Policy before endorsement.', 'info');
+        document.getElementById('btn-new-pol')?.click();
+        return;
+      }
       const modal = document.getElementById('modal-container');
       modal.innerHTML = `
         <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div class="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
+          <div class="bg-white rounded-xl max-w-lg w-full p-6 shadow-xl">
             <h3 class="text-base font-bold text-blue-900 mb-1">Issue Endorsement</h3>
             <p class="text-xs text-slate-500 mb-4 font-mono">Policy: ${escapeHtml(btn.dataset.num)}</p>
             <form id="form-end" class="space-y-3 text-sm">
+              <div>
+                <label class="block text-xs font-semibold mb-1">Endorsement Type *</label>
+                <select id="endorsementType" name="endorsement_type" required class="w-full border rounded-lg px-3 py-2">
+                  <option value="NON_FINANCIAL">A. Non Financial Endorsement</option>
+                  <option value="FINANCIAL">B. Financial Endorsement</option>
+                </select>
+              </div>
+              <div id="financialEndorsementFields" class="hidden space-y-3">
+                <div>
+                  <label class="block text-xs font-semibold mb-1">Financial Type *</label>
+                  <select id="financialEndorsementType" name="financial_type" class="w-full border rounded-lg px-3 py-2">
+                    <option value="PREMIUM_ADJUSTMENT">Premium Addition / Reduction</option>
+                    <option value="CANCELLATION">Cancellation / Refund</option>
+                  </select>
+                </div>
+                <div id="premiumAdjustmentFields" class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="block text-xs font-semibold mb-1">Adjustment</label>
+                    <select id="premiumAdjustmentDirection" name="premium_direction" class="w-full border rounded-lg px-3 py-2">
+                      <option value="INCREASE">Addition</option>
+                      <option value="DECREASE">Reduction</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-xs font-semibold mb-1">Premium Amount (IDR)</label>
+                    <input id="premiumAdjustmentAmount" name="premium_amount" type="number" min="0" step="0.01" value="0" class="w-full border rounded-lg px-3 py-2 font-mono">
+                  </div>
+                </div>
+                <div id="cancellationRefundFields" class="hidden">
+                  <label class="block text-xs font-semibold mb-1">Refund Amount (IDR)</label>
+                  <input id="cancellationRefundAmount" name="refund_amount" type="number" min="0" step="0.01" value="0" class="w-full border rounded-lg px-3 py-2 font-mono">
+                </div>
+              </div>
               <div>
                 <label class="block text-xs font-semibold mb-1">Effective Date *</label>
                 <input name="effective_date" type="date" required value="2026-12-15" class="w-full border rounded-lg px-3 py-2" />
               </div>
               <div>
-                <label class="block text-xs font-semibold mb-1">Premium Change (Delta +/- IDR)</label>
-                <input name="premium_delta" type="number" step="0.01" value="250000" class="w-full border rounded-lg px-3 py-2 font-mono" />
-              </div>
-              <div>
                 <label class="block text-xs font-semibold mb-1">Endorsement Description *</label>
-                <textarea name="description" required rows="2" placeholder="Penambahan perluasan jaminan RSMDCC & Flood" class="w-full border rounded-lg px-3 py-2"></textarea>
+                <textarea name="description" required rows="3" placeholder="Contoh: Perubahan alamat, warna kendaraan, atau plate number" class="w-full border rounded-lg px-3 py-2"></textarea>
               </div>
               <div class="flex justify-end gap-2 pt-3">
                 <button type="button" id="close-modal" class="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
@@ -3921,11 +4036,48 @@ async function renderPolicies(container) {
         </div>
       `;
       document.getElementById('close-modal').onclick = () => { modal.innerHTML = ''; };
+      const endorsementTypeEl = document.getElementById('endorsementType');
+      const financialFieldsEl = document.getElementById('financialEndorsementFields');
+      const financialTypeEl = document.getElementById('financialEndorsementType');
+      const premiumFieldsEl = document.getElementById('premiumAdjustmentFields');
+      const refundFieldsEl = document.getElementById('cancellationRefundFields');
+      const updateFinancialSubFields = () => {
+        const isCancellation = financialTypeEl.value === 'CANCELLATION';
+        premiumFieldsEl.classList.toggle('hidden', isCancellation);
+        refundFieldsEl.classList.toggle('hidden', !isCancellation);
+      };
+      endorsementTypeEl.onchange = () => {
+        const isFinancial = endorsementTypeEl.value === 'FINANCIAL';
+        financialFieldsEl.classList.toggle('hidden', !isFinancial);
+        if (isFinancial) updateFinancialSubFields();
+      };
+      financialTypeEl.onchange = updateFinancialSubFields;
+
       document.getElementById('form-end').onsubmit = async (e) => {
         e.preventDefault();
         const fd = Object.fromEntries(new FormData(e.target).entries());
+        let premiumDelta = 0;
+        if (fd.endorsement_type === 'FINANCIAL') {
+          if (fd.financial_type === 'CANCELLATION') {
+            premiumDelta = -Math.abs(Number(fd.refund_amount || 0));
+          } else {
+            const amount = Math.abs(Number(fd.premium_amount || 0));
+            premiumDelta = fd.premium_direction === 'DECREASE' ? -amount : amount;
+          }
+          if (premiumDelta === 0) {
+            showToast('Masukkan jumlah refund atau penyesuaian premi.', 'error');
+            return;
+          }
+        }
+        const fdPayload = {
+          effective_date: fd.effective_date,
+          description: fd.description,
+          premium_delta: premiumDelta,
+          endorsement_type: fd.endorsement_type,
+          financial_type: fd.endorsement_type === 'FINANCIAL' ? fd.financial_type : null,
+        };
         try {
-          await apiRequest(`/underwriting/policies/${btn.dataset.id}/endorsements`, { method: 'POST', body: JSON.stringify(fd) });
+          await apiRequest(`/underwriting/policies/${btn.dataset.id}/endorsements`, { method: 'POST', body: JSON.stringify(fdPayload) });
           modal.innerHTML = '';
           showToast('Endorsement issued successfully');
           await renderPolicies(container);
@@ -7076,7 +7228,7 @@ function openQuotationFormHistoryModal(rec) {
               ${roInput('COB', `${rec.cob_code || ''} ${rec.cob_name ? `— ${rec.cob_name}` : ''}`.trim() || '-')}
               ${roInput('Sub COB', `${rec.sub_cob_code || ''} ${rec.sub_cob_name ? `— ${rec.sub_cob_name}` : ''}`.trim() || '-')}
               ${roInput('Quotation Year', rec.quotation_year || '-', true)}
-              ${roInput('Endors', rec.endors || '-')}
+              ${roInput('Renewal', rec.endors || '-')}
               ${roInput('Reg No', rec.reg_no || '-', true)}
               ${roInput('Client (The Insured)', `${rec.client_code ? `${rec.client_code} — ` : ''}${rec.client_name || '-'}`)}
               ${roInput('QQ', rec.client_qq || '-')}
@@ -7433,6 +7585,13 @@ async function renderTxnQueriesView(container) {
           </tbody>
         </table>
       </div>
+      <div id="txnQueryPagination" class="px-4 py-3 border-t flex items-center justify-between gap-3 bg-slate-50 text-xs">
+        <span id="txnQueryPageInfo" class="text-slate-600"></span>
+        <div class="flex items-center gap-2">
+          <button type="button" id="txnQueryPrev" class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40"><i class="fas fa-chevron-left mr-1"></i>Previous</button>
+          <button type="button" id="txnQueryNext" class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Next<i class="fas fa-chevron-right ml-1"></i></button>
+        </div>
+      </div>
     </div>
 
     <div class="bg-white rounded-lg shadow overflow-hidden mt-6">
@@ -7487,6 +7646,13 @@ async function renderTxnQueriesView(container) {
           </tbody>
         </table>
       </div>
+      <div id="txnClosedQueryPagination" class="px-4 py-3 border-t flex items-center justify-between gap-3 bg-slate-50 text-xs">
+        <span id="txnClosedQueryPageInfo" class="text-slate-600"></span>
+        <div class="flex items-center gap-2">
+          <button type="button" id="txnClosedQueryPrev" class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40"><i class="fas fa-chevron-left mr-1"></i>Previous</button>
+          <button type="button" id="txnClosedQueryNext" class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Next<i class="fas fa-chevron-right ml-1"></i></button>
+        </div>
+      </div>
     </div>
   `;
 
@@ -7531,6 +7697,11 @@ async function renderTxnQueriesView(container) {
   const qStatusFilter = document.getElementById('txnQueryStatusFilter');
   const qCountBadge = document.getElementById('txnQueryCount');
   const qNoMatchRow = document.getElementById('txnQueryNoMatchRow');
+  const qPageInfo = document.getElementById('txnQueryPageInfo');
+  const qPrevButton = document.getElementById('txnQueryPrev');
+  const qNextButton = document.getElementById('txnQueryNext');
+  let txnQueryPage = 1;
+  const txnQueryPageSize = 10;
 
   const applyTxnQueryFilter = () => {
     const q = qSearchInput ? qSearchInput.value.trim().toLowerCase() : '';
@@ -7538,14 +7709,31 @@ async function renderTxnQueriesView(container) {
     if (qSearchClear) qSearchClear.classList.toggle('hidden', q.length === 0);
 
     const rows = Array.from(document.querySelectorAll('.txn-query-row'));
-    let visibleCount = 0;
-    for (const tr of rows) {
+    const matchedRows = rows.filter((tr) => {
       const matchText = !q || String(tr.dataset.search || '').includes(q);
       const matchStatus = !st || String(tr.dataset.status || '') === st;
-      const show = matchText && matchStatus;
-      tr.style.display = show ? '' : 'none';
-      if (show) visibleCount += 1;
+      return matchText && matchStatus;
+    });
+    const visibleCount = matchedRows.length;
+    const totalPages = Math.max(1, Math.ceil(visibleCount / txnQueryPageSize));
+    txnQueryPage = Math.min(txnQueryPage, totalPages);
+    const pageStart = (txnQueryPage - 1) * txnQueryPageSize;
+    const pageEnd = pageStart + txnQueryPageSize;
+
+    rows.forEach((tr) => {
+      tr.style.display = 'none';
+    });
+    matchedRows.forEach((tr, index) => {
+      tr.style.display = index >= pageStart && index < pageEnd ? '' : 'none';
+    });
+
+    if (qPageInfo) {
+      qPageInfo.textContent = visibleCount === 0
+        ? '0 records'
+        : `Showing ${pageStart + 1}-${Math.min(pageEnd, visibleCount)} of ${visibleCount} records`;
     }
+    if (qPrevButton) qPrevButton.disabled = txnQueryPage <= 1;
+    if (qNextButton) qNextButton.disabled = txnQueryPage >= totalPages;
     if (qCountBadge) {
       qCountBadge.textContent = (q || st) ? `${visibleCount} / ${rows.length} Records` : `${rows.length} Records`;
     }
@@ -7554,31 +7742,56 @@ async function renderTxnQueriesView(container) {
     }
   };
 
-  if (qSearchInput) qSearchInput.oninput = applyTxnQueryFilter;
-  if (qStatusFilter) qStatusFilter.onchange = applyTxnQueryFilter;
+  if (qSearchInput) qSearchInput.oninput = () => { txnQueryPage = 1; applyTxnQueryFilter(); };
+  if (qStatusFilter) qStatusFilter.onchange = () => { txnQueryPage = 1; applyTxnQueryFilter(); };
   if (qSearchClear) {
     qSearchClear.onclick = () => {
       qSearchInput.value = '';
+      txnQueryPage = 1;
       applyTxnQueryFilter();
       qSearchInput.focus();
     };
   }
+  if (qPrevButton) qPrevButton.onclick = () => { txnQueryPage -= 1; applyTxnQueryFilter(); };
+  if (qNextButton) qNextButton.onclick = () => { txnQueryPage += 1; applyTxnQueryFilter(); };
 
   const closedSearchInput = document.getElementById('txnClosedQuerySearch');
   const closedSearchClear = document.getElementById('txnClosedQuerySearchClear');
   const closedCountBadge = document.getElementById('txnClosedQueryCount');
   const closedNoMatchRow = document.getElementById('txnClosedQueryNoMatchRow');
+  const closedPageInfo = document.getElementById('txnClosedQueryPageInfo');
+  const closedPrevButton = document.getElementById('txnClosedQueryPrev');
+  const closedNextButton = document.getElementById('txnClosedQueryNext');
+  let txnClosedQueryPage = 1;
+  const txnClosedQueryPageSize = 10;
 
   const applyClosedQueryFilter = () => {
     const q = closedSearchInput ? closedSearchInput.value.trim().toLowerCase() : '';
     if (closedSearchClear) closedSearchClear.classList.toggle('hidden', q.length === 0);
     const rows = Array.from(document.querySelectorAll('.txn-closed-query-row'));
-    let visibleCount = 0;
-    for (const tr of rows) {
-      const show = !q || String(tr.dataset.search || '').includes(q);
-      tr.style.display = show ? '' : 'none';
-      if (show) visibleCount += 1;
+    const matchedRows = rows.filter((tr) =>
+      !q || String(tr.dataset.search || '').includes(q)
+    );
+    const visibleCount = matchedRows.length;
+    const totalPages = Math.max(1, Math.ceil(visibleCount / txnClosedQueryPageSize));
+    txnClosedQueryPage = Math.min(txnClosedQueryPage, totalPages);
+    const pageStart = (txnClosedQueryPage - 1) * txnClosedQueryPageSize;
+    const pageEnd = pageStart + txnClosedQueryPageSize;
+
+    rows.forEach((tr) => {
+      tr.style.display = 'none';
+    });
+    matchedRows.forEach((tr, index) => {
+      tr.style.display = index >= pageStart && index < pageEnd ? '' : 'none';
+    });
+
+    if (closedPageInfo) {
+      closedPageInfo.textContent = visibleCount === 0
+        ? '0 records'
+        : `Showing ${pageStart + 1}-${Math.min(pageEnd, visibleCount)} of ${visibleCount} records`;
     }
+    if (closedPrevButton) closedPrevButton.disabled = txnClosedQueryPage <= 1;
+    if (closedNextButton) closedNextButton.disabled = txnClosedQueryPage >= totalPages;
     if (closedCountBadge) {
       closedCountBadge.textContent = q
         ? `Showing ${visibleCount} / ${rows.length} Production`
@@ -7589,14 +7802,20 @@ async function renderTxnQueriesView(container) {
     }
   };
 
-  if (closedSearchInput) closedSearchInput.oninput = applyClosedQueryFilter;
+  if (closedSearchInput) closedSearchInput.oninput = () => { txnClosedQueryPage = 1; applyClosedQueryFilter(); };
   if (closedSearchClear) {
     closedSearchClear.onclick = () => {
       closedSearchInput.value = '';
+      txnClosedQueryPage = 1;
       applyClosedQueryFilter();
       closedSearchInput.focus();
     };
   }
+  if (closedPrevButton) closedPrevButton.onclick = () => { txnClosedQueryPage -= 1; applyClosedQueryFilter(); };
+  if (closedNextButton) closedNextButton.onclick = () => { txnClosedQueryPage += 1; applyClosedQueryFilter(); };
+
+  applyTxnQueryFilter();
+  applyClosedQueryFilter();
 }
 
 // ==================== QUOTATION MANAGEMENT (GIBSYSNET 8 TABS + QUOTATION SLIP PRINT OUTPUT) ====================
@@ -7605,6 +7824,8 @@ let quotMgmtSearch = '';
 let quotMgmtRowsCache = [];
 let pendingQuotationEditId = null;
 let pendingRenewalData = null;
+let renewalPlacementPage = 1;
+let renewalSchedulePage = 1;
 
 function resolveRenewalCode(endorsVal = '') {
   const raw = String(endorsVal ?? '').trim();
@@ -7850,7 +8071,7 @@ function detectMainCoverType(labelOrCode) {
 
 async function renderTxnRegistrationQuotationView(container) {
   const [{ data: rows, meta }, lookupsRes] = await Promise.all([
-    apiRequest(`/master/quotation-records?page=${quotMgmtPage}&limit=15&status_filter=OPEN_LIST&search=${encodeURIComponent(quotMgmtSearch)}&_ts=${Date.now()}`, { cache: 'no-store' }),
+    apiRequest(`/master/quotation-records?page=${quotMgmtPage}&limit=10&status_filter=OPEN_LIST&search=${encodeURIComponent(quotMgmtSearch)}&_ts=${Date.now()}`, { cache: 'no-store' }),
     apiRequest(`/master/lookups?_ts=${Date.now()}`, { cache: 'no-store' }).catch(() => ({ data: null })),
   ]);
   if (lookupsRes && lookupsRes.data) {
@@ -7876,7 +8097,7 @@ async function renderTxnRegistrationQuotationView(container) {
   const totalAll = Number(gov.total_all || rows.length);
   const totalVersions = Number(gov.total_versions || rows.length);
   const totalSoftDeleted = Number(gov.total_soft_deleted || 0);
-  const totalPages = Math.max(Math.ceil(Number(meta.total || 0) / Number(meta.limit || 15)), 1);
+  const totalPages = Math.max(Math.ceil(Number(meta.total || 0) / Number(meta.limit || 10)), 1);
 
   const dependencyHealth = totalAll > 0 ? Math.round(((totalAll - totalSoftDeleted) / totalAll) * 100) : 100;
   const impactScore = totalAll * 15 + totalVersions * 5;
@@ -8717,7 +8938,7 @@ async function renderTxnRegistrationQuotationView(container) {
             ${rows.length === 0 ? `
               <tr><td colspan="7" class="px-4 py-6 text-center text-gray-400 text-xs">No quotation records saved yet.</td></tr>
             ` : rows.map((q, idx) => {
-              const rowNum = (quotMgmtPage - 1) * 15 + idx + 1;
+              const rowNum = (quotMgmtPage - 1) * 10 + idx + 1;
               const isAct = Number(q.is_active) === 1;
               return `
                 <tr class="hover:bg-slate-50 ${!isAct ? 'opacity-60 bg-red-50/30' : ''}">
@@ -10955,6 +11176,13 @@ async function renderTxnRenewalQuotationView(container) {
   const renewalPlacementCandidates = typeof getRenewalPlacementCandidates === 'function'
     ? getRenewalPlacementCandidates(Array.from(renewalPolicyMap.values()), new Date(), 45)
     : renewalPolicies.filter((pol) => pol.days_until_due !== null && pol.days_until_due < 45);
+  const renewalPageSize = 10;
+  const renewalPlacementTotalPages = Math.max(1, Math.ceil(renewalPlacementCandidates.length / renewalPageSize));
+  renewalPlacementPage = Math.min(renewalPlacementPage, renewalPlacementTotalPages);
+  const renewalPlacementPageRows = renewalPlacementCandidates.slice((renewalPlacementPage - 1) * renewalPageSize, renewalPlacementPage * renewalPageSize);
+  const renewalScheduleTotalPages = Math.max(1, Math.ceil(renewalPolicies.length / renewalPageSize));
+  renewalSchedulePage = Math.min(renewalSchedulePage, renewalScheduleTotalPages);
+  const renewalSchedulePageRows = renewalPolicies.slice((renewalSchedulePage - 1) * renewalPageSize, renewalSchedulePage * renewalPageSize);
   const approvedPlacements = placements.filter((p) => p.status === 'APPROVED');
   const insOptions = (lookups.insurers || []).map((i) => `<option value="${i.id}">${escapeHtml(i.name)}</option>`).join('');
 
@@ -10982,7 +11210,7 @@ async function renderTxnRenewalQuotationView(container) {
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-200">
-              ${renewalPlacementCandidates.map((pol) => `
+              ${renewalPlacementPageRows.map((pol) => `
                 <tr class="bg-gray-50 hover:bg-gray-100">
                   <td class="px-4 py-2.5 font-mono font-bold text-blue-900">
                     <button type="button" data-renewal-policy="${escapeHtml(pol.policy_number)}" data-renewal-source-id="${escapeHtml(pol.source_quotation_id || '')}" data-renewal-expiry="${escapeHtml(String(pol.expiry_date || '').slice(0, 10))}" class="btn-renewal-policy hover:underline">
@@ -10999,6 +11227,14 @@ async function renderTxnRenewalQuotationView(container) {
               `).join('')}
             </tbody>
           </table>
+        </div>
+        <div class="px-4 py-3 border-t flex items-center justify-between gap-3 bg-slate-50 text-xs mb-4">
+          <span>Showing ${renewalPlacementCandidates.length === 0 ? 0 : (renewalPlacementPage - 1) * renewalPageSize + 1}-${Math.min(renewalPlacementPage * renewalPageSize, renewalPlacementCandidates.length)} of ${renewalPlacementCandidates.length} records</span>
+          <div class="flex items-center gap-2">
+            <button type="button" id="renewalPlacementPrev" ${renewalPlacementPage <= 1 ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Previous</button>
+            <span>Page ${renewalPlacementPage} of ${renewalPlacementTotalPages}</span>
+            <button type="button" id="renewalPlacementNext" ${renewalPlacementPage >= renewalPlacementTotalPages ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Next</button>
+          </div>
         </div>
       ` : ''}
       ${approvedPlacements.length === 0 ? `
@@ -11039,7 +11275,7 @@ async function renderTxnRenewalQuotationView(container) {
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200">
-            ${renewalPolicies.length === 0 ? `<tr><td colspan="7" class="px-4 py-6 text-center text-gray-400 text-xs">No closed policies recorded for renewal.</td></tr>` : renewalPolicies.map((pol) => `
+            ${renewalSchedulePageRows.length === 0 ? `<tr><td colspan="7" class="px-4 py-6 text-center text-gray-400 text-xs">No closed policies recorded for renewal.</td></tr>` : renewalSchedulePageRows.map((pol) => `
               <tr class="bg-gray-50 hover:bg-gray-100">
                 <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900">${escapeHtml(pol.policy_number)}</td>
                 <td class="px-4 py-3">${escapeHtml(pol.customer_name)}</td>
@@ -11054,6 +11290,14 @@ async function renderTxnRenewalQuotationView(container) {
             `).join('')}
           </tbody>
         </table>
+      </div>
+      <div id="renewalSchedulePagination" class="px-4 py-3 border-t flex items-center justify-between gap-3 bg-slate-50 text-xs">
+        <span>Showing ${renewalPolicies.length === 0 ? 0 : (renewalSchedulePage - 1) * renewalPageSize + 1}-${Math.min(renewalSchedulePage * renewalPageSize, renewalPolicies.length)} of ${renewalPolicies.length} records</span>
+        <div class="flex items-center gap-2">
+          <button type="button" id="renewalSchedulePrev" ${renewalSchedulePage <= 1 ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Previous</button>
+          <span>Page ${renewalSchedulePage} of ${renewalScheduleTotalPages}</span>
+          <button type="button" id="renewalScheduleNext" ${renewalSchedulePage >= renewalScheduleTotalPages ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Next</button>
+        </div>
       </div>
     </div>
 
@@ -11077,6 +11321,36 @@ async function renderTxnRenewalQuotationView(container) {
       `).join('')}
     </div>
   `;
+
+  const renewalPlacementPrev = document.getElementById('renewalPlacementPrev');
+  const renewalPlacementNext = document.getElementById('renewalPlacementNext');
+  if (renewalPlacementPrev) renewalPlacementPrev.onclick = async () => {
+    if (renewalPlacementPage > 1) {
+      renewalPlacementPage -= 1;
+      await renderTxnRenewalQuotationView(container);
+    }
+  };
+  if (renewalPlacementNext) renewalPlacementNext.onclick = async () => {
+    if (renewalPlacementPage < renewalPlacementTotalPages) {
+      renewalPlacementPage += 1;
+      await renderTxnRenewalQuotationView(container);
+    }
+  };
+
+  const renewalSchedulePrev = document.getElementById('renewalSchedulePrev');
+  const renewalScheduleNext = document.getElementById('renewalScheduleNext');
+  if (renewalSchedulePrev) renewalSchedulePrev.onclick = async () => {
+    if (renewalSchedulePage > 1) {
+      renewalSchedulePage -= 1;
+      await renderTxnRenewalQuotationView(container);
+    }
+  };
+  if (renewalScheduleNext) renewalScheduleNext.onclick = async () => {
+    if (renewalSchedulePage < renewalScheduleTotalPages) {
+      renewalSchedulePage += 1;
+      await renderTxnRenewalQuotationView(container);
+    }
+  };
 
   document.querySelectorAll('.btn-renewal-policy').forEach((btn) => {
     btn.onclick = async () => {
@@ -11115,8 +11389,24 @@ async function renderTxnEndorsementView(container) {
 }
 
 async function renderTxnClosedQuotationView(container) {
-  const { data: quots } = await apiRequest('/underwriting/quotations');
-  const closed = quots.filter((q) => String(q.status).toUpperCase() === 'APPROVED');
+  const [closedQuotRes, policyRes] = await Promise.all([
+    apiRequest('/master/quotation-records?page=1&limit=100&status_filter=CLOSED&_ts=' + Date.now(), { cache: 'no-store' }).catch(() => ({ data: [] })),
+    apiRequest('/underwriting/policies').catch(() => ({ data: [] })),
+  ]);
+  const closedQuotRecords = closedQuotRes.data || [];
+  const legacyPolicies = policyRes.data || [];
+  const closedRows = typeof buildClosedQuotationRows === 'function'
+    ? buildClosedQuotationRows(closedQuotRecords, legacyPolicies)
+    : closedQuotRecords.filter((rec) =>
+      String(rec.status || '').toLowerCase() === 'closed'
+      || String(rec.closing_status || '').toLowerCase() === 'closed'
+    );
+  let closedQuotationPage = 1;
+  const closedQuotationPageSize = 10;
+  const closedQuotationTotalPages = Math.max(1, Math.ceil(closedRows.length / closedQuotationPageSize));
+  closedQuotationPage = Math.min(closedQuotationPage, closedQuotationTotalPages);
+  const pageRows = closedRows.slice((closedQuotationPage - 1) * closedQuotationPageSize, closedQuotationPage * closedQuotationPageSize);
+
   container.innerHTML = `
     <div class="mb-6">
       <h1 class="text-2xl font-bold text-gray-800">Transactions — Closed Quotation</h1>
@@ -11127,28 +11417,53 @@ async function renderTxnClosedQuotationView(container) {
         <table class="min-w-full divide-y divide-gray-200 text-sm">
           <thead class="bg-gray-50">
             <tr>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Quote No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Policy No.</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Client</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Risk No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">LoB</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Expiry Date</th>
               <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Premium</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200">
-            ${closed.length === 0 ? `<tr><td colspan="5" class="px-4 py-6 text-center text-gray-400 text-xs">Belum ada Closed Quotation berstatus APPROVED.</td></tr>` : closed.map((q) => `
+            ${pageRows.length === 0 ? `<tr><td colspan="6" class="px-4 py-6 text-center text-gray-400 text-xs">No closed policies recorded.</td></tr>` : pageRows.map((q) => `
               <tr class="hover:bg-slate-50">
-                <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900">${escapeHtml(q.quotation_number)}</td>
-                <td class="px-4 py-3">${escapeHtml(q.customer_name)}</td>
-                <td class="px-4 py-3 font-mono text-xs">${escapeHtml(q.risk_number)}</td>
-                <td class="px-4 py-3 text-right font-mono text-xs tabular-nums">${formatCurrency(q.quoted_premium)}</td>
-                <td class="px-4 py-3">${renderStatusBadge(q.status)}</td>
+                <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900">${escapeHtml(q.policy_no)}</td>
+                <td class="px-4 py-3">${escapeHtml(q.client_name || q.customer_name)}</td>
+                <td class="px-4 py-3 text-xs">${escapeHtml(q.lob_name)}</td>
+                <td class="px-4 py-3 font-mono text-xs">${q.expiry_date ? String(q.expiry_date).slice(0, 10) : '-'}</td>
+                <td class="px-4 py-3 text-right font-mono text-xs tabular-nums">${formatCurrency(q.gross_premium, q.currency_code)}</td>
+                <td class="px-4 py-3">${renderStatusBadge('Closed')}</td>
               </tr>
             `).join('')}
           </tbody>
         </table>
       </div>
+      <div id="closedQuotationPagination" class="px-4 py-3 border-t flex items-center justify-between gap-3 bg-slate-50 text-xs">
+        <span>Showing ${closedRows.length === 0 ? 0 : (closedQuotationPage - 1) * closedQuotationPageSize + 1}-${Math.min(closedQuotationPage * closedQuotationPageSize, closedRows.length)} of ${closedRows.length} records</span>
+        <div class="flex items-center gap-2">
+          <button type="button" id="closedQuotationPrev" ${closedQuotationPage <= 1 ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Previous</button>
+          <span>Page ${closedQuotationPage} of ${closedQuotationTotalPages}</span>
+          <button type="button" id="closedQuotationNext" ${closedQuotationPage >= closedQuotationTotalPages ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Next</button>
+        </div>
+      </div>
     </div>
   `;
+
+  const closedQuotationPrev = document.getElementById('closedQuotationPrev');
+  const closedQuotationNext = document.getElementById('closedQuotationNext');
+  if (closedQuotationPrev) closedQuotationPrev.onclick = async () => {
+    if (closedQuotationPage > 1) {
+      closedQuotationPage -= 1;
+      await renderTxnClosedQuotationView(container);
+    }
+  };
+  if (closedQuotationNext) closedQuotationNext.onclick = async () => {
+    if (closedQuotationPage < closedQuotationTotalPages) {
+      closedQuotationPage += 1;
+      await renderTxnClosedQuotationView(container);
+    }
+  };
 }
 
 async function renderTxnDeletedQuotationView(container) {

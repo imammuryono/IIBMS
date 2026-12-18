@@ -1,0 +1,2 @@
+ALTER TABLE policies
+  MODIFY placement_id BIGINT UNSIGNED NULL;
