@@ -23,6 +23,9 @@ test('Transactions -> Queries displays all Quotation Registration statuses (Clos
   assert.ok(fnSlice.includes('id="txnQueryStatusFilter"'), 'Should include status filter dropdown');
   assert.ok(fnSlice.includes('btn-view-quot-ro'), 'Should include Read-Only View button');
   assert.ok(fnSlice.includes('openQuotationReadOnlyModal('), 'Should open Read-Only Quotation modal');
+  assert.ok(fnSlice.includes('btn-edit-query-reg'), 'Reg No. must be clickable to open Quotation Registration');
+  assert.ok(fnSlice.includes('pendingQuotationEditId'), 'Reg No. click must pass the selected record for edit');
+  assert.ok(fnSlice.includes("activeView = 'quotations'"), 'Reg No. click must navigate to Quotation Registration');
   assert.ok(!fnSlice.includes('btn-edit-quot'), 'Queries table must not expose Edit button');
   assert.ok(!fnSlice.includes('btn-del-quot'), 'Queries table must not expose Delete button');
 });

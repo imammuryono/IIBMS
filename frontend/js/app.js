@@ -3686,6 +3686,26 @@ async function renderPlacements(container) {
     </div>
   `;
 
+  document.querySelectorAll('.btn-renewal-policy').forEach((btn) => {
+    btn.onclick = async () => {
+      const policyNo = String(btn.dataset.renewalPolicy || '').trim();
+      const sourceId = String(btn.dataset.renewalSourceId || '').trim();
+      const expiryDate = String(btn.dataset.renewalExpiry || '').trim();
+      const sourceRecord = closedQuotRecords.find((rec) =>
+        String(rec.id) === sourceId
+        || String(rec.policy_no || '').trim().toUpperCase() === policyNo.toUpperCase()
+      ) || null;
+      pendingRenewalData = {
+        policyNo,
+        expiryDate: sourceRecord?.expiry_date || sourceRecord?.conversion_to || expiryDate,
+        sourceRecord,
+      };
+      activeView = 'quotations';
+      await renderUnderwritingShell();
+      await loadActiveView();
+    };
+  });
+
   document.querySelectorAll('.btn-approve-plc').forEach((btn) => {
     btn.onclick = async () => {
       try {
@@ -7390,7 +7410,11 @@ async function renderTxnQueriesView(container) {
               return `
                 <tr class="hover:bg-slate-50 txn-query-row" data-status="${escapeHtml(statusNorm)}" data-search="${escapeHtml(`${q.reg_no || ''} ${q.policy_no || ''} ${clientDisplay} ${q.cob_name || ''} ${q.cob_code || ''} ${q.status || ''} ${q.dn_number || ''} ${q.cn_number || ''}`).toLowerCase()}">
                   <td class="px-4 py-3 text-xs text-slate-500 tabular-nums">${idx + 1}</td>
-                  <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">${escapeHtml(q.reg_no || '-')}</td>
+                  <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">
+                    <button type="button" data-edit-query-reg="${q.id}" class="btn-edit-query-reg text-blue-800 hover:text-blue-600 hover:underline" title="Open Quotation Registration for editing">
+                      ${escapeHtml(q.reg_no || '-')}
+                    </button>
+                  </td>
                   <td class="px-4 py-3 font-mono text-xs font-semibold text-emerald-800 whitespace-nowrap">${escapeHtml(q.policy_no || '-')}</td>
                   <td class="px-4 py-3 font-semibold text-slate-800 text-xs">${escapeHtml(clientDisplay)}</td>
                   <td class="px-4 py-3 text-xs text-slate-700">${escapeHtml(q.cob_name || q.cob_code || '-')}</td>
@@ -7473,6 +7497,14 @@ async function renderTxnQueriesView(container) {
     btn.onclick = () => {
       const rec = allQuotRecords.find((x) => String(x.id) === String(btn.dataset.viewQuotRo));
       if (rec) openQuotationReadOnlyModal(rec);
+    };
+  });
+  document.querySelectorAll('.btn-edit-query-reg').forEach((btn) => {
+    btn.onclick = async () => {
+      pendingQuotationEditId = String(btn.dataset.editQueryReg);
+      activeView = 'quotations';
+      await renderUnderwritingShell();
+      await loadActiveView();
     };
   });
   document.querySelectorAll('.btn-closed-reg-history').forEach((btn) => {
@@ -7571,6 +7603,23 @@ async function renderTxnQueriesView(container) {
 let quotMgmtPage = 1;
 let quotMgmtSearch = '';
 let quotMgmtRowsCache = [];
+let pendingQuotationEditId = null;
+let pendingRenewalData = null;
+
+function resolveRenewalCode(endorsVal = '') {
+  const raw = String(endorsVal ?? '').trim();
+  if (/^\d{2}$/.test(raw)) return raw;
+  if (/^\d+$/.test(raw)) return raw.padStart(2, '0');
+  if (/^renewal$/i.test(raw)) return '01';
+  return '00';
+}
+
+function resolveNextRenewalCode(endorsVal = '') {
+  const currentCode = resolveRenewalCode(endorsVal);
+  if (currentCode === '00') return '01';
+  const nextCode = Number(currentCode) + 1;
+  return String(Math.min(nextCode, 99)).padStart(2, '0');
+}
 
 const VEHICLE_REGION_OPTIONS = [
   { value: 'REGION_1', label: 'Region 1 : Sumatra and surrounding islands' },
@@ -8017,8 +8066,8 @@ async function renderTxnRegistrationQuotationView(container) {
                     <input type="text" id="quotationYear" name="quotation_year" value="${todayIso.slice(0, 4)}" readonly class="form-input bg-slate-50 font-mono">
                   </div>
                   <div>
-                    <label class="form-label" for="endors">Endors</label>
-                    <input type="text" id="endors" name="endors" placeholder="-" class="form-input">
+                    <label class="form-label" for="endors">Renewal</label>
+                    <input type="text" id="endors" name="endors" value="00" placeholder="00" maxlength="2" inputmode="numeric" class="form-input font-mono">
                   </div>
                 </div>
                 <div>
@@ -10541,7 +10590,7 @@ async function renderTxnRegistrationQuotationView(container) {
     document.getElementById('activeCoverageContextLabel').textContent = cobLabel;
     document.getElementById('selectedRiskType').value = isMotorCobSelected(item.cob_id) ? 'vehicle' : (item.risk_type || 'general');
 
-    document.getElementById('endors').value = item.endors || '';
+    document.getElementById('endors').value = item.endors ? resolveRenewalCode(item.endors) : '00';
     document.getElementById('client').value = item.client_id || '';
     document.getElementById('clientQQ').value = item.client_qq || '';
     const clientObj = allCustomers.find((c) => String(c.id) === String(item.client_id));
@@ -10689,6 +10738,82 @@ async function renderTxnRegistrationQuotationView(container) {
     if (cached) loadQuotationRecordIntoForm(cached, openSlipAfter);
   };
 
+  if (pendingQuotationEditId) {
+    const targetId = pendingQuotationEditId;
+    pendingQuotationEditId = null;
+    fetchLatestRecordAndLoad(targetId, false);
+  }
+
+  if (pendingRenewalData) {
+    const renewal = pendingRenewalData;
+    pendingRenewalData = null;
+    let source = renewal.sourceRecord;
+    if (!source) {
+      try {
+        const res = await apiRequest(`/master/quotation-records?page=1&limit=100&status_filter=CLOSED&search=${encodeURIComponent(renewal.policyNo)}&_ts=${Date.now()}`, { cache: 'no-store' });
+        const rows = res.data || [];
+        source = rows.find((rec) =>
+          String(rec.policy_no || '').trim().toUpperCase() === renewal.policyNo.toUpperCase()
+        ) || null;
+      } catch {}
+    }
+
+    if (source) {
+      loadQuotationRecordIntoForm(source, false);
+      document.getElementById('quotationId').value = '';
+      document.getElementById('regNo').value = '';
+      document.getElementById('endors').value = resolveNextRenewalCode(source.endors);
+      document.getElementById('policyNo').value = renewal.policyNo;
+      document.getElementById('closingStatus').value = 'Not Closed';
+      document.getElementById('status').value = 'Not Closed';
+      document.getElementById('effectiveDate').value = todayIso;
+
+      const baseExpiry = String(renewal.expiryDate || source.expiry_date || source.conversion_to || '').slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(baseExpiry)) {
+        const oldExpiry = new Date(`${baseExpiry}T00:00:00`);
+        const nextInception = new Date(oldExpiry);
+        nextInception.setDate(nextInception.getDate() + 1);
+        const nextExpiry = new Date(nextInception);
+        nextExpiry.setFullYear(nextExpiry.getFullYear() + 1);
+        nextExpiry.setDate(nextExpiry.getDate() - 1);
+        const toIso = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+        document.getElementById('periode').value = toIso(nextInception);
+        document.getElementById('conversionTo').value = toIso(nextExpiry);
+      }
+
+      document.getElementById('quotationLate').value = '0 days (Renewal)';
+      document.getElementById('quotModeBadge').textContent = `Mode: Renewal (${renewal.policyNo})`;
+      document.getElementById('quotationForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      showToast(`Renewal quotation prepared for Policy No. ${renewal.policyNo}.`);
+    } else {
+      document.getElementById('quotationId').value = '';
+      document.getElementById('regNo').value = '';
+      document.getElementById('endors').value = '01';
+      document.getElementById('policyNo').value = renewal.policyNo;
+      document.getElementById('closingStatus').value = 'Not Closed';
+      document.getElementById('status').value = 'Not Closed';
+      document.getElementById('effectiveDate').value = todayIso;
+
+      const baseExpiry = String(renewal.expiryDate || '').slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(baseExpiry)) {
+        const oldExpiry = new Date(`${baseExpiry}T00:00:00`);
+        const nextInception = new Date(oldExpiry);
+        nextInception.setDate(nextInception.getDate() + 1);
+        const nextExpiry = new Date(nextInception);
+        nextExpiry.setFullYear(nextExpiry.getFullYear() + 1);
+        nextExpiry.setDate(nextExpiry.getDate() - 1);
+        const toIso = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+        document.getElementById('periode').value = toIso(nextInception);
+        document.getElementById('conversionTo').value = toIso(nextExpiry);
+      }
+
+      document.getElementById('quotationLate').value = '0 days (Renewal)';
+      document.getElementById('quotModeBadge').textContent = `Mode: Renewal (${renewal.policyNo})`;
+      document.getElementById('quotationForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      showToast(`Renewal quotation prepared for Policy No. ${renewal.policyNo}.`);
+    }
+  }
+
   document.querySelectorAll('.btn-edit-quot').forEach((btn) => {
     btn.onclick = () => {
       fetchLatestRecordAndLoad(btn.dataset.editQuot, false);
@@ -10773,10 +10898,63 @@ async function renderTxnRegistrationQuotationView(container) {
 }
 
 async function renderTxnRenewalQuotationView(container) {
-  const [{ data: policies }, { data: placements }] = await Promise.all([
-    apiRequest('/underwriting/policies'),
-    apiRequest('/underwriting/placements'),
+  const [policiesRes, placementsRes, closedQuotRes] = await Promise.all([
+    apiRequest('/underwriting/policies').catch(() => ({ data: [] })),
+    apiRequest('/underwriting/placements').catch(() => ({ data: [] })),
+    apiRequest('/master/quotation-records?page=1&limit=100&status_filter=CLOSED').catch(() => ({ data: [] })),
   ]);
+  const policies = policiesRes.data || [];
+  const placements = placementsRes.data || [];
+  const closedQuotRecords = closedQuotRes.data || [];
+  const renewalPolicyMap = new Map();
+
+  for (const pol of policies) {
+    const policyNo = String(pol.policy_number || '').trim();
+    if (!policyNo) continue;
+    renewalPolicyMap.set(policyNo.toUpperCase(), {
+      policy_number: policyNo,
+      policy_no: policyNo,
+      customer_name: pol.customer_name || '-',
+      lob_name: pol.lob_name || pol.lob_code || '-',
+      expiry_date: pol.expiry_date,
+      gross_premium: pol.gross_premium || 0,
+      currency_code: pol.currency_code || 'IDR',
+      status: pol.status || '-',
+      is_active: 1,
+    });
+  }
+
+  for (const rec of closedQuotRecords) {
+    const policyNo = String(rec.policy_no || '').trim();
+    if (!policyNo || policyNo === '-') continue;
+    const key = policyNo.toUpperCase();
+    const pd = rec.premium_details || {};
+    const grossPremium = Number(pd.gross_premium ?? rec.premium_amount ?? 0);
+    renewalPolicyMap.set(key, {
+      policy_number: policyNo,
+      policy_no: policyNo,
+      customer_name: rec.client_name || '-',
+      lob_name: rec.cob_name || rec.cob_code || '-',
+      expiry_date: rec.expiry_date || rec.conversion_to,
+      gross_premium: grossPremium,
+      currency_code: rec.currency_code || 'IDR',
+      status: 'Closed',
+      closing_status: 'Closed',
+      is_active: rec.is_active === 0 || rec.is_active === '0' ? 0 : 1,
+      source_quotation_id: rec.id,
+      source_quotation: rec,
+    });
+  }
+
+  const renewalPolicies = typeof filterAndSortRenewalSchedule === 'function'
+    ? filterAndSortRenewalSchedule(Array.from(renewalPolicyMap.values()))
+    : Array.from(renewalPolicyMap.values()).filter((pol) =>
+      String(pol.status || '').toLowerCase() === 'closed'
+      || String(pol.closing_status || '').toLowerCase() === 'closed'
+    ).sort((a, b) => String(a.expiry_date || '').localeCompare(String(b.expiry_date || '')));
+  const renewalPlacementCandidates = typeof getRenewalPlacementCandidates === 'function'
+    ? getRenewalPlacementCandidates(Array.from(renewalPolicyMap.values()), new Date(), 45)
+    : renewalPolicies.filter((pol) => pol.days_until_due !== null && pol.days_until_due < 45);
   const approvedPlacements = placements.filter((p) => p.status === 'APPROVED');
   const insOptions = (lookups.insurers || []).map((i) => `<option value="${i.id}">${escapeHtml(i.name)}</option>`).join('');
 
@@ -10791,6 +10969,38 @@ async function renderTxnRenewalQuotationView(container) {
         <h3 class="font-bold text-gray-800"><i class="fas fa-handshake mr-2 text-emerald-600"></i>Ajukan Insurance Placement (Single / Co-Insurance)</h3>
         <span class="text-xs text-slate-500">Total insurer share must equal <strong>100.00%</strong></span>
       </div>
+      ${renewalPlacementCandidates.length > 0 ? `
+        <div class="table-responsive mb-4">
+          <table class="min-w-full divide-y divide-gray-200 text-xs">
+            <thead class="bg-gray-100">
+              <tr>
+                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase">Policy No.</th>
+                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase">Insured</th>
+                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase">LoB</th>
+                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase">Expiry Date</th>
+                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase">Ageing</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-200">
+              ${renewalPlacementCandidates.map((pol) => `
+                <tr class="bg-gray-50 hover:bg-gray-100">
+                  <td class="px-4 py-2.5 font-mono font-bold text-blue-900">
+                    <button type="button" data-renewal-policy="${escapeHtml(pol.policy_number)}" data-renewal-source-id="${escapeHtml(pol.source_quotation_id || '')}" data-renewal-expiry="${escapeHtml(String(pol.expiry_date || '').slice(0, 10))}" class="btn-renewal-policy hover:underline">
+                      ${escapeHtml(pol.policy_number)}
+                    </button>
+                  </td>
+                  <td class="px-4 py-2.5">${escapeHtml(pol.customer_name)}</td>
+                  <td class="px-4 py-2.5">${escapeHtml(pol.lob_name || pol.lob_code || '-')}</td>
+                  <td class="px-4 py-2.5 font-mono">${String(pol.expiry_date).slice(0, 10)}</td>
+                  <td class="px-4 py-2.5 font-mono font-semibold ${pol.days_until_due < 0 ? 'text-red-700' : 'text-amber-700'}">
+                    ${pol.days_until_due < 0 ? `${Math.abs(pol.days_until_due)} days overdue` : `${pol.days_until_due} days left`}
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      ` : ''}
       ${approvedPlacements.length === 0 ? `
         <p class="text-xs text-slate-500">No <strong>APPROVED</strong> Quotations available for new Placement.</p>
       ` : `
@@ -10817,23 +11027,27 @@ async function renderTxnRenewalQuotationView(container) {
       <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-sync-alt mr-2 text-blue-600"></i>Policies & Renewal Schedule (Renewal Schedule)</h3></div>
       <div class="table-responsive">
         <table class="min-w-full divide-y divide-gray-200 text-sm">
-          <thead class="bg-gray-50">
+          <thead class="bg-gray-100">
             <tr>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Policy No.</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Insured</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">LoB</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Expiry Date</th>
-              <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Gross Premium</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Policy No.</th>
+              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Insured</th>
+              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">LoB</th>
+              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Expiry Date</th>
+              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Ageing</th>
+              <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Gross Premium</th>
+              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Status</th>
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200">
-            ${policies.length === 0 ? `<tr><td colspan="6" class="px-4 py-6 text-center text-gray-400 text-xs">No policies recorded for renewal.</td></tr>` : policies.map((pol) => `
-              <tr class="hover:bg-slate-50">
+            ${renewalPolicies.length === 0 ? `<tr><td colspan="7" class="px-4 py-6 text-center text-gray-400 text-xs">No closed policies recorded for renewal.</td></tr>` : renewalPolicies.map((pol) => `
+              <tr class="bg-gray-50 hover:bg-gray-100">
                 <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900">${escapeHtml(pol.policy_number)}</td>
                 <td class="px-4 py-3">${escapeHtml(pol.customer_name)}</td>
                 <td class="px-4 py-3 text-xs font-semibold">${escapeHtml(pol.lob_name || pol.lob_code || '-')}</td>
                 <td class="px-4 py-3 font-mono text-xs">${String(pol.expiry_date).slice(0, 10)}</td>
+                <td class="px-4 py-3 font-mono text-xs font-semibold ${pol.days_until_due !== null && pol.days_until_due < 0 ? 'text-red-700' : pol.days_until_due !== null && pol.days_until_due < 45 ? 'text-amber-700' : 'text-slate-700'}">
+                  ${pol.days_until_due === null ? '-' : pol.days_until_due < 0 ? `${Math.abs(pol.days_until_due)} days overdue` : `${pol.days_until_due} days left`}
+                </td>
                 <td class="px-4 py-3 text-right font-mono text-xs tabular-nums">${formatCurrency(pol.gross_premium, pol.currency_code)}</td>
                 <td class="px-4 py-3">${renderStatusBadge(pol.status)}</td>
               </tr>
@@ -10863,6 +11077,25 @@ async function renderTxnRenewalQuotationView(container) {
       `).join('')}
     </div>
   `;
+
+  document.querySelectorAll('.btn-renewal-policy').forEach((btn) => {
+    btn.onclick = async () => {
+      const policyNo = String(btn.dataset.renewalPolicy || '').trim();
+      const sourceId = String(btn.dataset.renewalSourceId || '').trim();
+      const sourceRecord = closedQuotRecords.find((rec) =>
+        String(rec.id) === sourceId
+        || String(rec.policy_no || '').trim().toUpperCase() === policyNo.toUpperCase()
+      ) || null;
+      pendingRenewalData = {
+        policyNo,
+        expiryDate: sourceRecord?.expiry_date || sourceRecord?.conversion_to || '',
+        sourceRecord,
+      };
+      activeView = 'quotations';
+      await renderUnderwritingShell();
+      await loadActiveView();
+    };
+  });
 
   document.querySelectorAll('.btn-approve-plc').forEach((btn) => {
     btn.onclick = async () => {
