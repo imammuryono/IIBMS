@@ -1,0 +1,19 @@
+{
+  "release_version": "v1.79-revisi-ui",
+  "base_target": "C:\\PROJECTS\\IIBMS\\",
+  "changes": [
+    {
+      "id": 1,
+      "target": "Quotation Slip to Insurer & Placing Slip",
+      "section": "Confirmed and accepted by",
+      "rule": "Di bawah garis penanda tangan pada bagian Confirmed and accepted by, tampilkan nama Perusahaan Asuransi sesuai isian pada tab Insurance (bukan teks statis 'Approved by Insurer')."
+    },
+    {
+      "id": 2,
+      "target": "Quotation Slip / Placing Slip clauses & bullet lists",
+      "range": "Extended Coverage s.d. Excluded Perils",
+      "rule": "Terapkan perataan teks justify (text-align: justify) mulai dari bagian Extended Coverage sampai Excluded Perils, termasuk paragraf lanjutan/baris kedua pada tiap bullet number menggunakan hanging indent (padding-left / text-indent sejajar dengan teks setelah bullet number, tidak sejajar dengan nomor bullet)."
+    }
+  ],
+  "preservation": "Mempertahankan seluruh fitur berjalan, skema database, dan modul yang tidak diminta untuk diubah."
+}

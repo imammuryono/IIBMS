@@ -1,0 +1,22 @@
+{
+  "version": "v1.79",
+  "archive_name": "IIBMS_Phase4_Quotation_Slip_v1.79.zip",
+  "target_directory": "C:\\PROJECTS\\IIBMS\\",
+  "signatory_rule": {
+    "applies_to": [
+      "Quotation Slip to Insurer",
+      "Placing Slip"
+    ],
+    "section": "Confirmed and accepted by",
+    "below_signature_line": "Nama Perusahaan Asuransi sesuai isian pada tab Insurance (bukan label statis 'Approved by Insurer')",
+    "fallback_order": [
+      "selectedInsurerNameFromInsuranceTab",
+      "insurerNameFromRecord",
+      "fallbackInsurerLabel"
+    ]
+  },
+  "preserved": [
+    "Perataan justify dan hanging indent bullet number dari Extended Coverage sampai Excluded Perils",
+    "Seluruh fitur berjalan, skema database, migrasi, unit test eksisting, dan modul yang tidak diminta untuk diubah"
+  ]
+}

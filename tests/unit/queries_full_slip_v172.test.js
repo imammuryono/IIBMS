@@ -20,6 +20,9 @@ test('Queries View modal and Closed Quotation Slip History render complete Quota
   assert.ok(fullSlipSlice.includes('Exclude Perils'), 'Full slip must include Exclude Perils');
   assert.ok(fullSlipSlice.includes('Premium Rate'), 'Full slip must include Premium Rate');
   assert.ok(fullSlipSlice.includes('Confirmed and Accepted by:'), 'Full slip must include dual signature block');
+  assert.ok(fullSlipSlice.includes('const policyLineHtml = isPlacing && rec.policy_no'), 'Placing Slip policy number must use a separate line');
+  assert.ok(fullSlipSlice.includes('<div style="font-size:12px;margin-top:2px;">Policy No.'), 'Policy No. must render below No Reg.');
+  assert.ok(!fullSlipSlice.includes('| Policy No.'), 'Policy No. must not remain inline beside No Reg.');
   assert.ok(!fullSlipSlice.includes('.replace(/\n/g'), 'Regex in buildFullSlipDocumentHtml must use escaped \\n, not literal newline');
 
   const histStart = code.indexOf('function openHistoricalSlipWindow(rec, stageMode)');

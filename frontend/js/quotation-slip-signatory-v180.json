@@ -1,0 +1,18 @@
+{
+  "release_version": "v1.80-revisi-ui",
+  "base_target": "C:\\PROJECTS\\IIBMS\\",
+  "changes": [
+    {
+      "id": 1,
+      "targets": [
+        "Quotation Slip to Insurer",
+        "Placing Slip"
+      ],
+      "section": "Confirmed and accepted by",
+      "previous_text": "Approved by Insurer",
+      "target_source": "tab Insurance -> field Insurance Company",
+      "rule": "Pada bagian Confirmed and accepted by di tampilan Quotation Slip to Insurer dan Placing Slip, ganti label/penandatangan 'Approved by Insurer' menjadi nama perusahaan asuransi sesuai isian pada tab Insurance pada field Insurance Company."
+    }
+  ],
+  "preservation": "Mempertahankan seluruh fitur berjalan, skema database, migrasi, unit test yang ada, serta pengaturan perataan/layout yang tidak diminta diubah."
+}

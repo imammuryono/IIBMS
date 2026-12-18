@@ -1,0 +1,15 @@
+{
+  "release_version": "v1.81-revisi-ui",
+  "base_target": "C:\\PROJECTS\\IIBMS\\",
+  "reference_screenshot": "image_a6fec3.png",
+  "observed_issue": "Pada screenshot Quotation Slip to Insurer (dan Placing Slip), di bawah garis tanda tangan pada blok 'Confirmed and Accepted by:' masih tampil teks 'Approved by Insurer' padahal 'Security' menunjukkan 'PT. Asuransi Bhakti Bhayangkara (100.00%)'.",
+  "required_behavior": {
+    "section": "Confirmed and Accepted by:",
+    "applies_to": [
+      "Quotation Slip to Insurer",
+      "Placing Slip"
+    ],
+    "signatory_label_under_line": "Nama perusahaan asuransi sesuai isian tab Insurance -> field Insurance Company (contoh pada screenshot: PT. Asuransi Bhakti Bhayangkara), menggantikan 'Approved by Insurer'."
+  },
+  "preservation": "Seluruh elemen lain (tabel Premium Calculation, Security, Brokerage, Discount, sisi kanan 'Jakarta, 17 December 2026 / Signed for and behalf of PT Sinergi Adi Utama Insurance Brokers / Authorized Signatory', footer OFFICE, fitur berjalan, skema database, dan modul lain) tetap dipertahankan tanpa perubahan."
+}

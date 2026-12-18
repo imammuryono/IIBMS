@@ -1,0 +1,27 @@
+{
+  "release_version": "v1.82-revisi-ui",
+  "target_directory": "C:\\PROJECTS\\IIBMS\\",
+  "root_causes_why_approved_by_insurer_still_appeared": [
+    {
+      "cause": "File helper baru di-overwrite di sandbox tanpa menyuntikkan perubahan langsung ke berkas renderer utama aplikasi (frontend/js/app.js) atau generator HTML slip yang dipanggil saat render Quotation Slip to Insurer & Placing Slip",
+      "detail": "Pada paket sebelumnya dibuat file helper terpisah (quotation_slip_signatory_v181.js), sedangkan pada putaran berikutnya direktori staging IIBMS/ di sandbox ikut ter-update dan hanya memuat file JSON/test tambahan bila fungsi render slip pada frontend/js/app.js tidak langsung memanggil resolver penandatangan."
+    },
+    {
+      "cause": "Nama ID / selector field pada tab Insurance atau state quotation bisa berbeda di runtime (misalnya insuranceCompany / insurance_company / insurer_name / security shares)",
+      "detail": "Jika resolver hanya membaca satu nama properti saja (misalnya options.insuranceCompany) sedangkan data slip pada mode INSURER / PLACING_SLIP menyimpan nama asuransi di properti lain atau elemen DOM tab Insurance, maka nilai bisa kosong dan jatuh ke fallback 'Approved by Insurer'."
+    },
+    {
+      "cause": "Urutan fallback pada blok 'Confirmed and Accepted by:' belum memprioritaskan field Insurance Company dari tab Insurance secara langsung",
+      "detail": "Label di bawah garis tanda tangan kiri pada Quotation Slip to Insurer dan Placing Slip harus mengambil nilai dari field Insurance Company pada tab Insurance terlebih dahulu (lalu fallback ke nama asuransi aktif / security jika kosong), dan hanya menggunakan 'Approved by Insurer' bila memang tidak ada nama perusahaan asuransi sama sekali."
+    }
+  ],
+  "signatory_binding_rule": {
+    "sections": [
+      "Quotation Slip to Insurer",
+      "Placing Slip"
+    ],
+    "block": "Confirmed and Accepted by:",
+    "target_label_under_line": "Nama perusahaan asuransi pada tab Insurance -> field Insurance Company (contoh: PT. Asuransi Bhakti Bhayangkara)"
+  },
+  "preservation": "Seluruh fitur berjalan, skema database, migrasi, unit test eksisting, serta elemen/bagian lain pada Quotation Slip, Placing Slip, dan modul IIBMS lainnya tetap dipertahankan tanpa perubahan."
+}

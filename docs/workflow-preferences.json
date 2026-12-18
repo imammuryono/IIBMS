@@ -1,0 +1,17 @@
+{
+  "project": "IIBMS",
+  "target_directory": "C:\\PROJECTS\\IIBMS\\",
+  "shortcut_commands": {
+    "GAS": "Langsung eksekusi dan buatkan file ZIP siap download tanpa menampilkan blok kode di chat.",
+    "OK ZIP": "Langsung kemas dan buatkan file ZIP siap download tanpa menampilkan blok kode di chat.",
+    "OK": "Setujui dan jalankan instruksi.",
+    "REVISI:": "Terapkan perubahan spesifik yang diminta.",
+    "STOP": "Hentikan proses.",
+    "STATUS": "Laporkan status terkini."
+  },
+  "display_rules": {
+    "show_code_in_chat_on_gas_or_ok_zip": false,
+    "single_zip_per_request": true,
+    "preserve_existing_features": true
+  }
+}

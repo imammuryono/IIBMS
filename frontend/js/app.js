@@ -6533,6 +6533,9 @@ function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION') {
   const showBrokerage = activeStage === 'INSURER_QUOTATION' || activeStage === 'INSURER_PLACING';
   const showDiscount = activeStage === 'CLIENT_QUOTATION' || activeStage === 'INSURER_PLACING';
   const docTitle = isPlacing ? 'PLACING SLIP' : 'QUOTATION SLIP';
+  const policyLineHtml = isPlacing && rec.policy_no
+    ? `<div style="font-size:12px;margin-top:2px;">Policy No. <strong>${escapeHtml(rec.policy_no)}</strong></div>`
+    : '';
 
   const currCode = rec.currency_code || 'IDR';
   const pd = rec.premium_details || {};
@@ -6553,7 +6556,7 @@ function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION') {
     : escapeHtml(clientNameRaw);
   const firstInsurerNameRaw = insurersArr.length > 0
     ? String(insurersArr[0].insurance_name || insurersArr[0].insurer_name || insurersArr[0].name || '').trim()
-    : '';
+    : String(rec.insurance_company_name || rec.insurance_company || rec.insurer_name || '').trim();
   const confirmedByDisplayName = (activeStage === 'INSURER_QUOTATION' || activeStage === 'INSURER_PLACING')
     ? (firstInsurerNameRaw ? escapeHtml(firstInsurerNameRaw) : 'Insurance Company')
     : insuredDisplayName;
@@ -6695,11 +6698,11 @@ function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION') {
   const brokPctVal = Number(pd.brokerage_pct ?? 0);
   const totalPremiDue = Number(pd.total_premi ?? (grossPrem - discAmt + polFee + stampDuty));
 
-  const extLines = escapeHtml(wc.extended_coverage || '-').replace(/\n/g, '<br>');
-  const dedLines = escapeHtml(wc.deductible || '-').replace(/\n/g, '<br>');
-  const clauseLines = escapeHtml(wc.additional_clauses || '-').replace(/\n/g, '<br>');
-  const terrLimit = escapeHtml(wc.territorial_limit || wc.territorial || 'Indonesia');
-  const exclPerils = escapeHtml(wc.exclude_perils || '-');
+  const extLines = formatSlipTextBlock(wc.extended_coverage);
+  const dedLines = formatSlipTextBlock(wc.deductible);
+  const clauseLines = formatSlipTextBlock(wc.additional_clauses);
+  const terrLimit = formatSlipTextBlock(wc.territorial_limit || wc.territorial || 'Indonesia');
+  const exclPerils = formatSlipTextBlock(wc.exclude_perils);
   const slipDate = new Date(rec.effective_date || rec.created_at || Date.now()).toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
 
   const brokerageRowHtml = showBrokerage
@@ -6717,7 +6720,8 @@ function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION') {
 
         <div style="text-align:center;margin-bottom:18px;">
           <div style="font-size:16px;font-weight:bold;text-decoration:underline;letter-spacing:1px;">${escapeHtml(docTitle)}</div>
-          <div style="font-size:12px;margin-top:2px;">No Reg. <strong>${escapeHtml(rec.reg_no || '-')}</strong>${rec.policy_no ? ` | Policy No. <strong>${escapeHtml(rec.policy_no)}</strong>` : ''}</div>
+          <div style="font-size:12px;margin-top:2px;">No Reg. <strong>${escapeHtml(rec.reg_no || '-')}</strong></div>
+          ${policyLineHtml}
         </div>
 
         <table style="width:100%;border-collapse:collapse;vertical-align:top;">
@@ -7678,6 +7682,56 @@ function formatEnglishDecimal(num) {
   const n = Number(num || 0);
   if (!Number.isFinite(n)) return '0.00';
   return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function formatSlipTextBlock(value, fallback = '-') {
+  const text = String(value ?? '').trim() || fallback;
+  const lines = text.split(/\r?\n/);
+  let html = '';
+  let activeBullet = null;
+  let activeBulletText = '';
+  let activeBulletLines = [];
+
+  const flushBullet = () => {
+    if (!activeBullet || activeBulletText === '') return;
+    const continuationHtml = activeBulletLines.length > 0
+      ? activeBulletLines.map((line) => `<div style="margin:2px 0 0 0;text-align:justify;text-justify:inter-word;">${escapeHtml(line)}</div>`).join('')
+      : '';
+    html += `
+      <table style="width:100%;border-collapse:collapse;border-spacing:0;margin:0 0 3px 0;table-layout:fixed;line-height:1.45;">
+        <tr>
+          <td style="width:30px;white-space:nowrap;padding:0 8px 0 0;vertical-align:top;text-align:left;">${escapeHtml(activeBullet)}.</td>
+          <td style="padding:0;vertical-align:top;text-align:justify;text-justify:inter-word;">${escapeHtml(activeBulletText)}${continuationHtml}</td>
+        </tr>
+      </table>
+    `;
+    activeBullet = null;
+    activeBulletText = '';
+    activeBulletLines = [];
+  };
+
+  lines.forEach((line) => {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      flushBullet();
+      return;
+    }
+    const bulletMatch = trimmed.match(/^(\d+)[.)]\s*(.*)$/);
+    if (bulletMatch) {
+      flushBullet();
+      activeBullet = bulletMatch[1];
+      activeBulletText = bulletMatch[2];
+      return;
+    }
+    if (activeBullet && activeBulletText !== '') {
+      activeBulletLines.push(trimmed);
+      return;
+    }
+    html += `<div style="margin:0 0 4px 0;text-align:justify;">${escapeHtml(trimmed)}</div>`;
+  });
+  flushBullet();
+
+  return html;
 }
 
 function formatSlipCommaDecimal(num) {
@@ -9744,6 +9798,10 @@ async function renderTxnRegistrationQuotationView(container) {
     const slipDocTitle = isPlacingSlip ? 'PLACING SLIP' : 'QUOTATION SLIP';
 
     const regNoVal = document.getElementById('regNo').value || 'AUTO-REG-2026';
+    const policyNoVal = String(document.getElementById('policyNo')?.value || '').trim();
+    const policyLineHtml = isPlacingSlip && policyNoVal
+      ? `<div style="font-size:12px;margin-top:2px;">Policy No. <strong>${escapeHtml(policyNoVal)}</strong></div>`
+      : '';
     const clientSel = document.getElementById('client');
     const clientOpt = clientSel.selectedOptions[0];
     const clientNameRaw = clientOpt && clientOpt.value ? clientOpt.textContent.replace(/^CUS-\d+\s+—\s+/, '') : 'PT. Kencana Nusantara Logistik';
@@ -9752,6 +9810,19 @@ async function renderTxnRegistrationQuotationView(container) {
       ? `${escapeHtml(clientNameRaw)} QQ ${escapeHtml(qqVal)}`
       : escapeHtml(clientNameRaw);
     const activeInsurerFromTab = (() => {
+      if (document.getElementById('coInsurance')?.value !== 'Yes') {
+        const singleOpt = document.getElementById('insCompanySingle')?.selectedOptions?.[0];
+        if (singleOpt?.value) {
+          const singleName = String(singleOpt.textContent || '').trim();
+          if (singleName && singleName !== '-- Select Company --') return singleName;
+        }
+      }
+      if (typeof quotCoinsRows !== 'undefined' && Array.isArray(quotCoinsRows) && quotCoinsRows.length > 0) {
+        const leader = quotCoinsRows[0] || {};
+        const foundLeader = allInsurers.find((ins) => String(ins.id) === String(leader.insurer_id));
+        const leaderName = String(foundLeader?.name || leader.insurer_name || '').trim();
+        if (leaderName) return leaderName;
+      }
       const insSelects = Array.from(document.querySelectorAll('#insuranceTableBody select, [data-insurer-select], #quotInsuranceBody select, select[name="insurer_id"], select[id^="insurer"]'));
       for (const sel of insSelects) {
         const opt = sel.selectedOptions && sel.selectedOptions[0];
@@ -9902,11 +9973,11 @@ async function renderTxnRegistrationQuotationView(container) {
     const brokPctVal = parseFormattedNumber(document.getElementById('insBrokeragePct').value || 0);
     const totalPremiDue = parseFormattedNumber(document.getElementById('insTotalPremi').value || (grossPrem - discAmt + polFee + stampDuty));
 
-    const extLines = escapeHtml(document.getElementById('wqExtendedCoverage').value).replace(/\n/g, '<br>');
-    const dedLines = escapeHtml(document.getElementById('wqDeductible').value).replace(/\n/g, '<br>');
-    const clauseLines = escapeHtml(document.getElementById('wqAdditionalClauses').value).replace(/\n/g, '<br>');
-    const terrLimit = escapeHtml(document.getElementById('wqTerritorial').value);
-    const exclPerils = escapeHtml(document.getElementById('wqExcludePerils').value);
+    const extLines = formatSlipTextBlock(document.getElementById('wqExtendedCoverage').value);
+    const dedLines = formatSlipTextBlock(document.getElementById('wqDeductible').value);
+    const clauseLines = formatSlipTextBlock(document.getElementById('wqAdditionalClauses').value);
+    const terrLimit = formatSlipTextBlock(document.getElementById('wqTerritorial').value);
+    const exclPerils = formatSlipTextBlock(document.getElementById('wqExcludePerils').value);
     const slipDate = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
 
 
@@ -9939,6 +10010,7 @@ async function renderTxnRegistrationQuotationView(container) {
           <div style="text-align:center;margin-bottom:18px;">
             <div style="font-size:16px;font-weight:bold;text-decoration:underline;letter-spacing:1px;">${escapeHtml(slipDocTitle)}</div>
             <div style="font-size:12px;margin-top:2px;">No Reg. <strong>${escapeHtml(regNoVal)}</strong></div>
+            ${policyLineHtml}
           </div>
 
           <table style="width:100%;border-collapse:collapse;vertical-align:top;">
@@ -11377,3 +11449,4 @@ if (getToken() && getCurrentUser() && authenticatedModule) {
 } else {
   renderLandingPage();
 }
+

@@ -1,0 +1,19 @@
+Panduan Integrasi Penandatangan "Confirmed and Accepted by" ke frontend/js/app.js Penuh (C:\PROJECTS\IIBMS\)
+=================================================================================================================
+
+1. Pastikan frontend/js/app.js di C:\PROJECTS\IIBMS\ adalah file app.js lengkap (bukan stub pendek)
+   agar seluruh unit test (TOP_MENUS, renderTxnInvoiceView, renderTxnQueriesView, buildFullSlipDocumentHtml,
+   buildPrintHeaderHtml, buildPrintFooterHtml, buildPrintLetterheadPageCss, openClosingPrintModal, dll.) lolos.
+
+2. Pada fungsi buildQuotationSlipHtml dan buildFullSlipDocumentHtml di frontend/js/app.js penuh:
+   - Pada blok tanda tangan kiri di bawah "Confirmed and Accepted by:", nilai penandatangan
+     (${confirmedByDisplayName}) untuk mode INSURER_QUOTATION dan INSURER_PLACING diarahkan
+     mengambil nama perusahaan asuransi dari field "Insurance Company" (#insCompanySingle
+     selected option text / lookup allInsurers / baris asuransi tab Insurance) dan dibersihkan
+     dari suffix seperti "(100.00% - Leader)" atau awalan kode.
+   - Hindari penggunaan label statis "Approved by Insurer" sebagai penandatangan di bawah garis tanda tangan.
+
+3. Cara menerapkan di C:\PROJECTS\IIBMS\:
+   - Ekstrak ZIP ini, lalu salin isi folder IIBMS/ menimpa ke C:\PROJECTS\IIBMS\.
+   - Jalankan `npm test` di terminal VS Code / Git Bash pada C:\PROJECTS\IIBMS.
+   - Lakukan hard refresh (Ctrl + Shift + R atau Ctrl + F5) pada browser.
