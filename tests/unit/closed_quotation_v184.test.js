@@ -37,5 +37,15 @@ const fnSlice = appSource.slice(fnStart, fnEnd);
 assert.ok(fnSlice.includes('status_filter=CLOSED'), 'Closed Quotation page must load Closed quotation records');
 assert.ok(fnSlice.includes('closedQuotationPageSize = 10'), 'Closed Quotation page must use 10 rows per page');
 assert.ok(fnSlice.includes('id="closedQuotationPagination"'), 'Closed Quotation page must render pagination');
+assert.ok(fnSlice.includes('>No.<'), 'Closed Quotation table must include No. header');
+assert.ok(fnSlice.includes('>Reg No.<'), 'Closed Quotation table must include Reg No. header');
+assert.ok(fnSlice.includes('>Policy No.<'), 'Closed Quotation table must include Policy No. header');
+assert.ok(fnSlice.includes('>Inception Date<'), 'Closed Quotation table must include Inception Date header');
+assert.ok(fnSlice.includes('>Expiry Date<'), 'Closed Quotation table must include Expiry Date header');
+assert.ok(fnSlice.includes('>TSI<'), 'Closed Quotation table must include TSI header');
+assert.ok(fnSlice.includes('>Earned Premium<'), 'Closed Quotation table must include Earned Premium header');
+assert.ok(fnSlice.includes('>Unearned Premium<'), 'Closed Quotation table must include Unearned Premium header');
+assert.ok(fnSlice.includes('closed-quotation-table'), 'Closed Quotation table must use a fixed professional column layout');
+assert.ok(fnSlice.includes('whitespace-nowrap'), 'Closed Quotation numeric and date values must stay on one line');
 
 console.log('v1.84 Closed Quotation consolidation tests passed.');

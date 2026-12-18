@@ -1,0 +1,27 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+test('Monthly Production report uses Closed records and displays monthly/closed portfolio tables', () => {
+  const appSource = fs.readFileSync(path.join(__dirname, '../../frontend/js/app.js'), 'utf8');
+  const fnStart = appSource.indexOf('async function renderReportProduction(container)');
+  const fnEnd = appSource.indexOf('async function renderReportRenewals(container)', fnStart);
+  const fnSlice = appSource.slice(fnStart, fnEnd);
+
+  assert.ok(fnSlice.includes('status_filter=CLOSED'), 'Monthly Production must load Closed quotation records');
+  assert.ok(fnSlice.includes('Monthly Closed Policy Production'), 'Monthly Production must show monthly closed-policy summary');
+  assert.ok(fnSlice.includes('Closed Policy Portfolio'), 'Monthly Production must show closed-policy portfolio');
+  assert.ok(fnSlice.includes('>Premium<'), 'Monthly pivot must include Premium column');
+  assert.ok(fnSlice.includes('Grand Total'), 'Monthly summary must include grand total');
+  assert.ok(fnSlice.includes('reportProductionYear'), 'Monthly Production must include year filter');
+  assert.ok(fnSlice.includes('Inception'), 'Closed portfolio must include inception date');
+  assert.ok(fnSlice.includes('Expiry'), 'Closed portfolio must include expiry date');
+  assert.ok(fnSlice.includes('PPh 2%'), 'Monthly pivot must include PPh 2% column');
+  assert.ok(fnSlice.includes('PPN 2.2%'), 'Monthly pivot must include PPN 2.2% column');
+  assert.ok(fnSlice.includes('Agent Commission'), 'Monthly pivot must include Agent Commission column');
+  assert.ok(fnSlice.includes('Net Brokerage'), 'Monthly pivot must include Net Brokerage column');
+  assert.ok(fnSlice.includes('reportProductionMarketing'), 'Monthly pivot must include Marketing filter');
+  assert.ok(fnSlice.includes('reportProductionAgent'), 'Monthly pivot must include Agent filter');
+  assert.ok(fnSlice.includes('reportProductionRenewal'), 'Monthly pivot must include Renewal/New Business filter');
+});

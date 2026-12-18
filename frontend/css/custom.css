@@ -259,6 +259,43 @@
   overflow-x: auto;
 }
 
+.closed-quotation-table {
+  table-layout: fixed;
+  width: 1680px;
+  min-width: 1680px;
+}
+
+.closed-quotation-table th,
+.closed-quotation-table td {
+  box-sizing: border-box;
+  vertical-align: middle;
+}
+
+.closed-quotation-table .cq-col-no {
+  width: 52px;
+}
+
+.closed-quotation-table .cq-col-reg {
+  width: 180px;
+}
+
+.closed-quotation-table .cq-col-policy {
+  width: 160px;
+}
+
+.closed-quotation-table .cq-col-client {
+  width: 220px;
+  overflow-wrap: anywhere;
+}
+
+.closed-quotation-table .cq-col-date {
+  width: 118px;
+}
+
+.closed-quotation-table .cq-col-money {
+  width: 184px;
+}
+
 .badge-approved, .badge-active, .badge-verified, .badge-placed {
   background-color: #dcfce7;
   color: #166534;

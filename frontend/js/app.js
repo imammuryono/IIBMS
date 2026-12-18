@@ -2211,35 +2211,249 @@ function renderMasterPropertyReferences(container) {
 }
 
 async function renderReportProduction(container) {
-  const { data } = await apiRequest('/underwriting/dashboard');
+  const [dashboardRes, closedRes, lookupsRes] = await Promise.all([
+    apiRequest('/underwriting/dashboard').catch(() => ({ data: {} })),
+    apiRequest('/master/quotation-records?page=1&limit=100&status_filter=CLOSED&_ts=' + Date.now(), { cache: 'no-store' }).catch(() => ({ data: [] })),
+    (Array.isArray(lookups?.customers) ? Promise.resolve({ data: lookups }) : apiRequest('/master/lookups').catch(() => ({ data: {} }))),
+  ]);
+  const data = dashboardRes.data || {};
+  const closedRecords = (closedRes.data || []).filter((rec) =>
+    String(rec.status || '').toLowerCase() === 'closed'
+    && String(rec.closing_status || '').toLowerCase() === 'closed'
+  );
+  if (lookupsRes?.data?.customers) {
+    lookups = { ...lookups, ...lookupsRes.data };
+  }
+
+  const formatDatePart = (value) => value ? String(value).slice(0, 10) : '-';
+  const resolveGrossPremium = (rec) => Number(
+    rec.premium_details?.gross_premium ?? rec.premium_amount ?? 0
+  );
+  const resolveTsi = (rec) => Number(rec.tsi_amount ?? rec.premium_details?.sum_insured ?? 0);
+  const resolveBrokerage = (rec) => {
+    const gross = resolveGrossPremium(rec);
+    const pct = Number(rec.premium_details?.brokerage_pct ?? 0);
+    return gross * pct / 100;
+  };
+  const resolvePph = (rec) => {
+    const gross = resolveGrossPremium(rec);
+    const pct = Number(rec.premium_details?.pph_pct ?? 2);
+    return gross * pct / 100;
+  };
+  const resolveDiscount = (rec) => {
+    const gross = resolveGrossPremium(rec);
+    const pd = rec.premium_details || {};
+    if (pd.discount_amount !== undefined && pd.discount_amount !== null) return Number(pd.discount_amount || 0);
+    return gross * Number(pd.discount_pct ?? 0) / 100;
+  };
+  const resolvePpn = (rec) => {
+    const gross = resolveGrossPremium(rec);
+    const pct = Number(rec.premium_details?.ppn_pct ?? 2.2);
+    return gross * pct / 100;
+  };
+  const resolveAgentCommission = (rec) => {
+    const pd = rec.premium_details || {};
+    return Number(pd.agent_commission ?? pd.agent_commission_amount ?? rec.agent_commission ?? 0);
+  };
+  const resolveNetBrokerage = (rec) => Math.max(0, resolveBrokerage(rec) - resolveAgentCommission(rec));
+  const resolveClientName = (rec) => {
+    const base = String(rec.client_name || '-').trim() || '-';
+    const qq = String(rec.client_qq || '').trim();
+    return qq && qq !== '-' ? `${base} QQ ${qq}` : base;
+  };
+  const resolveMarketingName = (rec) => {
+    const found = (lookups.customers || []).find((c) =>
+      String(c.id) === String(rec.marketing_id)
+    );
+    return found?.name || '-';
+  };
+  const resolveAgentName = (rec) => {
+    const found = (lookups.customers || []).find((c) =>
+      String(c.id) === String(rec.agent_id)
+      && String(c.category || '').toLowerCase() === 'agent'
+    );
+    return found?.name || '-';
+  };
+
+  const years = Array.from(new Set(closedRecords.map((rec) =>
+    String(rec.effective_date || rec.closed_at || rec.inception_date || '').slice(0, 4)
+  ).filter((year) => /^\d{4}$/.test(year)))).sort((a, b) => b.localeCompare(a));
+  const currentYear = new Date().getFullYear().toString();
+  if (!years.includes(currentYear)) years.unshift(currentYear);
+  const reportYear = document.getElementById('reportProductionYear')?.value || currentYear;
+  const marketingOptions = Array.from(new Set(closedRecords.map(resolveMarketingName).filter((name) => name && name !== '-'))).sort();
+  const agentOptions = Array.from(new Set(closedRecords.map(resolveAgentName).filter((name) => name && name !== '-'))).sort();
+  const reportMarketing = document.getElementById('reportProductionMarketing')?.value || '';
+  const reportAgent = document.getElementById('reportProductionAgent')?.value || '';
+  const reportRenewal = document.getElementById('reportProductionRenewal')?.value || '';
+  let yearRecords = closedRecords.filter((rec) =>
+    String(rec.effective_date || rec.closed_at || rec.inception_date || '').startsWith(reportYear)
+  );
+  if (reportMarketing) {
+    yearRecords = yearRecords.filter((rec) => resolveMarketingName(rec) === reportMarketing);
+  }
+  if (reportAgent) {
+    yearRecords = yearRecords.filter((rec) => resolveAgentName(rec) === reportAgent);
+  }
+  if (reportRenewal === 'Renewal') {
+    yearRecords = yearRecords.filter((rec) => /^\d{2}$/.test(String(rec.endors || '').trim()) && Number(String(rec.endors).trim()) >= 1);
+  } else if (reportRenewal === 'New Business') {
+    yearRecords = yearRecords.filter((rec) => String(rec.endors || '').trim() === '' || String(rec.endors || '').trim() === '00');
+  }
+
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const monthlyRows = months.map((month, monthIndex) => {
+    const rows = yearRecords.filter((rec) => {
+      const dateText = String(rec.effective_date || rec.closed_at || rec.inception_date || '');
+      return dateText && Number(dateText.slice(5, 7)) === monthIndex + 1;
+    });
+    return {
+      month,
+      count: rows.length,
+      premium: rows.reduce((sum, rec) => sum + resolveGrossPremium(rec), 0),
+      brokerage: rows.reduce((sum, rec) => sum + resolveBrokerage(rec), 0),
+      discount: rows.reduce((sum, rec) => sum + resolveDiscount(rec), 0),
+      pph: rows.reduce((sum, rec) => sum + resolvePph(rec), 0),
+      ppn: rows.reduce((sum, rec) => sum + resolvePpn(rec), 0),
+      agentCommission: rows.reduce((sum, rec) => sum + resolveAgentCommission(rec), 0),
+      netBrokerage: rows.reduce((sum, rec) => sum + resolveNetBrokerage(rec), 0),
+    };
+  });
+  const grandTotal = monthlyRows.reduce((acc, row) => ({
+    count: acc.count + row.count,
+    premium: acc.premium + row.premium,
+    brokerage: acc.brokerage + row.brokerage,
+    discount: acc.discount + row.discount,
+    pph: acc.pph + row.pph,
+    ppn: acc.ppn + row.ppn,
+    agentCommission: acc.agentCommission + row.agentCommission,
+    netBrokerage: acc.netBrokerage + row.netBrokerage,
+  }), { count: 0, premium: 0, brokerage: 0, discount: 0, pph: 0, ppn: 0, agentCommission: 0, netBrokerage: 0 });
+
   container.innerHTML = `
     <div class="bg-white rounded-xl shadow p-6">
-      <h2 class="text-lg font-bold text-gray-800 mb-1"><i class="fas fa-chart-line text-blue-600 mr-2"></i>Production & Portfolio Summary Report</h2>
-      <p class="text-xs text-gray-500 mb-5">Laporan produksi underwriting per Line of Business berdasarkan polis aktif.</p>
-      <table class="w-full text-sm text-left border">
-        <thead class="bg-gray-50 border-b text-xs uppercase text-gray-500">
-          <tr>
-            <th class="py-3 px-4">Kode LoB</th>
-            <th class="py-3 px-4">Line of Business</th>
-            <th class="py-3 px-4 text-right">Jumlah Risiko</th>
-            <th class="py-3 px-4 text-right">Polis Aktif</th>
-            <th class="py-3 px-4 text-right">Total Sum Insured</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y">
-          ${(data.by_lob || []).map((row) => `
-            <tr>
-              <td class="py-3 px-4 font-mono font-bold text-blue-900">${escapeHtml(row.code)}</td>
-              <td class="py-3 px-4">${escapeHtml(row.name)}</td>
-              <td class="py-3 px-4 text-right font-mono tabular-nums">${row.risk_count}</td>
-              <td class="py-3 px-4 text-right font-mono tabular-nums">${row.policy_count}</td>
-              <td class="py-3 px-4 text-right font-mono tabular-nums">${formatCurrency(row.total_tsi)}</td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
+      <div class="flex flex-wrap justify-between items-center gap-3 mb-5">
+        <div>
+          <h2 class="text-lg font-bold text-gray-800 mb-1"><i class="fas fa-chart-line text-blue-600 mr-2"></i>Production &amp; Portfolio Summary Report</h2>
+          <p class="text-xs text-gray-500">Closed policy production report.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-1.5">
+            <label class="text-xs font-semibold text-slate-600" for="reportProductionYear">Year</label>
+            <select id="reportProductionYear" class="form-input py-1.5 text-xs w-28">
+              ${years.map((year) => `<option value="${year}" ${year === reportYear ? 'selected' : ''}>${year}</option>`).join('')}
+            </select>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <label class="text-xs font-semibold text-slate-600" for="reportProductionMarketing">Marketing</label>
+            <select id="reportProductionMarketing" class="form-input py-1.5 text-xs w-40">
+              <option value="">All Marketing</option>
+              ${marketingOptions.map((name) => `<option value="${escapeHtml(name)}" ${name === reportMarketing ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <label class="text-xs font-semibold text-slate-600" for="reportProductionAgent">Agent</label>
+            <select id="reportProductionAgent" class="form-input py-1.5 text-xs w-40">
+              <option value="">All Agents</option>
+              ${agentOptions.map((name) => `<option value="${escapeHtml(name)}" ${name === reportAgent ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <label class="text-xs font-semibold text-slate-600" for="reportProductionRenewal">Type</label>
+            <select id="reportProductionRenewal" class="form-input py-1.5 text-xs w-36">
+              ${['', 'Renewal', 'New Business'].map((option) =>
+                `<option value="${option}" ${option === reportRenewal ? 'selected' : ''}>${option || 'All Types'}</option>`
+              ).join('')}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="mb-6">
+        <h3 class="text-sm font-bold text-slate-700 mb-2">Monthly Closed Policy Production</h3>
+        <div class="table-responsive border rounded-lg">
+          <table class="min-w-full divide-y divide-gray-200 text-xs">
+            <thead class="bg-gray-50">
+              <tr>
+                <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase">Month</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">Premium</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">Brokerage</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">Discount</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">PPh 2%</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">PPN 2.2%</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">Agent Commission</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">Net Brokerage</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 bg-white">
+              ${monthlyRows.map((row) => `
+                <tr class="hover:bg-slate-50">
+                  <td class="py-2.5 px-4 font-semibold">${row.month}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(row.premium)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(row.brokerage)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(row.discount)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(row.pph)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(row.ppn)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(row.agentCommission)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(row.netBrokerage)}</td>
+                </tr>
+              `).join('')}
+              <tr class="bg-slate-100 font-bold">
+                <td class="py-3 px-4">Grand Total</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.premium)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.brokerage)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.discount)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.pph)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.ppn)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.agentCommission)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.netBrokerage)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div>
+        <h3 class="text-sm font-bold text-slate-700 mb-2">Closed Policy Portfolio</h3>
+        <div class="table-responsive border rounded-lg">
+          <table class="min-w-[1200px] divide-y divide-gray-200 text-xs">
+            <thead class="bg-gray-50">
+              <tr>
+                <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase">Policy No.</th>
+                <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase">Insured</th>
+                <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase">Marketing</th>
+                <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase">Inception</th>
+                <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase">Expiry</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase">TSI</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase">Premium</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase">Brokerage</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 bg-white">
+              ${yearRecords.length === 0 ? `<tr><td colspan="8" class="py-6 text-center text-gray-400">No closed policies found for ${reportYear}.</td></tr>` : yearRecords.map((rec) => `
+                <tr class="hover:bg-slate-50">
+                  <td class="py-2.5 px-4 font-mono font-bold text-blue-900 whitespace-nowrap">${escapeHtml(rec.policy_no || '-')}</td>
+                  <td class="py-2.5 px-4">${escapeHtml(resolveClientName(rec))}</td>
+                  <td class="py-2.5 px-4">${escapeHtml(resolveMarketingName(rec))}</td>
+                  <td class="py-2.5 px-4 font-mono whitespace-nowrap">${formatDatePart(rec.inception_date)}</td>
+                  <td class="py-2.5 px-4 font-mono whitespace-nowrap">${formatDatePart(rec.expiry_date || rec.conversion_to)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(resolveTsi(rec), rec.currency_code)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(resolveGrossPremium(rec), rec.currency_code)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(resolveBrokerage(rec), rec.currency_code)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   `;
+
+  ['reportProductionYear', 'reportProductionMarketing', 'reportProductionAgent', 'reportProductionRenewal'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('change', () => {
+      renderReportProduction(container);
+    });
+  });
 }
 
 async function renderReportRenewals(container) {
@@ -3211,7 +3425,7 @@ async function renderInsurers(container) {
     <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
       <div>
         <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-building text-blue-600 mr-2"></i>Partners - Insurance Companies</h2>
-        <p class="text-xs text-gray-500">Master data perusahaan asuransi rekanan (Head Office / Cabang) beserta kontak Underwriting & Marketing.</p>
+        <p class="text-xs text-gray-500">Insurance partner master data for Head Offices and Branches, including Underwriting and Marketing contacts.</p>
       </div>
       <button id="btn-new-insurer" class="bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-sm">
         <i class="fas fa-plus mr-1"></i> Add Insurance Company
@@ -3221,10 +3435,11 @@ async function renderInsurers(container) {
       <table class="w-full text-sm text-left">
         <thead class="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-500">
           <tr>
-            <th class="py-3 px-4">Kode</th>
+            <th class="py-3 px-4">No</th>
+            <th class="py-3 px-4">Code</th>
             <th class="py-3 px-4">Insurance Company & Branch</th>
-            <th class="py-3 px-4">Kode OJK / NPWP</th>
-            <th class="py-3 px-4">Full Address</th>
+            <th class="py-3 px-4">OJK / NPWP Code</th>
+            <th class="py-3 px-4">Address</th>
             <th class="py-3 px-4">Email UW & Marketing</th>
             <th class="py-3 px-4">Phone</th>
             <th class="py-3 px-4">Status</th>
@@ -3232,8 +3447,9 @@ async function renderInsurers(container) {
           </tr>
         </thead>
         <tbody class="divide-y divide-gray-100">
-          ${data.map((ins) => `
+          ${data.map((ins, idx) => `
             <tr class="hover:bg-slate-50">
+              <td class="py-2.5 px-4 text-xs text-slate-500 tabular-nums">${idx + 1}</td>
               <td class="py-2.5 px-4 font-mono text-xs font-semibold text-blue-900">${escapeHtml(ins.insurer_code)}</td>
               <td class="py-2.5 px-4">
                 <div class="font-semibold text-slate-800">${escapeHtml(ins.name)}</div>
@@ -11414,28 +11630,51 @@ async function renderTxnClosedQuotationView(container) {
     </div>
     <div class="bg-white rounded-lg shadow overflow-hidden">
       <div class="table-responsive">
-        <table class="min-w-full divide-y divide-gray-200 text-sm">
+        <table id="closedQuotationTable" class="closed-quotation-table min-w-[1680px] divide-y divide-gray-200 text-sm">
           <thead class="bg-gray-50">
             <tr>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Policy No.</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Client</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">LoB</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Expiry Date</th>
-              <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Premium</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+              <th class="cq-col-no px-3 py-3 text-center text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">No.</th>
+              <th class="cq-col-reg px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Reg No.</th>
+              <th class="cq-col-policy px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Policy No.</th>
+              <th class="cq-col-client px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Client</th>
+              <th class="cq-col-date px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Inception Date</th>
+              <th class="cq-col-date px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Expiry Date</th>
+              <th class="cq-col-money px-3 py-3 text-right text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">TSI</th>
+              <th class="cq-col-money px-3 py-3 text-right text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Premium</th>
+              <th class="cq-col-money px-3 py-3 text-right text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Earned Premium</th>
+              <th class="cq-col-money px-3 py-3 text-right text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Unearned Premium</th>
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200">
-            ${pageRows.length === 0 ? `<tr><td colspan="6" class="px-4 py-6 text-center text-gray-400 text-xs">No closed policies recorded.</td></tr>` : pageRows.map((q) => `
-              <tr class="hover:bg-slate-50">
-                <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900">${escapeHtml(q.policy_no)}</td>
-                <td class="px-4 py-3">${escapeHtml(q.client_name || q.customer_name)}</td>
-                <td class="px-4 py-3 text-xs">${escapeHtml(q.lob_name)}</td>
-                <td class="px-4 py-3 font-mono text-xs">${q.expiry_date ? String(q.expiry_date).slice(0, 10) : '-'}</td>
-                <td class="px-4 py-3 text-right font-mono text-xs tabular-nums">${formatCurrency(q.gross_premium, q.currency_code)}</td>
-                <td class="px-4 py-3">${renderStatusBadge('Closed')}</td>
-              </tr>
-            `).join('')}
+            ${pageRows.length === 0 ? `<tr><td colspan="10" class="px-4 py-6 text-center text-gray-400 text-xs">No closed policies recorded.</td></tr>` : pageRows.map((q, idx) => {
+              const start = q.inception_date ? new Date(`${String(q.inception_date).slice(0, 10)}T00:00:00`) : null;
+              const end = q.expiry_date ? new Date(`${String(q.expiry_date).slice(0, 10)}T00:00:00`) : null;
+              const today = new Date();
+              const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+              let earnedPremium = 0;
+              if (start && end && !Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && end > start) {
+                const totalDays = (end.getTime() - start.getTime()) / 86400000;
+                const elapsedDays = Math.min(totalDays, Math.max(0, (todayStart.getTime() - start.getTime()) / 86400000));
+                earnedPremium = Number(q.gross_premium || 0) * (elapsedDays / totalDays);
+              }
+              earnedPremium = Math.max(0, Math.min(Number(q.gross_premium || 0), earnedPremium));
+              const unearnedPremium = Math.max(0, Number(q.gross_premium || 0) - earnedPremium);
+              const rowNumber = (closedQuotationPage - 1) * closedQuotationPageSize + idx + 1;
+              return `
+                <tr class="hover:bg-slate-50">
+                  <td class="cq-col-no px-3 py-3 text-center text-xs text-slate-500 tabular-nums whitespace-nowrap">${rowNumber}</td>
+                  <td class="cq-col-reg px-3 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">${escapeHtml(q.reg_no || '-')}</td>
+                  <td class="cq-col-policy px-3 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">${escapeHtml(q.policy_no)}</td>
+                  <td class="cq-col-client px-3 py-3 text-xs">${escapeHtml(q.client_name || q.customer_name)}</td>
+                  <td class="cq-col-date px-3 py-3 font-mono text-xs whitespace-nowrap">${q.inception_date ? String(q.inception_date).slice(0, 10) : '-'}</td>
+                  <td class="cq-col-date px-3 py-3 font-mono text-xs whitespace-nowrap">${q.expiry_date ? String(q.expiry_date).slice(0, 10) : '-'}</td>
+                  <td class="cq-col-money px-3 py-3 text-right font-mono text-xs tabular-nums whitespace-nowrap">${formatCurrency(q.tsi_amount, q.currency_code)}</td>
+                  <td class="cq-col-money px-3 py-3 text-right font-mono text-xs tabular-nums whitespace-nowrap">${formatCurrency(q.gross_premium, q.currency_code)}</td>
+                  <td class="cq-col-money px-3 py-3 text-right font-mono text-xs tabular-nums whitespace-nowrap">${formatCurrency(earnedPremium, q.currency_code)}</td>
+                  <td class="cq-col-money px-3 py-3 text-right font-mono text-xs tabular-nums whitespace-nowrap">${formatCurrency(unearnedPremium, q.currency_code)}</td>
+                </tr>
+              `;
+            }).join('')}
           </tbody>
         </table>
       </div>
@@ -11467,40 +11706,92 @@ async function renderTxnClosedQuotationView(container) {
 }
 
 async function renderTxnDeletedQuotationView(container) {
-  const { data: quots } = await apiRequest('/underwriting/quotations');
-  const deletedOrRejected = quots.filter((q) => ['REJECTED', 'CANCELLED', 'DELETED'].includes(String(q.status).toUpperCase()));
+  const deletedRes = await apiRequest('/master/quotation-records?page=1&limit=100&status_filter=DELETED&_ts=' + Date.now(), { cache: 'no-store' }).catch(() => ({ data: [] }));
+  const deletedQuotations = deletedRes.data || [];
+  let deletedQuotationPage = 1;
+  const deletedQuotationPageSize = 10;
+  const deletedQuotationTotalPages = Math.max(1, Math.ceil(deletedQuotations.length / deletedQuotationPageSize));
+  deletedQuotationPage = Math.min(deletedQuotationPage, deletedQuotationTotalPages);
+  const pageRows = deletedQuotations.slice((deletedQuotationPage - 1) * deletedQuotationPageSize, deletedQuotationPage * deletedQuotationPageSize);
+
   container.innerHTML = `
     <div class="mb-6">
       <h1 class="text-2xl font-bold text-gray-800">Transactions — Deleted Quotation</h1>
-      <p class="text-gray-600 text-sm">History of rejected or cancelled quotations with audit trail.</p>
+      <p class="text-gray-600 text-sm">Deleted quotations that can be restored to the Quotation List.</p>
     </div>
     <div class="bg-white rounded-lg shadow overflow-hidden">
       <div class="table-responsive">
         <table class="min-w-full divide-y divide-gray-200 text-sm">
           <thead class="bg-gray-50">
             <tr>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Quote No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">No.</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reg No.</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Policy No.</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Client</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Risk No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Inception Date</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Expiry Date</th>
+              <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">TSI</th>
               <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Premium</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Action</th>
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200">
-            ${deletedOrRejected.length === 0 ? `<tr><td colspan="5" class="px-4 py-6 text-center text-gray-400 text-xs">No quotation yang dibatalkan/denied.</td></tr>` : deletedOrRejected.map((q) => `
+            ${pageRows.length === 0 ? `<tr><td colspan="9" class="px-4 py-6 text-center text-gray-400 text-xs">No deleted quotations found.</td></tr>` : pageRows.map((q, idx) => `
               <tr class="hover:bg-slate-50">
-                <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900">${escapeHtml(q.quotation_number)}</td>
-                <td class="px-4 py-3">${escapeHtml(q.customer_name)}</td>
-                <td class="px-4 py-3 font-mono text-xs">${escapeHtml(q.risk_number)}</td>
-                <td class="px-4 py-3 text-right font-mono text-xs tabular-nums">${formatCurrency(q.quoted_premium)}</td>
-                <td class="px-4 py-3">${renderStatusBadge(q.status)}</td>
+                <td class="px-4 py-3 text-xs text-slate-500 tabular-nums">${(deletedQuotationPage - 1) * deletedQuotationPageSize + idx + 1}</td>
+                <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900">${escapeHtml(q.reg_no || '-')}</td>
+                <td class="px-4 py-3 font-mono text-xs font-semibold text-emerald-800">${escapeHtml(q.policy_no || '-')}</td>
+                <td class="px-4 py-3">${escapeHtml(q.client_name || q.customer_name || '-')}</td>
+                <td class="px-4 py-3 font-mono text-xs whitespace-nowrap">${q.inception_date ? String(q.inception_date).slice(0, 10) : '-'}</td>
+                <td class="px-4 py-3 font-mono text-xs whitespace-nowrap">${q.expiry_date ? String(q.expiry_date).slice(0, 10) : '-'}</td>
+                <td class="px-4 py-3 text-right font-mono text-xs tabular-nums whitespace-nowrap">${formatCurrency(q.tsi_amount, q.currency_code)}</td>
+                <td class="px-4 py-3 text-right font-mono text-xs tabular-nums whitespace-nowrap">${formatCurrency(q.premium_amount ?? q.premium_details?.gross_premium ?? 0, q.currency_code)}</td>
+                <td class="px-4 py-3">
+                  <button type="button" data-restore-quotation="${q.id}" class="btn-restore-deleted-quotation px-3 py-1.5 rounded-md border border-emerald-200 bg-emerald-50 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">
+                    <i class="fas fa-undo mr-1"></i>Restore
+                  </button>
+                </td>
               </tr>
             `).join('')}
           </tbody>
         </table>
       </div>
+      <div id="deletedQuotationPagination" class="px-4 py-3 border-t flex items-center justify-between gap-3 bg-slate-50 text-xs">
+        <span>Showing ${deletedQuotations.length === 0 ? 0 : (deletedQuotationPage - 1) * deletedQuotationPageSize + 1}-${Math.min(deletedQuotationPage * deletedQuotationPageSize, deletedQuotations.length)} of ${deletedQuotations.length} records</span>
+        <div class="flex items-center gap-2">
+          <button type="button" id="deletedQuotationPrev" ${deletedQuotationPage <= 1 ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Previous</button>
+          <span>Page ${deletedQuotationPage} of ${deletedQuotationTotalPages}</span>
+          <button type="button" id="deletedQuotationNext" ${deletedQuotationPage >= deletedQuotationTotalPages ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Next</button>
+        </div>
+      </div>
     </div>
   `;
+
+  document.querySelectorAll('.btn-restore-deleted-quotation').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/quotation-records/${btn.dataset.restoreQuotation}/restore`, { method: 'PATCH' });
+        showToast('Quotation restored successfully.');
+        await renderTxnDeletedQuotationView(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+  const deletedQuotationPrev = document.getElementById('deletedQuotationPrev');
+  const deletedQuotationNext = document.getElementById('deletedQuotationNext');
+  if (deletedQuotationPrev) deletedQuotationPrev.onclick = async () => {
+    if (deletedQuotationPage > 1) {
+      deletedQuotationPage -= 1;
+      await renderTxnDeletedQuotationView(container);
+    }
+  };
+  if (deletedQuotationNext) deletedQuotationNext.onclick = async () => {
+    if (deletedQuotationPage < deletedQuotationTotalPages) {
+      deletedQuotationPage += 1;
+      await renderTxnDeletedQuotationView(container);
+    }
+  };
 }
 
 async function renderTxnRollbackView(container) {
