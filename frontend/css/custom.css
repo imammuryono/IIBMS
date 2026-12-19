@@ -261,8 +261,8 @@
 
 .closed-quotation-table {
   table-layout: fixed;
-  width: 1680px;
-  min-width: 1680px;
+  width: 1920px;
+  min-width: 1920px;
 }
 
 .closed-quotation-table th,
@@ -272,28 +272,55 @@
 }
 
 .closed-quotation-table .cq-col-no {
-  width: 52px;
+  width: 60px;
 }
 
 .closed-quotation-table .cq-col-reg {
-  width: 180px;
+  width: 300px;
 }
 
 .closed-quotation-table .cq-col-policy {
-  width: 160px;
+  width: 300px;
+  overflow-wrap: anywhere;
+  word-break: break-all;
 }
 
 .closed-quotation-table .cq-col-client {
-  width: 220px;
+  width: 280px;
   overflow-wrap: anywhere;
 }
 
 .closed-quotation-table .cq-col-date {
-  width: 118px;
+  width: 130px;
 }
 
 .closed-quotation-table .cq-col-money {
-  width: 184px;
+  width: 170px;
+}
+
+.closed-quotation-table .cq-col-reg button {
+  max-width: 276px;
+  display: block;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  text-align: left;
+  white-space: normal;
+}
+
+.closed-quotation-table .cq-col-reg,
+.closed-quotation-table .cq-col-policy,
+.closed-quotation-table .cq-col-client {
+  white-space: normal;
+  word-break: normal;
+}
+
+.closed-quotation-table .cq-policy-value,
+.closed-quotation-table .cq-client-value {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  line-height: 1.55;
 }
 
 .badge-approved, .badge-active, .badge-verified, .badge-placed {

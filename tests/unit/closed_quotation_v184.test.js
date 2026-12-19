@@ -47,5 +47,16 @@ assert.ok(fnSlice.includes('>Earned Premium<'), 'Closed Quotation table must inc
 assert.ok(fnSlice.includes('>Unearned Premium<'), 'Closed Quotation table must include Unearned Premium header');
 assert.ok(fnSlice.includes('closed-quotation-table'), 'Closed Quotation table must use a fixed professional column layout');
 assert.ok(fnSlice.includes('whitespace-nowrap'), 'Closed Quotation numeric and date values must stay on one line');
+assert.ok(fnSlice.includes('data-close-query-reg='), 'Closed Quotation Reg No. must carry the target REG number');
+assert.ok(fnSlice.includes('btn-open-closed-reg-history'), 'Closed Quotation Reg No. must be clickable');
+assert.ok(fnSlice.includes('openQuotationFormHistoryModal(rec)'), 'Closed Quotation Reg No. must open Quotation Registration history');
+assert.ok(fnSlice.includes('View Quotation Registration Form History (Read-Only)'), 'Closed Quotation Reg No. must indicate read-only mode');
+assert.ok(fnSlice.includes('cq-policy-value') && fnSlice.includes('cq-client-value'), 'Policy No. and Client values must use bounded table spans');
+assert.ok(!fnSlice.includes("activeView = 'risks'"), 'Closed Quotation Reg No. must not navigate to Queries');
+
+const cssSource = fs.readFileSync(path.join(__dirname, '../../frontend/css/custom.css'), 'utf8');
+assert.ok(cssSource.includes('width: 1920px'), 'Closed Quotation table must provide enough horizontal width');
+assert.ok(cssSource.includes('width: 300px'), 'Reg No. and Client columns must have sufficient fixed widths');
+assert.ok(cssSource.includes('.closed-quotation-table .cq-col-reg button'), 'Closed Quotation REG No. must allow wrapped button text');
 
 console.log('v1.84 Closed Quotation consolidation tests passed.');

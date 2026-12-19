@@ -4,6 +4,8 @@ const path = require('node:path');
 const {
   isClosedPolicyRecord,
   getRenewalPlacementCandidates,
+  getRenewalScheduleRows,
+  isLapsedRenewal,
   filterAndSortRenewalSchedule,
 } = require('../../frontend/js/renewal_schedule_v183.js');
 
@@ -15,24 +17,35 @@ const sample = [
   { id: 4, policy_no: 'POL-SOON', closing_status: 'Closed', expiry_date: '2026-12-25' },
   { id: 5, policy_no: 'POL-NODATE', status: 'Closed', expiry_date: '' },
   { id: 6, policy_no: 'POL-OVERDUE', status: 'Closed', expiry_date: '2026-12-15' },
+  { id: 7, policy_no: 'POL-TODAY', status: 'Closed', expiry_date: '2026-12-18' },
+  { id: 8, policy_no: 'POL-ACTIVE', status: 'Active', expiry_date: '2026-12-20' },
 ];
 
 assert.equal(isClosedPolicyRecord(sample[0]), false);
 assert.equal(isClosedPolicyRecord(sample[1]), false);
 assert.equal(isClosedPolicyRecord(sample[3]), true);
+assert.equal(isClosedPolicyRecord(sample[7]), true);
 
 const sorted = filterAndSortRenewalSchedule(sample, refDate);
 assert.deepEqual(
   sorted.map((r) => r.policy_no),
-  ['POL-OVERDUE', 'POL-SOON', 'POL-LATER', 'POL-NODATE']
+  ['POL-OVERDUE', 'POL-TODAY', 'POL-ACTIVE', 'POL-SOON', 'POL-LATER', 'POL-NODATE']
 );
 assert.equal(sorted[0].is_overdue, true);
-assert.equal(sorted[1].days_until_due, 7);
-assert.equal(sorted[3].days_until_due, null);
+assert.equal(sorted[1].days_until_due, 0);
+assert.equal(sorted[2].days_until_due, 2);
+assert.equal(sorted[3].days_until_due, 7);
+assert.equal(sorted[5].days_until_due, null);
 
 const candidates = getRenewalPlacementCandidates(sample, refDate, 45);
-assert.deepEqual(candidates.map((r) => r.policy_no), ['POL-OVERDUE', 'POL-SOON']);
+assert.deepEqual(candidates.map((r) => r.policy_no), ['POL-OVERDUE', 'POL-TODAY', 'POL-ACTIVE', 'POL-SOON']);
 assert.equal(candidates[0].days_until_due, -3);
+assert.equal(isLapsedRenewal(candidates[0]), true);
+assert.equal(isLapsedRenewal(candidates[1]), true);
+assert.equal(isLapsedRenewal(candidates[2]), false);
+
+const scheduleRows = getRenewalScheduleRows(sample, refDate, 45);
+assert.deepEqual(scheduleRows.map((r) => r.policy_no), ['POL-LATER', 'POL-NODATE']);
 
 const appPath = path.join(__dirname, '../../frontend/js/app.js');
 const indexPath = path.join(__dirname, '../../frontend/index.html');
@@ -47,6 +60,12 @@ assert.ok(renewalSlice.includes('status_filter=CLOSED'), 'Renewal Schedule must 
 assert.ok(renewalSlice.includes('filterAndSortRenewalSchedule'), 'Renewal Schedule must apply the closed-policy filter and expiry sort');
 assert.ok(renewalSlice.includes('No closed policies recorded for renewal'), 'Renewal Schedule must state when closed policies are empty');
 assert.ok(renewalSlice.includes('Ageing'), 'Renewal Schedule must include an Ageing column');
+assert.ok(renewalSlice.includes('text-center font-bold text-gray-700 uppercase w-12">No.</th>'), 'Placement candidates must include No. before Policy No.');
+assert.ok(renewalSlice.includes('text-center text-xs font-bold text-gray-700 uppercase w-12">No.</th>'), 'Renewal Schedule must include No. before Policy No.');
+assert.ok(renewalSlice.includes('>Gross Premium</th>'), 'Placement candidates must include Gross Premium');
+assert.ok(renewalSlice.includes('>Status</th>'), 'Both Renewal tables must include Status');
+assert.ok(renewalSlice.includes('renewalPlacementPage - 1) * renewalPageSize'), 'Placement numbering must follow the active page');
+assert.ok(renewalSlice.includes('renewalSchedulePage - 1) * renewalPageSize'), 'Renewal Schedule numbering must follow the active page');
 assert.ok(renewalSlice.includes('renewalPlacementCandidates'), 'Policies under 45 days must be promoted to the placement section');
 assert.ok(renewalSlice.includes('days left'), 'Ageing must show remaining calendar days');
 assert.ok(renewalSlice.includes('btn-renewal-policy'), 'Policy No. in placement candidates must be clickable');
@@ -61,5 +80,11 @@ assert.ok(appSource.includes('renewalPlacementPage'), 'Placement candidates must
 assert.ok(appSource.includes('renewalSchedulePage'), 'Renewal Schedule must have pagination state');
 assert.ok(appSource.includes('renewalPageSize = 10'), 'Both Renewal tables must display 10 policies per page');
 assert.ok(appSource.includes('id="renewalSchedulePagination"'), 'Renewal Schedule table must render pagination controls');
+assert.ok(renewalSlice.includes('renewalPlacementSearch'), 'Placement table must include a dedicated search tool');
+assert.ok(renewalSlice.includes('renewalScheduleSearch'), 'Renewal Schedule table must include a dedicated search tool');
+assert.ok(renewalSlice.includes("renderStatusBadge('Lapsed')"), 'Policies at 0 or overdue ageing must show Lapsed status');
+assert.ok(renewalSlice.includes('btn-renewal-restore'), 'Lapsed policies must include a Restore action');
+assert.ok(renewalSlice.includes('isLapsedRenewal'), 'Renewal UI must use the explicit Lapsed ageing rule');
+assert.ok(renewalSlice.includes("!placementSearch"), 'Placement search must filter the combined under-45 and under-1 renewal data');
 
 console.log('v1.83 Renewal Schedule filter & sort tests passed.');

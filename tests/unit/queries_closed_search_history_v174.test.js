@@ -25,6 +25,9 @@ test('Transactions -> Queries Closed Quotations provides dedicated search tool a
   assert.ok(qSlice.includes('id="txnClosedQuerySearch"'), 'Closed Quotations table must include dedicated search input');
   assert.ok(qSlice.includes('id="txnClosedQuerySearchClear"'), 'Closed Quotations search must include clear button');
   assert.ok(qSlice.includes('const applyClosedQueryFilter = () =>'), 'Closed Quotations search must wire real-time filter');
+  assert.ok(qSlice.includes('<th class="px-4 py-3 text-center font-medium text-gray-500 uppercase w-12">No.</th>'), 'Closed Quotations table must include No. before Reg No.');
+  assert.ok(qSlice.includes('txn-closed-query-no'), 'Closed Quotations rows must include sequential No. cells');
+  assert.ok(qSlice.includes('colspan="10"'), 'Closed Quotations empty states must span all 10 columns');
   assert.ok(qSlice.includes('btn-closed-reg-history'), 'Reg No. in Closed Quotations must be clickable to open form history');
   assert.ok(qSlice.includes('openQuotationFormHistoryModal(rec)'), 'Clicking Reg No. must invoke openQuotationFormHistoryModal');
 });

@@ -29,7 +29,7 @@ function isClosedPolicyRecord(row = {}) {
   if (row.is_active === 0 || row.is_active === '0' || row.is_active === false) return false;
   const statusVal = String(row.status || '').trim().toLowerCase();
   const closingVal = String(row.closing_status || '').trim().toLowerCase();
-  return statusVal === 'closed' || closingVal === 'closed';
+  return statusVal === 'closed' || statusVal === 'active' || closingVal === 'closed';
 }
 
 function getRenewalPlacementCandidates(rows = [], referenceDate = new Date(), thresholdDays = 45) {
@@ -38,6 +38,20 @@ function getRenewalPlacementCandidates(rows = [], referenceDate = new Date(), th
   return filterAndSortRenewalSchedule(rows, refDay).filter((row) =>
     row.days_until_due !== null && row.days_until_due < thresholdDays
   );
+}
+
+function getRenewalScheduleRows(rows = [], referenceDate = new Date(), thresholdDays = 45) {
+  const refDay = new Date(referenceDate);
+  refDay.setHours(0, 0, 0, 0);
+  return filterAndSortRenewalSchedule(rows, refDay).filter((row) =>
+    row.days_until_due === null || row.days_until_due >= thresholdDays
+  );
+}
+
+function isLapsedRenewal(row = {}) {
+  return row.days_until_due !== null
+    && row.days_until_due !== undefined
+    && Number(row.days_until_due) < 1;
 }
 
 function filterAndSortRenewalSchedule(rows = [], referenceDate = new Date()) {
@@ -68,6 +82,8 @@ if (typeof module !== 'undefined' && module.exports) {
     resolvePolicyDueDate,
     isClosedPolicyRecord,
     getRenewalPlacementCandidates,
+    getRenewalScheduleRows,
+    isLapsedRenewal,
     filterAndSortRenewalSchedule,
   };
 }

@@ -377,6 +377,51 @@ async function restoreOccupation(req, res, next) {
   }
 }
 
+async function getConstructionClasses(req, res, next) {
+  try {
+    const { rows, meta } = await masterService.listConstructionClasses(req.user.company_id, req.query);
+    return sendSuccess(res, { message: 'Daftar Construction Classes', data: rows, meta });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function postConstructionClass(req, res, next) {
+  try {
+    const data = await masterService.createConstructionClass(req.user.company_id, req.user.id, req.body);
+    return sendSuccess(res, { statusCode: 201, message: 'Construction Class berhasil disimpan', data });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function putConstructionClass(req, res, next) {
+  try {
+    const data = await masterService.updateConstructionClass(req.user.company_id, req.user.id, req.params.id, req.body);
+    return sendSuccess(res, { message: 'Construction Class berhasil diperbarui', data });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function deleteConstructionClass(req, res, next) {
+  try {
+    const data = await masterService.softDeleteConstructionClass(req.user.company_id, req.user.id, req.params.id);
+    return sendSuccess(res, { message: 'Construction Class berhasil dinonaktifkan (soft delete)', data });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function restoreConstructionClass(req, res, next) {
+  try {
+    const data = await masterService.restoreConstructionClass(req.user.company_id, req.user.id, req.params.id);
+    return sendSuccess(res, { message: 'Construction Class berhasil dipulihkan', data });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 
 async function getCoverages(req, res, next) {
   try {
@@ -587,6 +632,11 @@ module.exports = {
   putOccupation,
   deleteOccupation,
   restoreOccupation,
+  getConstructionClasses,
+  postConstructionClass,
+  putConstructionClass,
+  deleteConstructionClass,
+  restoreConstructionClass,
   getCurrencies,
   postCurrency,
   putCurrency,

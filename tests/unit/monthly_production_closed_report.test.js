@@ -19,6 +19,12 @@ test('Monthly Production report uses Closed records and displays monthly/closed 
   assert.ok(fnSlice.includes('Expiry'), 'Closed portfolio must include expiry date');
   assert.ok(fnSlice.includes('PPh 2%'), 'Monthly pivot must include PPh 2% column');
   assert.ok(fnSlice.includes('PPN 2.2%'), 'Monthly pivot must include PPN 2.2% column');
+  assert.ok(fnSlice.includes('text-center font-bold text-gray-600 uppercase whitespace-nowrap w-12">No.</th>'), 'Closed Policy Portfolio must include No. before Policy No.');
+  assert.ok(fnSlice.includes('closedPolicyPortfolioPageRows.map((rec, index)'), 'Closed Policy Portfolio must show sequential row numbers');
+  assert.ok(fnSlice.includes('closedPolicyPortfolioPageSize = 10'), 'Closed Policy Portfolio must paginate 10 records per page');
+  assert.ok(fnSlice.includes('id="closedPolicyPortfolioPagination"'), 'Closed Policy Portfolio must render pagination controls');
+  assert.ok(fnSlice.includes('>Agent Commission<'), 'Closed Policy Portfolio must include Agent Commission');
+  assert.ok(fnSlice.includes('>Net Brokerage<'), 'Closed Policy Portfolio must include Net Brokerage');
   assert.ok(fnSlice.includes('Agent Commission'), 'Monthly pivot must include Agent Commission column');
   assert.ok(fnSlice.includes('Net Brokerage'), 'Monthly pivot must include Net Brokerage column');
   assert.ok(fnSlice.includes('reportProductionMarketing'), 'Monthly pivot must include Marketing filter');

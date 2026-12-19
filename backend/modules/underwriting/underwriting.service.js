@@ -8,6 +8,10 @@ const { enforceMakerChecker } = require('../../middleware/rbac');
 const { recordAudit } = require('../audit/audit.service');
 
 async function getDashboardSummary(companyId) {
+  const [[companyProfile]] = await pool.query(
+    'SELECT id, name FROM companies WHERE id = ? AND is_active = 1 LIMIT 1',
+    [companyId]
+  );
   const [[custStats]] = await pool.query(
     `SELECT COUNT(*) AS total,
             COALESCE(SUM(CASE WHEN customer_type = 'CORPORATE' THEN 1 ELSE 0 END), 0) AS corporate_total
@@ -15,7 +19,33 @@ async function getDashboardSummary(companyId) {
     [companyId]
   );
   const [[riskCount]] = await pool.query('SELECT COUNT(*) AS total FROM risks WHERE company_id = ?', [companyId]);
-  const [[quotPending]] = await pool.query("SELECT COUNT(*) AS total FROM quotations WHERE company_id = ? AND status = 'SUBMITTED'", [companyId]);
+  const [[quotClosed]] = await pool.query(
+    `SELECT COUNT(*) AS total
+     FROM quotation_records
+     WHERE company_id = ? AND is_active = 1
+       AND LOWER(closing_status) = 'closed' AND LOWER(status) = 'closed'`,
+    [companyId]
+  );
+  const [[quotActive]] = await pool.query(
+    'SELECT COUNT(*) AS total FROM quotation_records WHERE company_id = ? AND is_active = 1',
+    [companyId]
+  );
+  const [[quotPending]] = await pool.query(
+    `SELECT COUNT(*) AS total
+     FROM quotation_records
+     WHERE company_id = ? AND is_active = 1
+       AND NOT (LOWER(closing_status) = 'closed' AND LOWER(status) = 'closed')`,
+    [companyId]
+  );
+  const [[closedStats]] = await pool.query(
+    `SELECT COUNT(*) AS total_closed,
+            COALESCE(SUM(premium_amount), 0) AS total_gross_premium,
+            COALESCE(SUM(tsi_amount), 0) AS total_sum_insured
+     FROM quotation_records
+     WHERE company_id = ? AND is_active = 1
+       AND LOWER(closing_status) = 'closed' AND LOWER(status) = 'closed'`,
+    [companyId]
+  );
   const [[placePending]] = await pool.query("SELECT COUNT(*) AS total FROM placements WHERE company_id = ? AND status = 'SUBMITTED'", [companyId]);
   const [[polStats]] = await pool.query(
     `SELECT COUNT(*) AS total_policies,
@@ -27,56 +57,85 @@ async function getDashboardSummary(companyId) {
   );
   const [[renewalDue]] = await pool.query(
     `SELECT COUNT(*) AS total
-     FROM policies
-     WHERE company_id = ? AND status = 'ACTIVE'
-       AND expiry_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY)`,
+     FROM quotation_records
+     WHERE company_id = ? AND is_active = 1
+       AND (
+         LOWER(status) IN ('lapse', 'lapsed')
+         OR (expiry_date IS NOT NULL AND expiry_date <= DATE_ADD(CURDATE(), INTERVAL 45 DAY))
+       )`,
     [companyId]
   );
   const [byLob] = await pool.query(
     `SELECT lob.code, lob.name,
-            COUNT(DISTINCT r.id) AS risk_count,
-            COUNT(DISTINCT pol.id) AS policy_count,
-            COALESCE(SUM(r.sum_insured), 0) AS total_tsi
-     FROM lines_of_business lob
-     LEFT JOIN risks r ON r.lob_id = lob.id AND r.company_id = ?
-     LEFT JOIN policies pol ON pol.lob_id = lob.id AND pol.company_id = ? AND pol.status = 'ACTIVE'
-     WHERE lob.company_id = ?
-     GROUP BY lob.id, lob.code, lob.name`,
-    [companyId, companyId, companyId]
+            COUNT(qr.id) AS quotation_count,
+            COALESCE(SUM(qr.tsi_amount), 0) AS total_tsi
+     FROM quotation_records qr
+     JOIN lines_of_business lob ON lob.id = qr.cob_id
+     WHERE qr.company_id = ? AND qr.is_active = 1
+       AND LOWER(qr.closing_status) = 'closed' AND LOWER(qr.status) = 'closed'
+     GROUP BY lob.id, lob.code, lob.name
+     ORDER BY quotation_count DESC, lob.name ASC`,
+    [companyId]
+  );
+  const [marketingDistribution] = await pool.query(
+    `SELECT COALESCE(NULLIF(TRIM(c.name), ''), 'Unassigned') AS name,
+            COUNT(qr.id) AS quotation_count
+     FROM quotation_records qr
+     LEFT JOIN customers c ON c.id = qr.marketing_id
+     WHERE qr.company_id = ? AND qr.is_active = 1
+       AND LOWER(qr.closing_status) = 'closed' AND LOWER(qr.status) = 'closed'
+     GROUP BY COALESCE(NULLIF(TRIM(c.name), ''), 'Unassigned')
+     ORDER BY quotation_count DESC, name ASC`,
+    [companyId]
   );
   const [recentQuotations] = await pool.query(
-    `SELECT q.id, q.quotation_number, q.status, c.name AS customer_name,
-            COALESCE(
-              (SELECT qi.gross_premium FROM quotation_insurers qi WHERE qi.quotation_id = q.id AND qi.is_selected = 1 LIMIT 1),
-              (SELECT MIN(qi.gross_premium) FROM quotation_insurers qi WHERE qi.quotation_id = q.id),
-              0
-            ) AS quoted_premium
-     FROM quotations q
-     JOIN risks r ON r.id = q.risk_id
-     JOIN customers c ON c.id = r.customer_id
-     WHERE q.company_id = ?
-     ORDER BY q.id DESC
-     LIMIT 5`,
+    `SELECT qr.id,
+            qr.reg_no AS quotation_number,
+            qr.status,
+            c.name AS customer_name,
+            COALESCE(qr.premium_amount, 0) AS quoted_premium,
+            qr.created_at
+     FROM quotation_records qr
+     LEFT JOIN customers c ON c.id = qr.client_id
+     WHERE qr.company_id = ? AND qr.is_active = 1
+              AND NOT (LOWER(qr.closing_status) = 'closed' AND LOWER(qr.status) = 'closed')
+       AND qr.created_at >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
+     ORDER BY qr.created_at DESC, qr.id DESC
+     LIMIT 30`,
     [companyId]
   );
   const [upcomingRenewals] = await pool.query(
-    `SELECT pol.id, pol.policy_number, pol.expiry_date,
-            DATEDIFF(pol.expiry_date, CURDATE()) AS days_left,
-            c.name AS customer_name, lob.code AS lob_code
-     FROM policies pol
-     JOIN customers c ON c.id = pol.customer_id
-     JOIN lines_of_business lob ON lob.id = pol.lob_id
-     WHERE pol.company_id = ? AND pol.status = 'ACTIVE' AND pol.expiry_date >= CURDATE()
-     ORDER BY pol.expiry_date ASC
-     LIMIT 5`,
+    `SELECT qr.id,
+            qr.policy_no AS policy_number,
+            qr.expiry_date,
+            qr.status AS renewal_status,
+            c.name AS customer_name,
+            lob.code AS lob_code
+     FROM quotation_records qr
+     LEFT JOIN customers c ON c.id = qr.client_id
+     LEFT JOIN lines_of_business lob ON lob.id = qr.cob_id
+     WHERE qr.company_id = ? AND qr.is_active = 1
+       AND qr.policy_no IS NOT NULL AND qr.policy_no <> ''
+       AND qr.expiry_date IS NOT NULL
+       AND (
+         (LOWER(qr.closing_status) = 'closed' AND LOWER(qr.status) = 'closed'
+           AND qr.expiry_date >= CURDATE()
+           AND qr.expiry_date <= DATE_ADD(CURDATE(), INTERVAL 45 DAY))
+         OR (LOWER(qr.status) IN ('lapse', 'lapsed')
+           AND qr.expiry_date <= DATE_ADD(CURDATE(), INTERVAL 45 DAY))
+       )
+     ORDER BY qr.expiry_date ASC, qr.id ASC
+     LIMIT 30`,
     [companyId]
   );
   const [monthlyProduction] = await pool.query(
     `SELECT DATE_FORMAT(inception_date, '%b') AS month_label,
             MONTH(inception_date) AS month_num,
-            COALESCE(SUM(gross_premium), 0) AS total_premium
-     FROM policies
-     WHERE company_id = ? AND status = 'ACTIVE' AND YEAR(inception_date) = YEAR(CURDATE())
+            COALESCE(SUM(premium_amount), 0) AS total_premium
+     FROM quotation_records
+     WHERE company_id = ? AND is_active = 1
+       AND LOWER(closing_status) = 'closed' AND LOWER(status) = 'closed'
+       AND YEAR(inception_date) = YEAR(CURDATE())
      GROUP BY MONTH(inception_date), DATE_FORMAT(inception_date, '%b')
      ORDER BY month_num ASC`,
     [companyId]
@@ -87,22 +146,54 @@ async function getDashboardSummary(companyId) {
   const totalPolicies = Number(polStats.total_policies || 0);
   const activePolicies = Number(polStats.active_policies || 0);
   const activePolicyPct = totalPolicies > 0 ? Math.round((activePolicies / totalPolicies) * 100) : 0;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  let recentStart = new Date(today);
+  let recentWorkingDays = 0;
+  while (recentWorkingDays < 10) {
+    if (recentStart.getDay() !== 0 && recentStart.getDay() !== 6) recentWorkingDays += 1;
+    if (recentWorkingDays >= 10) break;
+    recentStart.setDate(recentStart.getDate() - 1);
+  }
+  const filteredRecentQuotations = recentQuotations.filter((row) => {
+    const created = new Date(row.created_at);
+    created.setHours(0, 0, 0, 0);
+    return created >= recentStart && created <= today;
+  }).slice(0, 5);
+  const filteredUpcomingRenewals = upcomingRenewals.map((row) => {
+    const expiry = new Date(row.expiry_date);
+    expiry.setHours(0, 0, 0, 0);
+    const msPerDay = 24 * 60 * 60 * 1000;
+    return {
+      ...row,
+      days_left: Math.round((expiry.getTime() - today.getTime()) / msPerDay),
+    };
+  }).filter((row) => {
+    const lapseStatus = String(row.renewal_status || '').trim().toLowerCase();
+    return (lapseStatus === 'lapse' || lapseStatus === 'lapsed')
+      ? row.days_left <= 45
+      : row.days_left >= 0 && row.days_left <= 45;
+  }).slice(0, 5);
 
   return {
+    company_name: String(companyProfile?.name || 'IIBMS-HQ'),
     total_customers: totalCustomers,
     corporate_clients_pct: corporatePct,
     total_risks: Number(riskCount.total || 0),
+    active_quotations: Number(quotActive.total || 0),
     pending_quotations: Number(quotPending.total || 0),
     pending_placements: Number(placePending.total || 0),
-    total_policies: totalPolicies,
+    total_policies: Number(quotClosed.total || 0),
     active_policies: activePolicies,
     active_policy_pct: activePolicyPct,
+    renewals_due_45d: Number(renewalDue.total || 0),
     renewals_due_30d: Number(renewalDue.total || 0),
-    total_sum_insured: round2(polStats.total_sum_insured),
-    total_gross_premium: round2(polStats.total_gross_premium),
+    total_sum_insured: round2(closedStats.total_sum_insured),
+    total_gross_premium: round2(closedStats.total_gross_premium),
     by_lob: byLob,
-    recent_quotations: recentQuotations,
-    upcoming_renewals: upcomingRenewals,
+    marketing_distribution: marketingDistribution,
+    recent_quotations: filteredRecentQuotations,
+    upcoming_renewals: filteredUpcomingRenewals,
     monthly_production: monthlyProduction,
   };
 }

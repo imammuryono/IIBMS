@@ -10,6 +10,7 @@ import {
 
 let lookups = {};
 let activeView = 'dashboard';
+let companyName = 'IIBMS-HQ';
 let selectedPortalModule = sessionStorage.getItem('iibms_target_module') || null;
 let authenticatedModule = sessionStorage.getItem('iibms_active_module') || null;
 
@@ -97,6 +98,10 @@ function showToast(message, type = 'success') {
 function renderStatusBadge(status) {
   const s = String(status || 'DRAFT').toLowerCase();
   return `<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold badge-${s}">${escapeHtml(status)}</span>`;
+}
+
+function getDisplayUserName(user = {}) {
+  return String(user.full_name || user.username || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
 }
 
 // ==================== 1. LANDING PAGE PORTAL MODUL ====================
@@ -347,7 +352,7 @@ const TOP_MENUS = [
       { view: 'master_vehicle_models', label: 'Vehicle Brands & Type', icon: 'fas fa-car' },
       { view: 'master_currency', label: 'Currency', icon: 'fas fa-money-bill-wave' },
       { view: 'master_occupations', label: 'Occupations', icon: 'fas fa-briefcase' },
-      { view: 'master_construction', label: 'Class Constructions', icon: 'fas fa-hard-hat' },
+      { view: 'master_construction', label: 'Construction Classes', icon: 'fas fa-hard-hat' },
       { view: 'master_coverage', label: 'Coverage', icon: 'fas fa-umbrella' },
       { view: 'master_object_group', label: 'Object Group', icon: 'fas fa-boxes' },
       { view: 'master_commissions', label: 'Commissions', icon: 'fas fa-percentage' },
@@ -457,7 +462,7 @@ function renderUnderwritingShell() {
             </div>
             <div>
               <span class="font-bold text-lg tracking-wide">IIBMS</span>
-              <span class="hidden sm:inline text-xs text-blue-200 ml-2 border-l border-blue-400/50 pl-2">Underwriting</span>
+              <span class="hidden sm:inline text-xs text-blue-200 ml-2 border-l border-blue-400/50 pl-2">Dashboard Underwriting</span>
             </div>
           </div>
 
@@ -507,7 +512,7 @@ function renderUnderwritingShell() {
             </div>
           </div>
           <button id="btn-switch-portal" title="Back to Module Portal" class="px-3 py-1.5 text-xs font-semibold bg-white/15 hover:bg-white/25 text-white rounded-lg border border-white/25 transition">
-            <i class="fas fa-th-large mr-1"></i> Portal Modul
+            <i class="fas fa-th-large mr-1"></i> Dashboard Modul
           </button>
           <button id="btn-logout" class="px-3 py-1.5 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white rounded-lg transition shadow-sm">
             <i class="fas fa-sign-out-alt mr-1"></i> Logout
@@ -518,10 +523,7 @@ function renderUnderwritingShell() {
       <!-- Status Bar (40px) -->
       <div class="status-bar text-white text-xs px-5 flex items-center justify-between border-t border-white/10">
         <div class="flex items-center gap-3 overflow-x-auto whitespace-nowrap">
-          <span><i class="fas fa-building mr-1.5 text-blue-200"></i>Entity: <strong>IIBMS-HQ</strong></span>
-          <span class="text-blue-300">|</span>
-          <span><i class="fas fa-layer-group mr-1.5 text-blue-200"></i>Pilot LoB: <strong>Motor Vehicle & Property</strong></span>
-          <span class="text-blue-300">|</span>
+          <span><i class="fas fa-building mr-1.5 text-blue-200"></i>Entity: <strong>${escapeHtml(companyName)}</strong></span>
           <span><i class="fas fa-folder-open mr-1"></i>${escapeHtml(activeGroup.label)} <i class="fas fa-angle-right mx-1"></i> <strong class="uppercase">${escapeHtml(activeView.replace(/_/g, ' '))}</strong></span>
         </div>
         <div class="hidden md:flex items-center gap-4 whitespace-nowrap">
@@ -676,7 +678,7 @@ async function loadActiveView() {
     else if (activeView === 'audit') await renderAudit(main);
     else if (activeView === 'master_currency') await renderMasterCurrencyView(main);
     else if (activeView === 'master_occupations') await renderMasterOccupationsView(main);
-    else if (activeView === 'master_construction') renderMasterConstructionView(main);
+    else if (activeView === 'master_construction') await renderMasterConstructionView(main);
     else if (activeView === 'master_coverage') await renderMasterCoverageView(main);
     else if (activeView === 'master_object_group') await renderMasterObjectGroupView(main);
     else if (activeView === 'master_commissions') await renderMasterCommissionsView(main);
@@ -718,14 +720,36 @@ async function renderDashboard(container) {
   const user = getCurrentUser();
   const { data } = await apiRequest('/underwriting/dashboard');
   const totalRisks = Number(data.total_risks || 0);
-  const lobColors = { MOTOR: 'bg-purple-500', PROPERTY: 'bg-blue-500' };
-  const monthlyRows = data.monthly_production || [];
-  const maxMonthly = Math.max(...monthlyRows.map((m) => Number(m.total_premium || 0)), 1);
+  const pieColors = ['#2563eb', '#7c3aed', '#059669', '#d97706', '#dc2626', '#0891b2', '#4f46e5', '#65a30d'];
+  const buildDistributionPie = (rows, nameKey, countKey) => {
+    const items = (rows || []).map((row) => ({
+      name: String(row[nameKey] || 'Unassigned'),
+      count: Number(row[countKey] || 0),
+    })).filter((row) => row.count > 0);
+    const total = items.reduce((sum, row) => sum + row.count, 0);
+    let offset = 0;
+    const stops = items.map((row, index) => {
+      const start = offset;
+      offset += total > 0 ? (row.count / total) * 100 : 0;
+      return `${pieColors[index % pieColors.length]} ${start}% ${offset}%`;
+    });
+    return {
+      total,
+      gradient: total > 0 ? `conic-gradient(${stops.join(', ')})` : 'conic-gradient(#e2e8f0 0% 100%)',
+      items: items.map((row, index) => ({
+        ...row,
+        pct: total > 0 ? Math.round((row.count / total) * 100) : 0,
+        color: pieColors[index % pieColors.length],
+      })),
+    };
+  };
+  const cobPie = buildDistributionPie(data.by_lob || [], 'name', 'quotation_count');
+  const marketingPie = buildDistributionPie(data.marketing_distribution || [], 'name', 'quotation_count');
 
   container.innerHTML = `
     <div class="flex flex-wrap justify-between items-center gap-3 mb-6">
       <div>
-        <h1 class="text-2xl font-bold text-gray-800">Welcome back, ${escapeHtml(user.full_name)}!</h1>
+        <h1 class="text-2xl font-bold text-gray-800">Welcome back, ${escapeHtml(getDisplayUserName(user))}!</h1>
         <p class="text-gray-600 text-sm">Insurance brokerage underwriting operational summary (Real-Time MySQL Database).</p>
       </div>
       <div class="flex flex-wrap gap-2">
@@ -765,7 +789,7 @@ async function renderDashboard(container) {
         <div class="flex justify-between items-start">
           <div>
             <p class="text-gray-500 text-sm">Active Clients</p>
-            <h3 class="text-2xl font-bold text-gray-800 tabular-nums mt-0.5">${data.total_customers}</h3>
+            <h3 class="text-2xl font-bold text-gray-800 tabular-nums mt-0.5">${data.active_quotations}</h3>
             <p class="text-green-600 text-xs font-medium mt-2">
               <i class="fas fa-shield-alt mr-1"></i> ${data.total_risks} registered risks
             </p>
@@ -803,9 +827,9 @@ async function renderDashboard(container) {
         <div class="flex justify-between items-start">
           <div>
             <p class="text-gray-500 text-sm">Renewals Due</p>
-            <h3 class="text-2xl font-bold text-gray-800 tabular-nums mt-0.5">${data.renewals_due_30d}</h3>
+            <h3 class="text-2xl font-bold text-gray-800 tabular-nums mt-0.5">${data.renewals_due_45d ?? data.renewals_due_30d}</h3>
             <p class="text-purple-600 text-xs font-medium mt-2">
-              <i class="fas fa-clock mr-1"></i> Within 30 days
+              <i class="fas fa-clock mr-1"></i> Within 45 days
             </p>
           </div>
           <div class="bg-purple-100 p-3 rounded-lg">
@@ -813,7 +837,7 @@ async function renderDashboard(container) {
           </div>
         </div>
         <div class="mt-4">
-          <div class="progress-bar"><div class="progress-fill bg-purple-500" style="width: ${data.active_policies > 0 ? Math.round((data.renewals_due_30d / data.active_policies) * 100) : 0}%"></div></div>
+          <div class="progress-bar"><div class="progress-fill bg-purple-500" style="width: ${data.active_policies > 0 ? Math.min(Math.round((data.renewals_due_45d ?? data.renewals_due_30d) / data.active_policies * 100), 100) : 0}%"></div></div>
           <p class="text-xs text-gray-500 mt-1">Policy expiry monitoring</p>
         </div>
       </div>
@@ -831,42 +855,59 @@ async function renderDashboard(container) {
           </span>
         </div>
 
-        ${monthlyRows.length === 0 ? `
-          <div class="h-56 flex items-center justify-center bg-gray-50 rounded-lg border border-dashed border-gray-200">
-            <div class="text-center text-gray-500 px-4">
-              <i class="fas fa-chart-bar text-4xl mb-2 text-blue-400"></i>
-              <p class="text-sm font-medium">No active policy production recorded for the current year</p>
-              <p class="text-xs mt-1">Monthly production bars populate automatically once active policies are recorded.</p>
-            </div>
-          </div>
-        ` : `
-          <div class="h-56 flex items-end gap-4 bg-gray-50 rounded-lg p-5 border border-gray-100">
-            ${monthlyRows.map((m) => {
-              const pct = Math.max(Math.round((Number(m.total_premium) / maxMonthly) * 100), 10);
-              return `
-                <div class="flex-1 flex flex-col items-center h-full justify-end">
-                  <div class="text-[11px] font-mono text-gray-600 mb-1">${formatCurrency(m.total_premium)}</div>
-                  <div class="w-full max-w-[48px] bg-blue-600 rounded-t-md transition-all" style="height: ${pct}%"></div>
-                  <div class="text-xs font-bold text-gray-700 mt-2">${escapeHtml(m.month_label)}</div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5 bg-gray-50 rounded-lg p-5 border border-gray-100">
+          <div>
+            <p class="text-xs font-bold text-gray-600 mb-3 text-center">Closed Quotation by COB</p>
+            ${cobPie.total === 0 ? `
+              <div class="h-36 flex items-center justify-center text-xs text-gray-400">No closed quotation data</div>
+            ` : `
+              <div class="flex flex-col items-center gap-3">
+                <div class="w-32 h-32 rounded-full shadow-sm" role="img" aria-label="Closed quotation distribution by COB" style="background: ${cobPie.gradient}"></div>
+                <div class="w-full space-y-1">
+                  ${cobPie.items.map((item) => `
+                    <div class="flex items-center justify-between gap-2 text-xs">
+                      <span class="flex items-center gap-1.5 min-w-0"><span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${item.color}"></span><span class="truncate">${escapeHtml(item.name)}</span></span>
+                      <span class="font-mono font-bold tabular-nums">${item.pct}% (${item.count})</span>
+                    </div>
+                  `).join('')}
                 </div>
-              `;
-            }).join('')}
+              </div>
+            `}
           </div>
-        `}
+          <div>
+            <p class="text-xs font-bold text-gray-600 mb-3 text-center">Closed Quotation by Marketing</p>
+            ${marketingPie.total === 0 ? `
+              <div class="h-36 flex items-center justify-center text-xs text-gray-400">No closed quotation data</div>
+            ` : `
+              <div class="flex flex-col items-center gap-3">
+                <div class="w-32 h-32 rounded-full shadow-sm" role="img" aria-label="Closed quotation distribution by marketing" style="background: ${marketingPie.gradient}"></div>
+                <div class="w-full space-y-1">
+                  ${marketingPie.items.map((item) => `
+                    <div class="flex items-center justify-between gap-2 text-xs">
+                      <span class="flex items-center gap-1.5 min-w-0"><span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${item.color}"></span><span class="truncate">${escapeHtml(item.name)}</span></span>
+                      <span class="font-mono font-bold tabular-nums">${item.pct}% (${item.count})</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            `}
+          </div>
+        </div>
       </div>
 
       <div class="bg-white rounded-xl shadow p-5">
-        <h3 class="font-bold text-gray-800 mb-1">Pilot LoB Distribution</h3>
-        <p class="text-xs text-gray-500 mb-4">Risk distribution across active Lines of Business</p>
+        <h3 class="font-bold text-gray-800 mb-1">COB Distribution</h3>
+        <p class="text-xs text-gray-500 mb-4">Closed quotation distribution across COB</p>
         <div class="space-y-4">
           ${(data.by_lob || []).map((lob) => {
-            const pct = totalRisks > 0 ? Math.round((Number(lob.risk_count) / totalRisks) * 100) : 0;
-            const barColor = lobColors[lob.code] || 'bg-blue-500';
+            const count = Number(lob.quotation_count || 0);
+            const pct = cobPie.total > 0 ? Math.round((count / cobPie.total) * 100) : 0;
+            const barColor = 'bg-blue-500';
             return `
               <div>
                 <div class="flex justify-between mb-1">
                   <span class="text-sm text-gray-700 font-medium">${escapeHtml(lob.name)}</span>
-                  <span class="text-sm font-bold tabular-nums">${pct}% (${lob.risk_count})</span>
+                  <span class="text-sm font-bold tabular-nums">${pct}% (${count})</span>
                 </div>
                 <div class="progress-bar"><div class="progress-fill ${barColor}" style="width: ${pct}%"></div></div>
                 <div class="text-[11px] text-gray-400 font-mono mt-0.5">TSI: ${formatCurrency(lob.total_tsi)}</div>
@@ -889,6 +930,7 @@ async function renderDashboard(container) {
           <table class="min-w-full divide-y divide-gray-200">
             <thead class="bg-gray-50">
               <tr>
+                <th class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">No.</th>
                 <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Quote No</th>
                 <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Client</th>
                 <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Premium</th>
@@ -897,9 +939,10 @@ async function renderDashboard(container) {
             </thead>
             <tbody class="bg-white divide-y divide-gray-200 text-sm">
               ${(data.recent_quotations || []).length === 0 ? `
-                <tr><td colspan="4" class="px-4 py-6 text-center text-gray-400 text-xs">No quotation transactions found.</td></tr>
-              ` : data.recent_quotations.map((q) => `
+                <tr><td colspan="5" class="px-4 py-6 text-center text-gray-400 text-xs">No quotation transactions found.</td></tr>
+              ` : data.recent_quotations.map((q, index) => `
                 <tr class="hover:bg-slate-50">
+                  <td class="px-4 py-2.5 text-center font-mono text-xs text-slate-500">${index + 1}</td>
                   <td class="px-4 py-2.5 font-mono text-xs font-bold text-blue-900">${escapeHtml(q.quotation_number)}</td>
                   <td class="px-4 py-2.5 text-xs">${escapeHtml(q.customer_name)}</td>
                   <td class="px-4 py-2.5 text-right font-mono text-xs tabular-nums">${formatCurrency(q.quoted_premium)}</td>
@@ -922,6 +965,7 @@ async function renderDashboard(container) {
           <table class="min-w-full divide-y divide-gray-200">
             <thead class="bg-gray-50">
               <tr>
+                <th class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">No.</th>
                 <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Policy No</th>
                 <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Client</th>
                 <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Expiry Date</th>
@@ -930,9 +974,10 @@ async function renderDashboard(container) {
             </thead>
             <tbody class="bg-white divide-y divide-gray-200 text-sm">
               ${(data.upcoming_renewals || []).length === 0 ? `
-                <tr><td colspan="4" class="px-4 py-6 text-center text-gray-400 text-xs">No active policies due for renewal.</td></tr>
-              ` : data.upcoming_renewals.map((pol) => `
+                <tr><td colspan="5" class="px-4 py-6 text-center text-gray-400 text-xs">No active policies due for renewal.</td></tr>
+              ` : data.upcoming_renewals.map((pol, index) => `
                 <tr class="hover:bg-slate-50">
+                  <td class="px-4 py-2.5 text-center font-mono text-xs text-slate-500">${index + 1}</td>
                   <td class="px-4 py-2.5 font-mono text-xs font-bold text-blue-900">${escapeHtml(pol.policy_number)}</td>
                   <td class="px-4 py-2.5 text-xs">${escapeHtml(pol.customer_name)}</td>
                   <td class="px-4 py-2.5 font-mono text-xs">${String(pol.expiry_date).slice(0, 10)}</td>
@@ -2140,6 +2185,30 @@ async function renderMasterVehicleModels(container) {
 }
 
 // ==================== MASTER DATA: PROPERTY TYPES, OCCUPATIONS & CONSTRUCTION CLASSES ====================
+const ENGLISH_CONSTRUCTION_CLASSES = {
+  CLASS_1: {
+    name: 'Construction Class I',
+    description: 'Walls, floors, and roof frames are entirely made of non-combustible materials.',
+  },
+  CLASS_2: {
+    name: 'Construction Class II',
+    description: 'Non-combustible walls with a roof covering that meets the applicable OJK standards.',
+  },
+  CLASS_3: {
+    name: 'Construction Class III',
+    description: 'Construction other than Construction Classes I and II.',
+  },
+};
+
+function getEnglishConstructionClass(cc) {
+  const english = ENGLISH_CONSTRUCTION_CLASSES[String(cc?.code || '').toUpperCase()];
+  return {
+    code: cc?.code || '-',
+    name: english?.name || cc?.name || '-',
+    description: english?.description || cc?.description || '-',
+  };
+}
+
 function renderMasterPropertyReferences(container) {
   container.innerHTML = `
     <div class="mb-6">
@@ -2171,17 +2240,20 @@ function renderMasterPropertyReferences(container) {
       </div>
 
       <div class="bg-white rounded-xl shadow p-5">
-        <h3 class="font-bold text-gray-800 mb-3"><i class="fas fa-hard-hat text-amber-600 mr-2"></i>Construction Classes (Kelas Konstruksi)</h3>
+        <h3 class="font-bold text-gray-800 mb-3"><i class="fas fa-hard-hat text-amber-600 mr-2"></i>Construction Classes</h3>
         <div class="space-y-2.5 text-xs">
-          ${(lookups.construction_classes || []).map((cc) => `
+          ${(lookups.construction_classes || []).map((cc, index) => {
+            const display = getEnglishConstructionClass(cc);
+            return `
             <div class="p-3 bg-slate-50 rounded-lg border border-slate-200">
               <div class="flex justify-between items-center mb-1">
-                <span class="font-bold text-slate-800">${escapeHtml(cc.name)}</span>
-                <span class="font-mono text-[11px] text-blue-900 font-semibold">${escapeHtml(cc.code)}</span>
+                <span class="font-bold text-slate-800">${String(index + 1).padStart(2, '0')}. ${escapeHtml(display.name)}</span>
+                <span class="font-mono text-[11px] text-blue-900 font-semibold">${escapeHtml(display.code)}</span>
               </div>
-              <p class="text-slate-600 leading-relaxed">${escapeHtml(cc.description || '-')}</p>
+              <p class="text-slate-600 leading-relaxed">${escapeHtml(display.description)}</p>
             </div>
-          `).join('')}
+          `;
+          }).join('')}
         </div>
       </div>
     </div>
@@ -2329,6 +2401,13 @@ async function renderReportProduction(container) {
     agentCommission: acc.agentCommission + row.agentCommission,
     netBrokerage: acc.netBrokerage + row.netBrokerage,
   }), { count: 0, premium: 0, brokerage: 0, discount: 0, pph: 0, ppn: 0, agentCommission: 0, netBrokerage: 0 });
+  const closedPolicyPortfolioPageSize = 10;
+  const closedPolicyPortfolioTotalPages = Math.max(1, Math.ceil(yearRecords.length / closedPolicyPortfolioPageSize));
+  closedPolicyPortfolioPage = Math.min(closedPolicyPortfolioPage, closedPolicyPortfolioTotalPages);
+  const closedPolicyPortfolioPageRows = yearRecords.slice(
+    (closedPolicyPortfolioPage - 1) * closedPolicyPortfolioPageSize,
+    closedPolicyPortfolioPage * closedPolicyPortfolioPageSize
+  );
 
   container.innerHTML = `
     <div class="bg-white rounded-xl shadow p-6">
@@ -2416,9 +2495,10 @@ async function renderReportProduction(container) {
       <div>
         <h3 class="text-sm font-bold text-slate-700 mb-2">Closed Policy Portfolio</h3>
         <div class="table-responsive border rounded-lg">
-          <table class="min-w-[1200px] divide-y divide-gray-200 text-xs">
+          <table class="min-w-[2100px] divide-y divide-gray-200 text-xs">
             <thead class="bg-gray-50">
               <tr>
+                <th class="py-3 px-4 text-center font-bold text-gray-600 uppercase whitespace-nowrap w-12">No.</th>
                 <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase">Policy No.</th>
                 <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase">Insured</th>
                 <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase">Marketing</th>
@@ -2427,11 +2507,17 @@ async function renderReportProduction(container) {
                 <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase">TSI</th>
                 <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase">Premium</th>
                 <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase">Brokerage</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase">Discount</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">PPh 2%</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">PPN 2.2%</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">Agent Commission</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">Net Brokerage</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 bg-white">
-              ${yearRecords.length === 0 ? `<tr><td colspan="8" class="py-6 text-center text-gray-400">No closed policies found for ${reportYear}.</td></tr>` : yearRecords.map((rec) => `
+              ${closedPolicyPortfolioPageRows.length === 0 ? `<tr><td colspan="14" class="py-6 text-center text-gray-400">No closed policies found for ${reportYear}.</td></tr>` : closedPolicyPortfolioPageRows.map((rec, index) => `
                 <tr class="hover:bg-slate-50">
+                  <td class="py-2.5 px-4 text-center text-slate-500 tabular-nums">${(closedPolicyPortfolioPage - 1) * closedPolicyPortfolioPageSize + index + 1}</td>
                   <td class="py-2.5 px-4 font-mono font-bold text-blue-900 whitespace-nowrap">${escapeHtml(rec.policy_no || '-')}</td>
                   <td class="py-2.5 px-4">${escapeHtml(resolveClientName(rec))}</td>
                   <td class="py-2.5 px-4">${escapeHtml(resolveMarketingName(rec))}</td>
@@ -2440,10 +2526,23 @@ async function renderReportProduction(container) {
                   <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(resolveTsi(rec), rec.currency_code)}</td>
                   <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(resolveGrossPremium(rec), rec.currency_code)}</td>
                   <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(resolveBrokerage(rec), rec.currency_code)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(resolveDiscount(rec), rec.currency_code)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(resolvePph(rec), rec.currency_code)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(resolvePpn(rec), rec.currency_code)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(resolveAgentCommission(rec), rec.currency_code)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(resolveNetBrokerage(rec), rec.currency_code)}</td>
                 </tr>
               `).join('')}
             </tbody>
           </table>
+        </div>
+        <div id="closedPolicyPortfolioPagination" class="px-4 py-3 border-t flex items-center justify-between gap-3 bg-slate-50 text-xs">
+          <span>Showing ${yearRecords.length === 0 ? 0 : (closedPolicyPortfolioPage - 1) * closedPolicyPortfolioPageSize + 1}-${Math.min(closedPolicyPortfolioPage * closedPolicyPortfolioPageSize, yearRecords.length)} of ${yearRecords.length} records</span>
+          <div class="flex items-center gap-2">
+            <button type="button" id="closedPolicyPortfolioPrev" ${closedPolicyPortfolioPage <= 1 ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Previous</button>
+            <span>Page ${closedPolicyPortfolioPage} of ${closedPolicyPortfolioTotalPages}</span>
+            <button type="button" id="closedPolicyPortfolioNext" ${closedPolicyPortfolioPage >= closedPolicyPortfolioTotalPages ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Next</button>
+          </div>
         </div>
       </div>
     </div>
@@ -2451,8 +2550,22 @@ async function renderReportProduction(container) {
 
   ['reportProductionYear', 'reportProductionMarketing', 'reportProductionAgent', 'reportProductionRenewal'].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', () => {
+      closedPolicyPortfolioPage = 1;
       renderReportProduction(container);
     });
+  });
+
+  document.getElementById('closedPolicyPortfolioPrev')?.addEventListener('click', () => {
+    if (closedPolicyPortfolioPage > 1) {
+      closedPolicyPortfolioPage -= 1;
+      renderReportProduction(container);
+    }
+  });
+  document.getElementById('closedPolicyPortfolioNext')?.addEventListener('click', () => {
+    if (closedPolicyPortfolioPage < closedPolicyPortfolioTotalPages) {
+      closedPolicyPortfolioPage += 1;
+      renderReportProduction(container);
+    }
   });
 }
 
@@ -5197,23 +5310,237 @@ async function renderMasterOccupationsView(container) {
   };
 }
 
-function renderMasterConstructionView(container) {
+let ccPage = 1;
+let ccSearch = '';
+let ccRowsCache = [];
+
+async function renderMasterConstructionView(container) {
+  const { data: rows, meta } = await apiRequest(
+    `/master/construction-classes?page=${ccPage}&limit=15&search=${encodeURIComponent(ccSearch)}`
+  );
+  ccRowsCache = rows;
+
+  const gov = meta.governance || {};
+  const totalAll = Number(gov.total_all || rows.length);
+  const totalSoftDeleted = Number(gov.total_soft_deleted || 0);
+  const totalActive = totalAll - totalSoftDeleted;
+  const totalPages = Math.max(Math.ceil(Number(meta.total || 0) / Number(meta.limit || 15)), 1);
+  const softDeletedRows = rows.filter((r) => Number(r.is_active) === 0);
+
   container.innerHTML = `
-    <div class="bg-white rounded-xl shadow p-6">
-      <h2 class="text-lg font-bold text-gray-800 mb-3"><i class="fas fa-hard-hat text-amber-600 mr-2"></i>Class Constructions</h2>
-      <div class="space-y-2.5 text-xs">
-        ${(lookups.construction_classes || []).map((cc) => `
-          <div class="p-3 bg-slate-50 rounded-lg border border-slate-200">
-            <div class="flex justify-between items-center mb-1">
-              <span class="font-bold text-slate-800 text-sm">${escapeHtml(cc.name)}</span>
-              <span class="font-mono text-xs text-blue-900 font-semibold">${escapeHtml(cc.code)}</span>
+    <div class="mb-6">
+      <div class="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h1 class="text-2xl font-bold text-gray-800"><i class="fas fa-hard-hat text-amber-600 mr-2"></i>Construction Classes</h1>
+          <p class="text-gray-600 text-sm mt-1">Manage construction class master data</p>
+        </div>
+        <button type="button" id="btnResetCcTop" class="btn-secondary">
+          <i class="fas fa-plus mr-1 text-blue-600"></i> New Construction Class
+        </button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
+      <div class="xl:col-span-2 bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-2">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-id-card mr-2 text-blue-600"></i>Construction Class Information</h3>
+          <span id="ccModeBadge" class="text-xs font-semibold px-2.5 py-1 rounded bg-blue-50 text-blue-800">Mode: Add Construction Class</span>
+        </div>
+        <form id="constructionClassForm" class="p-6 space-y-5">
+          <input type="hidden" id="ccRecordId" name="id">
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label class="form-label" for="ccCode">Construction Class Code <span class="text-red-500">*</span></label>
+              <input type="text" id="ccCode" class="form-input font-mono font-bold text-blue-900" maxlength="20" required placeholder="Example: CLASS_4">
             </div>
-            <p class="text-slate-600">${escapeHtml(cc.description || '-')}</p>
+            <div>
+              <label class="form-label" for="ccName">Construction Class Name <span class="text-red-500">*</span></label>
+              <input type="text" id="ccName" class="form-input" maxlength="100" required placeholder="Example: Construction Class IV">
+            </div>
           </div>
-        `).join('')}
+
+          <div>
+            <label class="form-label" for="ccDescription">Description <span class="text-red-500">*</span></label>
+            <textarea id="ccDescription" class="form-input min-h-24" maxlength="255" required placeholder="Describe the construction materials and structural characteristics"></textarea>
+          </div>
+
+          <div class="flex justify-end gap-3 pt-3 border-t">
+            <button type="button" id="btnCancelCcEdit" class="btn-secondary">Reset / Cancel</button>
+            <button type="submit" id="btnSubmitCc" class="btn-primary">
+              <i class="fas fa-save mr-1.5"></i> Save Construction Class
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b">
+          <h3 class="font-bold text-gray-800"><i class="fas fa-chart-bar mr-2 text-indigo-600"></i>Dependency Summary</h3>
+        </div>
+        <div class="p-4 space-y-3 text-xs">
+          <div class="p-3 bg-sky-50 border border-sky-100 rounded-lg text-slate-700">
+            <strong>Active Construction Classes:</strong> ${totalActive} of ${totalAll}
+          </div>
+          <div class="p-3 bg-red-50 border border-red-100 rounded-lg text-slate-700">
+            <strong>Soft Deleted:</strong> ${totalSoftDeleted}
+          </div>
+          <div class="p-3 bg-purple-50 border border-purple-100 rounded-lg text-slate-700">
+            <strong>Property Risk Usage:</strong> Construction classes are selected in property risk forms.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-lg shadow overflow-hidden">
+      <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
+        <h3 class="font-bold text-gray-800"><i class="fas fa-list mr-2 text-blue-600"></i>Construction Class List</h3>
+        <input type="text" id="ccSearchInput" value="${escapeHtml(ccSearch)}" class="form-input sm:w-64" placeholder="Search construction classes...">
+      </div>
+      <div class="table-responsive">
+        <table class="min-w-full divide-y divide-gray-200" id="constructionClassTable">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="py-3 px-4 w-16 text-center text-xs font-medium text-gray-500 uppercase">No.</th>
+              <th class="py-3 px-4 w-32 text-left text-xs font-medium text-gray-500 uppercase">Code</th>
+              <th class="py-3 px-4 w-48 text-left text-xs font-medium text-gray-500 uppercase">Construction Class</th>
+              <th class="py-3 px-4 text-left text-xs font-medium text-gray-500 uppercase">Description</th>
+              <th class="py-3 px-4 text-left text-xs font-medium text-gray-500 uppercase">Action</th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-gray-200 text-sm">
+            ${rows.length ? rows.map((cc, index) => {
+              const display = getEnglishConstructionClass(cc);
+              const isActive = Number(cc.is_active) === 1;
+              const rowNumber = ((ccPage - 1) * Number(meta.limit || 15)) + index + 1;
+              return `
+                <tr class="hover:bg-blue-50/50 ${isActive ? '' : 'opacity-60 bg-red-50/30'}">
+                  <td class="py-3 px-4 text-center font-semibold tabular-nums text-slate-700">${rowNumber}</td>
+                  <td class="py-3 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(cc.code || display.code)}</td>
+                  <td class="py-3 px-4 font-semibold text-slate-800">${escapeHtml(isActive ? display.name : cc.name)}</td>
+                  <td class="py-3 px-4 text-slate-600 leading-relaxed">${escapeHtml(isActive ? display.description : cc.description || '-')}</td>
+                  <td class="py-3 px-4 text-xs space-x-2 whitespace-nowrap">
+                    <button type="button" data-edit-cc="${cc.id}" class="btn-edit-cc text-blue-700 hover:underline font-semibold">Edit</button>
+                    ${isActive ? `
+                      <button type="button" data-del-cc="${cc.id}" data-del-name="${escapeHtml(cc.name)}" class="btn-del-cc text-red-600 hover:underline font-semibold">Delete</button>
+                    ` : `
+                      <button type="button" data-restore-cc="${cc.id}" class="btn-restore-cc text-emerald-700 hover:underline font-semibold">Restore</button>
+                    `}
+                  </td>
+                </tr>
+              `;
+            }).join('') : `
+              <tr><td colspan="5" class="py-8 px-4 text-center text-slate-500">No construction class data found.</td></tr>
+            `}
+          </tbody>
+        </table>
+      </div>
+      <div class="px-6 py-4 border-t bg-gray-50 flex flex-wrap justify-between items-center gap-2">
+        <div class="text-sm text-gray-700">Showing <span class="font-semibold">${rows.length}</span> of ${meta.total} construction classes</div>
+        <div class="flex items-center gap-3">
+          <button type="button" id="ccPrevBtn" ${ccPage <= 1 ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-left"></i></button>
+          <span class="text-sm text-gray-700">Page ${ccPage} of ${totalPages}</span>
+          <button type="button" id="ccNextBtn" ${ccPage >= totalPages ? 'disabled' : ''} class="btn-secondary py-2 px-3 disabled:opacity-40"><i class="fas fa-chevron-right"></i></button>
+        </div>
       </div>
     </div>
   `;
+
+  const resetForm = () => {
+    document.getElementById('constructionClassForm').reset();
+    document.getElementById('ccRecordId').value = '';
+    document.getElementById('ccModeBadge').textContent = 'Mode: Add Construction Class';
+    document.getElementById('btnSubmitCc').innerHTML = '<i class="fas fa-save mr-1.5"></i> Save Construction Class';
+  };
+
+  document.getElementById('btnResetCcTop').onclick = resetForm;
+  document.getElementById('btnCancelCcEdit').onclick = resetForm;
+
+  document.getElementById('constructionClassForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const editId = document.getElementById('ccRecordId').value;
+    const payload = {
+      code: document.getElementById('ccCode').value,
+      name: document.getElementById('ccName').value,
+      description: document.getElementById('ccDescription').value,
+    };
+    try {
+      if (editId) {
+        await apiRequest(`/master/construction-classes/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
+        showToast('Construction Class updated successfully.');
+      } else {
+        await apiRequest('/master/construction-classes', { method: 'POST', body: JSON.stringify(payload) });
+        showToast('Construction Class saved successfully.');
+      }
+      lookups = (await apiRequest('/master/lookups')).data;
+      await renderMasterConstructionView(container);
+    } catch (err) {
+      showToast(`[${err.code}] ${err.message}`, 'error');
+    }
+  };
+
+  document.querySelectorAll('.btn-edit-cc').forEach((btn) => {
+    btn.onclick = () => {
+      const item = ccRowsCache.find((x) => String(x.id) === String(btn.dataset.editCc));
+      if (!item) return;
+      document.getElementById('ccRecordId').value = item.id;
+      document.getElementById('ccCode').value = item.code || '';
+      document.getElementById('ccName').value = item.name || '';
+      document.getElementById('ccDescription').value = item.description || '';
+      document.getElementById('ccModeBadge').textContent = `Mode: Edit (${item.code})`;
+      document.getElementById('btnSubmitCc').innerHTML = '<i class="fas fa-save mr-1.5"></i> Update Construction Class';
+      document.getElementById('constructionClassForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+  });
+
+  document.querySelectorAll('.btn-del-cc').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/construction-classes/${btn.dataset.delCc}/soft-delete`, { method: 'PATCH' });
+        showToast('Construction Class deactivated (soft deleted).');
+        lookups = (await apiRequest('/master/lookups')).data;
+        await renderMasterConstructionView(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  document.querySelectorAll('.btn-restore-cc').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/construction-classes/${btn.dataset.restoreCc}/restore`, { method: 'PATCH' });
+        showToast('Construction Class restored (ACTIVE).');
+        lookups = (await apiRequest('/master/lookups')).data;
+        await renderMasterConstructionView(container);
+      } catch (err) {
+        showToast(`[${err.code}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  let ccSearchTimer = null;
+  document.getElementById('ccSearchInput').oninput = (e) => {
+    clearTimeout(ccSearchTimer);
+    ccSearchTimer = setTimeout(async () => {
+      ccSearch = e.target.value;
+      ccPage = 1;
+      await renderMasterConstructionView(container);
+    }, 300);
+  };
+
+  document.getElementById('ccPrevBtn').onclick = async () => {
+    if (ccPage > 1) {
+      ccPage -= 1;
+      await renderMasterConstructionView(container);
+    }
+  };
+  document.getElementById('ccNextBtn').onclick = async () => {
+    if (ccPage < totalPages) {
+      ccPage += 1;
+      await renderMasterConstructionView(container);
+    }
+  };
 }
 
 // ==================== COVERAGE MANAGEMENT (GIBSYSNET SYNTAX + GOVERNANCE) ====================
@@ -6514,20 +6841,23 @@ async function renderMasterProductionTargetView(container) {
         <table class="min-w-full divide-y divide-gray-200" id="targetTable">
           <thead class="bg-gray-50">
             <tr>
+              <th class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase">No.</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Target ID</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">COB</th>
               <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Premium</th>
               <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Brokerage</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Action</th>
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200 text-sm" id="tableBody">
             ${rows.length === 0 ? `
-              <tr><td colspan="5" class="px-4 py-6 text-center text-gray-400">No data production target found.</td></tr>
-            ` : rows.map((pt) => {
+              <tr><td colspan="6" class="px-4 py-6 text-center text-gray-400">No data production target found.</td></tr>
+            ` : rows.map((pt, index) => {
               const isAct = Number(pt.is_active) === 1;
+              const rowNumber = ((tgtPage - 1) * Number(meta.limit || 15)) + index + 1;
               return `
                 <tr class="hover:bg-slate-50 ${!isAct ? 'opacity-60 bg-red-50/30' : ''}">
+                  <td class="px-4 py-3 text-center font-semibold tabular-nums text-slate-700">${rowNumber}</td>
                   <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">${escapeHtml(pt.target_code)}</td>
                   <td class="px-4 py-3 text-xs font-semibold text-slate-800">${escapeHtml(pt.cob_name || pt.cob_code || '-')} <span class="text-[11px] text-slate-400">v${pt.version_no || 1}</span></td>
                   <td class="px-4 py-3 text-right font-mono text-xs tabular-nums">${fmtAmt(pt.premium)}</td>
@@ -7826,6 +8156,7 @@ async function renderTxnQueriesView(container) {
         <table class="min-w-full divide-y divide-gray-200 text-xs" id="txnClosedQueryTable">
           <thead class="bg-gray-50">
             <tr>
+              <th class="px-4 py-3 text-center font-medium text-gray-500 uppercase w-12">No.</th>
               <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Reg No.</th>
               <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Policy No.</th>
               <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Client</th>
@@ -7838,8 +8169,9 @@ async function renderTxnQueriesView(container) {
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200" id="txnClosedQueryBody">
-            ${closedQuotRecords.length === 0 ? `<tr><td colspan="9" class="px-4 py-6 text-center text-gray-400">No closed quotations recorded as production yet.</td></tr>` : closedQuotRecords.map((cq) => `
+            ${closedQuotRecords.length === 0 ? `<tr><td colspan="10" class="px-4 py-6 text-center text-gray-400">No closed quotations recorded as production yet.</td></tr>` : closedQuotRecords.map((cq, cqIndex) => `
               <tr class="hover:bg-slate-50 txn-closed-query-row" data-search="${escapeHtml(`${cq.reg_no} ${cq.policy_no || ''} ${cq.client_name || ''} ${cq.client_qq || ''} ${cq.cob_name || ''} ${cq.cob_code || ''} ${cq.dn_number || ''} ${cq.cn_number || ''}`).toLowerCase()}">
+                <td class="px-4 py-3 text-center text-xs text-slate-500 tabular-nums txn-closed-query-no">${cqIndex + 1}</td>
                 <td class="px-4 py-3 font-mono font-bold whitespace-nowrap">
                   <button type="button" data-closed-reg-id="${cq.id}" class="btn-closed-reg-history text-blue-800 hover:text-blue-600 hover:underline text-left font-mono font-bold" title="View Quotation Registration Form History">
                     <i class="fas fa-history mr-1 text-[10px] text-blue-500"></i>${escapeHtml(cq.reg_no)}
@@ -7858,7 +8190,7 @@ async function renderTxnQueriesView(container) {
                 </td>
               </tr>
             `).join('')}
-            <tr id="txnClosedQueryNoMatchRow" class="hidden"><td colspan="9" class="px-4 py-6 text-center text-gray-400">No matching Closed Quotations found.</td></tr>
+            <tr id="txnClosedQueryNoMatchRow" class="hidden"><td colspan="10" class="px-4 py-6 text-center text-gray-400">No matching Closed Quotations found.</td></tr>
           </tbody>
         </table>
       </div>
@@ -7999,6 +8331,8 @@ async function renderTxnQueriesView(container) {
     });
     matchedRows.forEach((tr, index) => {
       tr.style.display = index >= pageStart && index < pageEnd ? '' : 'none';
+      const numberCell = tr.querySelector('.txn-closed-query-no');
+      if (numberCell) numberCell.textContent = String(index + 1);
     });
 
     if (closedPageInfo) {
@@ -8042,6 +8376,9 @@ let pendingQuotationEditId = null;
 let pendingRenewalData = null;
 let renewalPlacementPage = 1;
 let renewalSchedulePage = 1;
+let renewalPlacementSearch = '';
+let renewalScheduleSearch = '';
+let closedPolicyPortfolioPage = 1;
 
 function resolveRenewalCode(endorsVal = '') {
   const raw = String(endorsVal ?? '').trim();
@@ -11383,22 +11720,29 @@ async function renderTxnRenewalQuotationView(container) {
     });
   }
 
-  const renewalPolicies = typeof filterAndSortRenewalSchedule === 'function'
-    ? filterAndSortRenewalSchedule(Array.from(renewalPolicyMap.values()))
-    : Array.from(renewalPolicyMap.values()).filter((pol) =>
-      String(pol.status || '').toLowerCase() === 'closed'
-      || String(pol.closing_status || '').toLowerCase() === 'closed'
-    ).sort((a, b) => String(a.expiry_date || '').localeCompare(String(b.expiry_date || '')));
+  const renewalPolicies = typeof getRenewalScheduleRows === 'function'
+    ? getRenewalScheduleRows(Array.from(renewalPolicyMap.values()), new Date(), 45)
+    : filterAndSortRenewalSchedule(Array.from(renewalPolicyMap.values())).filter((pol) =>
+      pol.days_until_due === null || pol.days_until_due >= 45
+    );
   const renewalPlacementCandidates = typeof getRenewalPlacementCandidates === 'function'
     ? getRenewalPlacementCandidates(Array.from(renewalPolicyMap.values()), new Date(), 45)
     : renewalPolicies.filter((pol) => pol.days_until_due !== null && pol.days_until_due < 45);
+  const placementSearch = renewalPlacementSearch.trim().toLowerCase();
+  const scheduleSearch = renewalScheduleSearch.trim().toLowerCase();
+  const filteredPlacementCandidates = renewalPlacementCandidates.filter((pol) =>
+    !placementSearch || `${pol.policy_number || ''} ${pol.customer_name || ''} ${pol.lob_name || pol.lob_code || ''} ${pol.expiry_date || ''} ${pol.status || ''} ${isLapsedRenewal(pol) ? 'Lapsed' : ''}`.toLowerCase().includes(placementSearch)
+  );
+  const filteredRenewalPolicies = renewalPolicies.filter((pol) =>
+    !scheduleSearch || `${pol.policy_number || ''} ${pol.customer_name || ''} ${pol.lob_name || pol.lob_code || ''} ${pol.expiry_date || ''} ${pol.status || ''}`.toLowerCase().includes(scheduleSearch)
+  );
   const renewalPageSize = 10;
-  const renewalPlacementTotalPages = Math.max(1, Math.ceil(renewalPlacementCandidates.length / renewalPageSize));
+  const renewalPlacementTotalPages = Math.max(1, Math.ceil(filteredPlacementCandidates.length / renewalPageSize));
   renewalPlacementPage = Math.min(renewalPlacementPage, renewalPlacementTotalPages);
-  const renewalPlacementPageRows = renewalPlacementCandidates.slice((renewalPlacementPage - 1) * renewalPageSize, renewalPlacementPage * renewalPageSize);
-  const renewalScheduleTotalPages = Math.max(1, Math.ceil(renewalPolicies.length / renewalPageSize));
+  const renewalPlacementPageRows = filteredPlacementCandidates.slice((renewalPlacementPage - 1) * renewalPageSize, renewalPlacementPage * renewalPageSize);
+  const renewalScheduleTotalPages = Math.max(1, Math.ceil(filteredRenewalPolicies.length / renewalPageSize));
   renewalSchedulePage = Math.min(renewalSchedulePage, renewalScheduleTotalPages);
-  const renewalSchedulePageRows = renewalPolicies.slice((renewalSchedulePage - 1) * renewalPageSize, renewalSchedulePage * renewalPageSize);
+  const renewalSchedulePageRows = filteredRenewalPolicies.slice((renewalSchedulePage - 1) * renewalPageSize, renewalSchedulePage * renewalPageSize);
   const approvedPlacements = placements.filter((p) => p.status === 'APPROVED');
   const insOptions = (lookups.insurers || []).map((i) => `<option value="${i.id}">${escapeHtml(i.name)}</option>`).join('');
 
@@ -11411,23 +11755,33 @@ async function renderTxnRenewalQuotationView(container) {
     <div class="bg-white rounded-lg shadow p-5 mb-6">
       <div class="flex flex-wrap justify-between items-center gap-2 border-b pb-3 mb-4">
         <h3 class="font-bold text-gray-800"><i class="fas fa-handshake mr-2 text-emerald-600"></i>Ajukan Insurance Placement (Single / Co-Insurance)</h3>
-        <span class="text-xs text-slate-500">Total insurer share must equal <strong>100.00%</strong></span>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs text-slate-500">Total insurer share must equal <strong>100.00%</strong></span>
+          <div class="relative">
+            <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+            <input type="text" id="renewalPlacementSearch" value="${escapeHtml(renewalPlacementSearch)}" class="form-input pl-8 py-1.5 text-xs w-64" placeholder="Search placement policies...">
+          </div>
+        </div>
       </div>
-      ${renewalPlacementCandidates.length > 0 ? `
+      ${filteredPlacementCandidates.length > 0 ? `
         <div class="table-responsive mb-4">
           <table class="min-w-full divide-y divide-gray-200 text-xs">
             <thead class="bg-gray-100">
               <tr>
+                <th class="px-4 py-3 text-center font-bold text-gray-700 uppercase w-12">No.</th>
                 <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase">Policy No.</th>
                 <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase">Insured</th>
-                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase">LoB</th>
+                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase">COB</th>
                 <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase">Expiry Date</th>
                 <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase">Ageing</th>
+                <th class="px-4 py-3 text-right font-bold text-gray-700 uppercase">Gross Premium</th>
+                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase">Status</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-200">
-              ${renewalPlacementPageRows.map((pol) => `
+              ${renewalPlacementPageRows.map((pol, index) => `
                 <tr class="bg-gray-50 hover:bg-gray-100">
+                  <td class="px-4 py-2.5 text-center text-xs text-slate-500 tabular-nums">${(renewalPlacementPage - 1) * renewalPageSize + index + 1}</td>
                   <td class="px-4 py-2.5 font-mono font-bold text-blue-900">
                     <button type="button" data-renewal-policy="${escapeHtml(pol.policy_number)}" data-renewal-source-id="${escapeHtml(pol.source_quotation_id || '')}" data-renewal-expiry="${escapeHtml(String(pol.expiry_date || '').slice(0, 10))}" class="btn-renewal-policy hover:underline">
                       ${escapeHtml(pol.policy_number)}
@@ -11436,8 +11790,17 @@ async function renderTxnRenewalQuotationView(container) {
                   <td class="px-4 py-2.5">${escapeHtml(pol.customer_name)}</td>
                   <td class="px-4 py-2.5">${escapeHtml(pol.lob_name || pol.lob_code || '-')}</td>
                   <td class="px-4 py-2.5 font-mono">${String(pol.expiry_date).slice(0, 10)}</td>
-                  <td class="px-4 py-2.5 font-mono font-semibold ${pol.days_until_due < 0 ? 'text-red-700' : 'text-amber-700'}">
-                    ${pol.days_until_due < 0 ? `${Math.abs(pol.days_until_due)} days overdue` : `${pol.days_until_due} days left`}
+                  <td class="px-4 py-2.5 font-mono font-semibold ${(typeof isLapsedRenewal === 'function' ? isLapsedRenewal(pol) : pol.days_until_due !== null && pol.days_until_due < 1) ? 'text-red-700' : 'text-amber-700'}">
+                    ${pol.days_until_due < 0 ? `${Math.abs(pol.days_until_due)} days overdue` : pol.days_until_due === 0 ? '0 days (Due Today)' : `${pol.days_until_due} days left`}
+                  </td>
+                  <td class="px-4 py-2.5 text-right font-mono tabular-nums">${formatCurrency(pol.gross_premium, pol.currency_code)}</td>
+                  <td class="px-4 py-2.5">
+                    ${(typeof isLapsedRenewal === 'function' ? isLapsedRenewal(pol) : pol.days_until_due !== null && pol.days_until_due < 1) ? `
+                      ${renderStatusBadge('Lapsed')}
+                      <button type="button" data-renewal-policy="${escapeHtml(pol.policy_number)}" data-renewal-source-id="${escapeHtml(pol.source_quotation_id || '')}" data-renewal-expiry="${escapeHtml(String(pol.expiry_date || '').slice(0, 10))}" class="btn-renewal-restore ml-1.5 inline-flex items-center px-2 py-1 rounded border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs font-semibold hover:bg-emerald-100">
+                        <i class="fas fa-undo mr-1"></i>Restore
+                      </button>
+                    ` : renderStatusBadge(pol.status)}
                   </td>
                 </tr>
               `).join('')}
@@ -11445,7 +11808,7 @@ async function renderTxnRenewalQuotationView(container) {
           </table>
         </div>
         <div class="px-4 py-3 border-t flex items-center justify-between gap-3 bg-slate-50 text-xs mb-4">
-          <span>Showing ${renewalPlacementCandidates.length === 0 ? 0 : (renewalPlacementPage - 1) * renewalPageSize + 1}-${Math.min(renewalPlacementPage * renewalPageSize, renewalPlacementCandidates.length)} of ${renewalPlacementCandidates.length} records</span>
+          <span>Showing ${filteredPlacementCandidates.length === 0 ? 0 : (renewalPlacementPage - 1) * renewalPageSize + 1}-${Math.min(renewalPlacementPage * renewalPageSize, filteredPlacementCandidates.length)} of ${filteredPlacementCandidates.length} records</span>
           <div class="flex items-center gap-2">
             <button type="button" id="renewalPlacementPrev" ${renewalPlacementPage <= 1 ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Previous</button>
             <span>Page ${renewalPlacementPage} of ${renewalPlacementTotalPages}</span>
@@ -11476,14 +11839,21 @@ async function renderTxnRenewalQuotationView(container) {
     </div>
 
     <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
-      <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-sync-alt mr-2 text-blue-600"></i>Policies & Renewal Schedule (Renewal Schedule)</h3></div>
+      <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
+        <h3 class="font-bold text-gray-800"><i class="fas fa-sync-alt mr-2 text-blue-600"></i>Policies & Renewal Schedule (Renewal Schedule)</h3>
+        <div class="relative">
+          <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+          <input type="text" id="renewalScheduleSearch" value="${escapeHtml(renewalScheduleSearch)}" class="form-input pl-8 py-1.5 text-xs w-64" placeholder="Search renewal policies...">
+        </div>
+      </div>
       <div class="table-responsive">
         <table class="min-w-full divide-y divide-gray-200 text-sm">
           <thead class="bg-gray-100">
             <tr>
+              <th class="px-4 py-3 text-center text-xs font-bold text-gray-700 uppercase w-12">No.</th>
               <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Policy No.</th>
               <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Insured</th>
-              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">LoB</th>
+              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">COB</th>
               <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Expiry Date</th>
               <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Ageing</th>
               <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Gross Premium</th>
@@ -11491,8 +11861,9 @@ async function renderTxnRenewalQuotationView(container) {
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200">
-            ${renewalSchedulePageRows.length === 0 ? `<tr><td colspan="7" class="px-4 py-6 text-center text-gray-400 text-xs">No closed policies recorded for renewal.</td></tr>` : renewalSchedulePageRows.map((pol) => `
+            ${renewalSchedulePageRows.length === 0 ? `<tr><td colspan="8" class="px-4 py-6 text-center text-gray-400 text-xs">No closed policies recorded for renewal.</td></tr>` : renewalSchedulePageRows.map((pol, index) => `
               <tr class="bg-gray-50 hover:bg-gray-100">
+                <td class="px-4 py-3 text-center text-xs text-slate-500 tabular-nums">${(renewalSchedulePage - 1) * renewalPageSize + index + 1}</td>
                 <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900">${escapeHtml(pol.policy_number)}</td>
                 <td class="px-4 py-3">${escapeHtml(pol.customer_name)}</td>
                 <td class="px-4 py-3 text-xs font-semibold">${escapeHtml(pol.lob_name || pol.lob_code || '-')}</td>
@@ -11508,7 +11879,7 @@ async function renderTxnRenewalQuotationView(container) {
         </table>
       </div>
       <div id="renewalSchedulePagination" class="px-4 py-3 border-t flex items-center justify-between gap-3 bg-slate-50 text-xs">
-        <span>Showing ${renewalPolicies.length === 0 ? 0 : (renewalSchedulePage - 1) * renewalPageSize + 1}-${Math.min(renewalSchedulePage * renewalPageSize, renewalPolicies.length)} of ${renewalPolicies.length} records</span>
+        <span>Showing ${filteredRenewalPolicies.length === 0 ? 0 : (renewalSchedulePage - 1) * renewalPageSize + 1}-${Math.min(renewalSchedulePage * renewalPageSize, filteredRenewalPolicies.length)} of ${filteredRenewalPolicies.length} records</span>
         <div class="flex items-center gap-2">
           <button type="button" id="renewalSchedulePrev" ${renewalSchedulePage <= 1 ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Previous</button>
           <span>Page ${renewalSchedulePage} of ${renewalScheduleTotalPages}</span>
@@ -11568,7 +11939,52 @@ async function renderTxnRenewalQuotationView(container) {
     }
   };
 
+  const renewalPlacementSearchInput = document.getElementById('renewalPlacementSearch');
+  if (renewalPlacementSearchInput) renewalPlacementSearchInput.oninput = async () => {
+    renewalPlacementSearch = renewalPlacementSearchInput.value;
+    renewalPlacementPage = 1;
+    await renderTxnRenewalQuotationView(container);
+    const restoredSearchInput = document.getElementById('renewalPlacementSearch');
+    if (restoredSearchInput) {
+      restoredSearchInput.focus();
+      const cursor = restoredSearchInput.value.length;
+      restoredSearchInput.setSelectionRange(cursor, cursor);
+    }
+  };
+
+  const renewalScheduleSearchInput = document.getElementById('renewalScheduleSearch');
+  if (renewalScheduleSearchInput) renewalScheduleSearchInput.oninput = async () => {
+    renewalScheduleSearch = renewalScheduleSearchInput.value;
+    renewalSchedulePage = 1;
+    await renderTxnRenewalQuotationView(container);
+    const restoredSearchInput = document.getElementById('renewalScheduleSearch');
+    if (restoredSearchInput) {
+      restoredSearchInput.focus();
+      const cursor = restoredSearchInput.value.length;
+      restoredSearchInput.setSelectionRange(cursor, cursor);
+    }
+  };
+
   document.querySelectorAll('.btn-renewal-policy').forEach((btn) => {
+    btn.onclick = async () => {
+      const policyNo = String(btn.dataset.renewalPolicy || '').trim();
+      const sourceId = String(btn.dataset.renewalSourceId || '').trim();
+      const sourceRecord = closedQuotRecords.find((rec) =>
+        String(rec.id) === sourceId
+        || String(rec.policy_no || '').trim().toUpperCase() === policyNo.toUpperCase()
+      ) || null;
+      pendingRenewalData = {
+        policyNo,
+        expiryDate: sourceRecord?.expiry_date || sourceRecord?.conversion_to || '',
+        sourceRecord,
+      };
+      activeView = 'quotations';
+      await renderUnderwritingShell();
+      await loadActiveView();
+    };
+  });
+
+  document.querySelectorAll('.btn-renewal-restore').forEach((btn) => {
     btn.onclick = async () => {
       const policyNo = String(btn.dataset.renewalPolicy || '').trim();
       const sourceId = String(btn.dataset.renewalSourceId || '').trim();
@@ -11630,7 +12046,7 @@ async function renderTxnClosedQuotationView(container) {
     </div>
     <div class="bg-white rounded-lg shadow overflow-hidden">
       <div class="table-responsive">
-        <table id="closedQuotationTable" class="closed-quotation-table min-w-[1680px] divide-y divide-gray-200 text-sm">
+        <table id="closedQuotationTable" class="closed-quotation-table min-w-[1920px] divide-y divide-gray-200 text-sm">
           <thead class="bg-gray-50">
             <tr>
               <th class="cq-col-no px-3 py-3 text-center text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">No.</th>
@@ -11663,9 +12079,15 @@ async function renderTxnClosedQuotationView(container) {
               return `
                 <tr class="hover:bg-slate-50">
                   <td class="cq-col-no px-3 py-3 text-center text-xs text-slate-500 tabular-nums whitespace-nowrap">${rowNumber}</td>
-                  <td class="cq-col-reg px-3 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">${escapeHtml(q.reg_no || '-')}</td>
-                  <td class="cq-col-policy px-3 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">${escapeHtml(q.policy_no)}</td>
-                  <td class="cq-col-client px-3 py-3 text-xs">${escapeHtml(q.client_name || q.customer_name)}</td>
+                  <td class="cq-col-reg px-3 py-3 font-mono text-xs font-bold text-blue-900">
+                    ${q.reg_no && String(q.reg_no).trim() !== '-' ? `
+                      <button type="button" data-close-query-reg="${escapeHtml(q.reg_no)}" class="btn-open-closed-reg-history text-blue-800 hover:text-blue-600 hover:underline" title="View Quotation Registration Form History (Read-Only)">
+                        ${escapeHtml(q.reg_no)}
+                      </button>
+                    ` : escapeHtml(q.reg_no || '-')}
+                  </td>
+                  <td class="cq-col-policy px-3 py-3 font-mono text-xs font-bold text-blue-900"><span class="cq-policy-value">${escapeHtml(q.policy_no || '-')}</span></td>
+                  <td class="cq-col-client px-3 py-3 text-xs"><span class="cq-client-value">${escapeHtml(q.client_name || q.customer_name || '-')}</span></td>
                   <td class="cq-col-date px-3 py-3 font-mono text-xs whitespace-nowrap">${q.inception_date ? String(q.inception_date).slice(0, 10) : '-'}</td>
                   <td class="cq-col-date px-3 py-3 font-mono text-xs whitespace-nowrap">${q.expiry_date ? String(q.expiry_date).slice(0, 10) : '-'}</td>
                   <td class="cq-col-money px-3 py-3 text-right font-mono text-xs tabular-nums whitespace-nowrap">${formatCurrency(q.tsi_amount, q.currency_code)}</td>
@@ -11703,6 +12125,15 @@ async function renderTxnClosedQuotationView(container) {
       await renderTxnClosedQuotationView(container);
     }
   };
+  document.querySelectorAll('.btn-open-closed-reg-history').forEach((btn) => {
+    btn.onclick = () => {
+      const regNo = String(btn.dataset.closeQueryReg || '').trim();
+      if (!regNo) return;
+      const rec = closedQuotRecords.find((x) => String(x.reg_no || '').trim() === regNo)
+        || closedRows.find((x) => String(x.reg_no || '').trim() === regNo);
+      if (rec) openQuotationFormHistoryModal(rec);
+    };
+  });
 }
 
 async function renderTxnDeletedQuotationView(container) {
@@ -12275,6 +12706,7 @@ async function bootModuleWorkspace() {
   try {
     const res = await apiRequest('/master/lookups');
     lookups = res.data;
+    companyName = String(lookups.company_name || 'IIBMS-HQ');
     renderUnderwritingShell();
     await loadActiveView();
   } catch {

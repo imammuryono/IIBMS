@@ -88,6 +88,10 @@ async function getAllLookups(companyId) {
     pool.query('SELECT id, insurer_code, name, branch_name, ojk_code, email, marketing_email, phone, address, is_active FROM insurance_companies WHERE company_id = ? AND is_active = 1 ORDER BY name', [companyId]),
     pool.query('SELECT id, customer_code, customer_type, category, name, identity_type, identity_no, npwp, address, city, province, postal_code, kyc_status FROM customers WHERE company_id = ? AND is_active = 1 ORDER BY name', [companyId]),
   ]);
+  const [[companyProfile]] = await pool.query(
+    'SELECT id, name FROM companies WHERE id = ? AND is_active = 1 LIMIT 1',
+    [companyId]
+  );
 
   let motorRiskItems = [];
   try {
@@ -133,6 +137,7 @@ async function getAllLookups(companyId) {
   }
 
   return {
+    company_name: String(companyProfile?.name || 'IIBMS-HQ'),
     lobs,
     sub_lobs: subLobs,
     coverages,
@@ -2250,6 +2255,149 @@ async function restoreOccupation(companyId, userId, id) {
   }
 }
 
+function validateConstructionClassPayload(payload) {
+  const code = String(payload.code || '').trim().toUpperCase();
+  const name = String(payload.name || '').trim();
+  const description = String(payload.description || '').trim();
+
+  if (!code) throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Construction Class Code is required.', [{ field: 'code' }]);
+  if (code.length > 20) throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Construction Class Code must not exceed 20 characters.', [{ field: 'code' }]);
+  if (name.length < 2) throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Construction Class Name must be at least 2 characters.', [{ field: 'name' }]);
+  if (description.length < 3) throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Construction Class Description is required.', [{ field: 'description' }]);
+
+  return { code: code.slice(0, 20), name: name.slice(0, 100), description: description.slice(0, 255) };
+}
+
+async function listConstructionClasses(companyId, { page = 1, limit = 15, search = '' }) {
+  const safeLimit = Math.min(Math.max(Number(limit) || 15, 1), 100);
+  const offset = (Math.max(Number(page) || 1, 1) - 1) * safeLimit;
+  const params = [companyId];
+  let where = 'WHERE company_id = ?';
+
+  if (search) {
+    where += ' AND (code LIKE ? OR name LIKE ? OR description LIKE ?)';
+    const q = `%${search}%`;
+    params.push(q, q, q);
+  }
+
+  const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total FROM construction_classes ${where}`, params);
+  const [rows] = await pool.query(
+    `SELECT id, company_id, code, name, description, is_active
+     FROM construction_classes ${where}
+     ORDER BY id ASC LIMIT ? OFFSET ?`,
+    [...params, safeLimit, offset]
+  );
+  const [[govStats]] = await pool.query(
+    `SELECT COUNT(*) AS total_all,
+            COALESCE(SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END), 0) AS total_active,
+            COALESCE(SUM(CASE WHEN is_active = 0 THEN 1 ELSE 0 END), 0) AS total_soft_deleted
+     FROM construction_classes WHERE company_id = ?`,
+    [companyId]
+  );
+  return {
+    rows,
+    meta: { page: Number(page) || 1, limit: safeLimit, total, governance: govStats, recent_versions: [] },
+  };
+}
+
+async function createConstructionClass(companyId, userId, payload) {
+  const clean = validateConstructionClassPayload(payload);
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [res] = await conn.query(
+      'INSERT INTO construction_classes (company_id, code, name, description, is_active) VALUES (?, ?, ?, ?, 1)',
+      [companyId, clean.code, clean.name, clean.description]
+    );
+    const created = { id: res.insertId, is_active: 1, ...clean };
+    await recordAudit(conn, {
+      companyId, userId, module: 'master', action: 'CREATE_CONSTRUCTION_CLASS',
+      entityType: 'construction_classes', entityId: res.insertId, transactionRef: clean.code, afterData: created,
+    });
+    await conn.commit();
+    return created;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+async function updateConstructionClass(companyId, userId, id, payload) {
+  const clean = validateConstructionClassPayload(payload);
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.query('SELECT * FROM construction_classes WHERE company_id = ? AND id = ? FOR UPDATE', [companyId, id]);
+    if (rows.length === 0) throw new AppError(404, 'ERR_NOT_FOUND', 'Construction Class not found.');
+    const existing = rows[0];
+    await conn.query(
+      'UPDATE construction_classes SET code = ?, name = ?, description = ? WHERE company_id = ? AND id = ?',
+      [clean.code, clean.name, clean.description, companyId, id]
+    );
+    const updated = { id: Number(id), is_active: existing.is_active, ...clean };
+    await recordAudit(conn, {
+      companyId, userId, module: 'master', action: 'UPDATE_CONSTRUCTION_CLASS',
+      entityType: 'construction_classes', entityId: Number(id), transactionRef: clean.code,
+      beforeData: { code: existing.code, name: existing.name, description: existing.description }, afterData: updated,
+    });
+    await conn.commit();
+    return updated;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+async function softDeleteConstructionClass(companyId, userId, id) {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.query('SELECT * FROM construction_classes WHERE company_id = ? AND id = ? FOR UPDATE', [companyId, id]);
+    if (rows.length === 0) throw new AppError(404, 'ERR_NOT_FOUND', 'Construction Class not found.');
+    const existing = rows[0];
+    await conn.query('UPDATE construction_classes SET is_active = 0 WHERE company_id = ? AND id = ?', [companyId, id]);
+    await recordAudit(conn, {
+      companyId, userId, module: 'master', action: 'SOFT_DELETE_CONSTRUCTION_CLASS',
+      entityType: 'construction_classes', entityId: Number(id), transactionRef: existing.code,
+      beforeData: { is_active: 1 }, afterData: { is_active: 0 },
+    });
+    await conn.commit();
+    return { id: Number(id), code: existing.code, is_active: 0 };
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+async function restoreConstructionClass(companyId, userId, id) {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.query('SELECT * FROM construction_classes WHERE company_id = ? AND id = ? FOR UPDATE', [companyId, id]);
+    if (rows.length === 0) throw new AppError(404, 'ERR_NOT_FOUND', 'Construction Class not found.');
+    const existing = rows[0];
+    await conn.query('UPDATE construction_classes SET is_active = 1 WHERE company_id = ? AND id = ?', [companyId, id]);
+    await recordAudit(conn, {
+      companyId, userId, module: 'master', action: 'RESTORE_CONSTRUCTION_CLASS',
+      entityType: 'construction_classes', entityId: Number(id), transactionRef: existing.code,
+      beforeData: { is_active: 0 }, afterData: { is_active: 1 },
+    });
+    await conn.commit();
+    return { id: Number(id), code: existing.code, is_active: 1 };
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
 
 // ==================== COVERAGE MANAGEMENT (TYPE -> COB -> SUB COB -> COVERAGE) ====================
 function validateCoveragePayload(payload) {
@@ -3228,6 +3376,12 @@ module.exports = {
   updateOccupation,
   softDeleteOccupation,
   restoreOccupation,
+  validateConstructionClassPayload,
+  listConstructionClasses,
+  createConstructionClass,
+  updateConstructionClass,
+  softDeleteConstructionClass,
+  restoreConstructionClass,
   validateCurrencyPayload,
   listCurrencies,
   createCurrency,

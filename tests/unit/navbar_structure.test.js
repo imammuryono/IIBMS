@@ -14,7 +14,7 @@ test('TOP_MENUS matches all 8 top-level menus and submenus from menu NavBar.txt'
     'File', 'Sign In', 'Sign Out',
     'Master', 'Company Profile', 'Partners and Customers', 'Partners - Insurance Companies',
     'Class of Business & Sub Class of Business', 'Vehicle Brands & Type',
-    'Currency', 'Occupations', 'Class Constructions', 'Coverage', 'Object Group', 'Commissions', 'Production Target',
+    'Currency', 'Occupations', 'Construction Classes', 'Coverage', 'Object Group', 'Commissions', 'Production Target',
     'Transactions', 'Queries', 'Registration Quotation', 'Renewal Quotation', 'Endorsement',
     'Closed Quotation', 'Deleted Quotation', 'Rollback', 'invoice',
     'Report', 'Monthly Production', 'Year To date Production', 'Source Business Production',

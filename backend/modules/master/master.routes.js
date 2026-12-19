@@ -101,6 +101,13 @@ router.put('/occupations/:id', requirePermission('master.manage'), controller.pu
 router.patch('/occupations/:id/soft-delete', requirePermission('master.manage'), controller.deleteOccupation);
 router.patch('/occupations/:id/restore', requirePermission('master.manage'), controller.restoreOccupation);
 
+// Construction Class Management
+router.get('/construction-classes', requirePermission('master.view'), controller.getConstructionClasses);
+router.post('/construction-classes', requirePermission('master.manage'), controller.postConstructionClass);
+router.put('/construction-classes/:id', requirePermission('master.manage'), controller.putConstructionClass);
+router.patch('/construction-classes/:id/soft-delete', requirePermission('master.manage'), controller.deleteConstructionClass);
+router.patch('/construction-classes/:id/restore', requirePermission('master.manage'), controller.restoreConstructionClass);
+
 // Admin Overview
 router.get('/admin-overview', requirePermission('master.view'), controller.getAdminOverview);
 
