@@ -19,9 +19,10 @@ function sendSuccess(res, { statusCode = 200, message = 'OK', data = null, meta 
 }
 
 function sendError(res, err) {
+  console.error('[IIBMS_SEND_ERROR]', err);
   const statusCode = err.statusCode || 500;
   const code = err.code || 'ERR_INTERNAL_SERVER';
-  const message = statusCode === 500 ? 'Terjadi kesalahan internal pada server.' : err.message;
+  const message = err.message || 'Terjadi kesalahan internal pada server.';
   return res.status(statusCode).json({
     success: false,
     error: {
