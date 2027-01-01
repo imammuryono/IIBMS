@@ -21,7 +21,11 @@ app.use(helmet({
 app.use(cors());
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true }));
-app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 300 }));
+app.use(rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  validate: { xForwardedForHeader: false },
+}));
 
 app.use((req, res, next) => {
   res.locals.requestId = uuidv4();
