@@ -13,6 +13,7 @@ const underwritingRoutes = require('./modules/underwriting/underwriting.routes')
 const auditRoutes = require('./modules/audit/audit.routes');
 
 const app = express();
+app.set('trust proxy', 1);
 
 app.use(helmet({
   contentSecurityPolicy: false,
