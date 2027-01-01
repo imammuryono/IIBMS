@@ -12,6 +12,7 @@ const pool = mysql.createPool({
   multipleStatements: true,
   decimalNumbers: false,
   timezone: '+07:00',
+  ssl: process.env.DB_SSL === 'true' ? { minVersion: 'TLSv1.2', rejectUnauthorized: true } : undefined,
 });
 
 module.exports = pool;
