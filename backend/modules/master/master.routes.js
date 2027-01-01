@@ -1,3 +1,4 @@
+const { buildDocumentSignatureBundle, verifyDocumentSignature } = require('../../utils/document_security');
 const quotationSlipService = require('../underwriting/quotation_slip.service');
 const express = require('express');
 const { authenticate } = require('../../middleware/auth');
@@ -110,6 +111,10 @@ router.patch('/construction-classes/:id/restore', requirePermission('master.mana
 
 // Admin Overview
 router.get('/admin-overview', requirePermission('master.view'), controller.getAdminOverview);
+router.post('/admin/users', requirePermission('master.manage'), controller.postAdminUser);
+router.put('/admin/users/:id', requirePermission('master.manage'), controller.putAdminUser);
+router.patch('/admin/users/:id/status', requirePermission('master.manage'), controller.patchAdminUserStatus);
+router.put('/admin/users/:id/access', requirePermission('master.manage'), controller.putAdminUserAccess);
 
 
 // GIBSYSNET 8-Tab Quotation Records & Motor Quotation Slip API
@@ -131,9 +136,19 @@ router.put('/quotation-records/:id', requirePermission('uw.create'), async (req,
     return res.json({ success: true, message: 'Quotation berhasil diperbarui', data });
   } catch (err) { return next(err); }
 });
+router.post('/quotation-records/initiate-renewal', requirePermission('uw.create'), async (req, res, next) => {
+  try {
+    const data = await quotationSlipService.initiateRenewalDraft(req.user.company_id, req.user.id, req.body || {});
+    return res.status(data.already_exists ? 200 : 201).json({
+      success: true,
+      message: data.already_exists ? 'Existing renewal draft loaded.' : 'Renewal draft quotation created.',
+      data,
+    });
+  } catch (err) { return next(err); }
+});
 router.patch('/quotation-records/:id/soft-delete', requirePermission('uw.create'), async (req, res, next) => {
   try {
-    const data = await quotationSlipService.softDeleteQuotationRecord(req.user.company_id, req.user.id, req.params.id);
+    const data = await quotationSlipService.softDeleteQuotationRecord(req.user.company_id, req.user.id, req.params.id, req.body?.reason);
     return res.json({ success: true, message: 'Quotation berhasil dinonaktifkan (soft delete)', data });
   } catch (err) { return next(err); }
 });
@@ -161,5 +176,35 @@ router.post('/quotation-billing-notes/:id/print', requirePermission('master.view
     return res.json({ success: true, message: data.is_reprint ? 'Billing note reprinted' : 'Billing note printed', data });
   } catch (err) { return next(err); }
 });
+
+
+// ==================== DOCUMENT AUTHORIZED SIGNATURE QR & VERIFICATION (v2.16) ====================
+router.post('/document-signature', requirePermission('master.view'), async (req, res, next) => {
+  try {
+    const bundle = buildDocumentSignatureBundle(req.body || {});
+    res.json({
+      success: true,
+      data: {
+        doc_type: bundle.doc_type,
+        security_code: bundle.security_code,
+        qr_data_url: bundle.qr_data_url,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/verify-document-signature', requirePermission('master.view'), async (req, res, next) => {
+  try {
+    const result = verifyDocumentSignature(req.query || {}, req.query?.code || '');
+    res.json({ success: true, data: result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const { registerDefaultQuotationRoutes } = require('./default_quotation.routes');
+registerDefaultQuotationRoutes(router);
 
 module.exports = router;

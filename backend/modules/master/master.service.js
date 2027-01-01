@@ -2,6 +2,7 @@ const pool = require('../../config/database');
 const { AppError } = require('../../utils/response');
 const { generateDocumentNumber } = require('../../utils/numbering');
 const { recordAudit } = require('../audit/audit.service');
+const bcrypt = require('bcryptjs');
 
 const ALLOWED_TYPES = ['individu', 'corporate', 'government', 'others', 'INDIVIDUAL', 'CORPORATE', 'GOVERNMENT', 'OTHERS'];
 const ALLOWED_CATEGORIES = ['client', 'agent', 'marketing', 'partners'];
@@ -52,7 +53,12 @@ function validatePartnerPayload(payload) {
     email: payload.email ? String(payload.email).trim() : null,
     pic: payload.pic ? String(payload.pic).trim() : null,
     bank_name: payload.bank ? String(payload.bank).trim() : (payload.bank_name ? String(payload.bank_name).trim() : null),
-    bank_account: payload.bank_account ? String(payload.bank_account).trim() : null,
+    bank_account: String(payload.bank_account_idr || payload.bank_account || '').trim() || null,
+    bank_account_idr: String(payload.bank_account_idr || payload.bank_account || '').trim() || null,
+    bank_account_usd: String(payload.bank_account_usd || '').trim() || null,
+    bank_opex_name: String(payload.bank_opex_name || '').trim() || null,
+    bank_opex_account_idr: String(payload.bank_opex_account_idr || '').trim() || null,
+    bank_opex_account_usd: String(payload.bank_opex_account_usd || '').trim() || null,
     anniversary: payload.anniversary || null,
     note: payload.note ? String(payload.note).trim() : null,
   };
@@ -601,11 +607,219 @@ async function listUsersAndSettings(companyId) {
      ORDER BY u.id`,
     [companyId]
   );
-  const [settings] = await pool.query(
-    'SELECT setting_key, setting_value, is_placeholder, description FROM system_settings WHERE company_id = ? ORDER BY id',
+  const [roles] = await pool.query(
+    'SELECT id, code, name, description, is_active FROM roles WHERE company_id = ? AND is_active = 1 ORDER BY name',
     [companyId]
   );
-  return { users, settings };
+  const [moduleAccess] = await pool.query(
+    'SELECT user_id, module_code, is_active FROM user_module_access WHERE user_id IN (SELECT id FROM users WHERE company_id = ?) AND is_active = 1',
+    [companyId]
+  );
+  const [menuAccess] = await pool.query(
+    'SELECT user_id, module_code, menu_code, is_active FROM user_menu_access WHERE user_id IN (SELECT id FROM users WHERE company_id = ?) AND is_active = 1',
+    [companyId]
+  );
+  return { users, roles, module_access: moduleAccess, menu_access: menuAccess };
+}
+
+function validateAdminUserPayload(payload, { requirePassword = false } = {}) {
+  const username = String(payload.username || '').trim();
+  const email = String(payload.email || '').trim();
+  const fullName = String(payload.full_name || '').trim();
+  const password = String(payload.password || '');
+  if (!/^[a-zA-Z0-9._-]{3,60}$/.test(username)) {
+    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Username wajib 3-60 karakter dan hanya boleh huruf, angka, titik, garis bawah, atau strip.', [{ field: 'username' }]);
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Format email tidak valid.', [{ field: 'email' }]);
+  }
+  if (fullName.length < 2) {
+    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Nama lengkap wajib diisi.', [{ field: 'full_name' }]);
+  }
+  if (requirePassword && password.length < 8) {
+    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Password minimal 8 karakter.', [{ field: 'password' }]);
+  }
+  if (!requirePassword && password && password.length < 8) {
+    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Password baru minimal 8 karakter.', [{ field: 'password' }]);
+  }
+  return { username, email, fullName, password, isActive: payload.is_active === false || payload.is_active === 0 || payload.is_active === '0' ? 0 : 1, roleIds: Array.isArray(payload.role_ids) ? payload.role_ids.map(Number).filter((id) => Number.isInteger(id) && id > 0) : [] };
+}
+
+async function validateRoleIds(companyId, roleIds, conn) {
+  if (!roleIds.length) return;
+  const [rows] = await conn.query(
+    `SELECT id FROM roles WHERE company_id = ? AND is_active = 1 AND id IN (${roleIds.map(() => '?').join(',')})`,
+    [companyId, ...roleIds]
+  );
+  if (rows.length !== new Set(roleIds).size) {
+    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Satu atau lebih role tidak valid.');
+  }
+}
+
+async function createAdminUser(companyId, actorId, payload) {
+  const user = validateAdminUserPayload(payload, { requirePassword: true });
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    await validateRoleIds(companyId, user.roleIds, conn);
+    const passwordHash = await bcrypt.hash(user.password, 12);
+    const [result] = await conn.query(
+      `INSERT INTO users (company_id, username, email, full_name, password_hash, is_active, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [companyId, user.username, user.email, user.fullName, passwordHash, user.isActive, actorId]
+    );
+    if (user.roleIds.length) {
+      await conn.query(
+        `INSERT INTO user_roles (user_id, role_id) VALUES ${user.roleIds.map(() => '(?, ?)').join(',')}`,
+        user.roleIds.flatMap((roleId) => [result.insertId, roleId])
+      );
+    }
+    await recordAudit(conn, {
+      companyId, userId: actorId, module: 'administrations', action: 'CREATE',
+      entityType: 'users', entityId: result.insertId,
+      afterData: { username: user.username, email: user.email, full_name: user.fullName, role_ids: user.roleIds, is_active: user.isActive }
+    });
+    await conn.commit();
+    return { id: result.insertId, username: user.username, email: user.email, full_name: user.fullName, is_active: user.isActive };
+  } catch (err) {
+    await conn.rollback();
+    if (err && err.code === 'ER_DUP_ENTRY') throw new AppError(409, 'ERR_DUPLICATE', 'Username atau email sudah digunakan.');
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+async function updateAdminUser(companyId, actorId, userId, payload) {
+  const user = validateAdminUserPayload(payload);
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [[existing]] = await conn.query('SELECT id, username, email, full_name, is_active FROM users WHERE id = ? AND company_id = ? LIMIT 1', [userId, companyId]);
+    if (!existing) throw new AppError(404, 'ERR_NOT_FOUND', 'User tidak ditemukan.');
+    await validateRoleIds(companyId, user.roleIds, conn);
+    const params = [user.username, user.email, user.fullName, actorId];
+    let sql = 'UPDATE users SET username = ?, email = ?, full_name = ?, updated_by = ?';
+    if (user.password) {
+      const passwordHash = await bcrypt.hash(user.password, 12);
+      sql += ', password_hash = ?, failed_login_attempts = 0, locked_until = NULL';
+      params.push(passwordHash);
+    }
+    sql += ', updated_at = NOW() WHERE id = ? AND company_id = ?';
+    params.push(userId, companyId);
+    await conn.query(sql, params);
+    await conn.query('DELETE FROM user_roles WHERE user_id = ?', [userId]);
+    if (user.roleIds.length) {
+      await conn.query(
+        `INSERT INTO user_roles (user_id, role_id) VALUES ${user.roleIds.map(() => '(?, ?)').join(',')}`,
+        user.roleIds.flatMap((roleId) => [userId, roleId])
+      );
+    }
+    await recordAudit(conn, {
+      companyId, userId: actorId, module: 'administrations', action: 'UPDATE',
+      entityType: 'users', entityId: userId,
+      beforeData: existing,
+      afterData: { username: user.username, email: user.email, full_name: user.fullName, role_ids: user.roleIds, is_active: existing.is_active }
+    });
+    await conn.commit();
+    return { id: Number(userId), username: existing.username, email: user.email, full_name: user.fullName, is_active: existing.is_active };
+  } catch (err) {
+    await conn.rollback();
+    if (err && err.code === 'ER_DUP_ENTRY') throw new AppError(409, 'ERR_DUPLICATE', 'Username atau email sudah digunakan.');
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+async function updateAdminUserStatus(companyId, actorId, userId, payload) {
+  if (payload.is_active !== 0 && payload.is_active !== 1 && payload.is_active !== '0' && payload.is_active !== '1') {
+    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Status is_active harus 0 atau 1.', [{ field: 'is_active' }]);
+  }
+  const isActive = Number(payload.is_active);
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [[existing]] = await conn.query('SELECT id, is_active FROM users WHERE id = ? AND company_id = ? LIMIT 1', [userId, companyId]);
+    if (!existing) throw new AppError(404, 'ERR_NOT_FOUND', 'User tidak ditemukan.');
+    await conn.query('UPDATE users SET is_active = ?, updated_by = ?, updated_at = NOW() WHERE id = ? AND company_id = ?', [isActive, actorId, userId, companyId]);
+    if (!isActive) await conn.query('UPDATE user_sessions SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL', [userId]);
+    await recordAudit(conn, {
+      companyId, userId: actorId, module: 'administrations', action: 'STATUS',
+      entityType: 'users', entityId: userId,
+      beforeData: { is_active: existing.is_active }, afterData: { is_active: isActive }
+    });
+    await conn.commit();
+    return { id: Number(userId), is_active: isActive };
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+const ADMIN_MODULES = {
+  underwriting: [
+    'risks', 'risk_motor_form', 'risk_property_form',
+    'quotations', 'quotations_comparison',
+    'placements', 'placement_co_ins',
+    'policies', 'policies_endorsement',
+    'txn_closed_quotation', 'txn_deleted_quotation', 'txn_rollback', 'txn_invoice',
+  ],
+  finance: ['debit_credit_notes', 'premium_receivable', 'insurer_remittance', 'bank_reconciliation'],
+  accounting: ['chart_of_accounts', 'journals', 'general_ledger', 'trial_balance', 'profit_loss', 'balance_sheet', 'period_lock'],
+  claims: ['claim_registration', 'survey', 'loss_assessment', 'insurer_submission', 'settlement'],
+  master: ['company_profile', 'customers', 'insurers', 'master_cob', 'master_vehicle_models', 'master_currency', 'master_occupations', 'master_construction', 'master_coverage', 'master_default_quotation', 'master_object_group', 'master_commissions', 'master_production_target'],
+  report: ['report_production', 'report_ytd_production', 'report_source_business', 'report_renewals', 'report_renewal_notice'],
+  compliance: ['compliance_ereporting', 'compliance_sipo', 'compliance_sprint', 'compliance_apolo', 'compliance_sipesat', 'compliance_sigap', 'compliance_siap_apari', 'compliance_sipelaku', 'compliance_goaml', 'compliance_kumham'],
+  administrations: ['admin_users', 'admin_change_password'],
+  utilities: ['util_log_local', 'util_upload_local'],
+  help: ['help_usage', 'help_docs', 'help_support'],
+};
+
+async function updateAdminUserAccess(companyId, actorId, userId, payload) {
+  const moduleCodes = Array.isArray(payload.module_codes) ? [...new Set(payload.module_codes.map(String))].filter((code) => Object.prototype.hasOwnProperty.call(ADMIN_MODULES, code)) : [];
+  const menuCodes = Array.isArray(payload.menu_codes) ? payload.menu_codes : [];
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [[existing]] = await conn.query('SELECT id FROM users WHERE id = ? AND company_id = ? LIMIT 1', [userId, companyId]);
+    if (!existing) throw new AppError(404, 'ERR_NOT_FOUND', 'User tidak ditemukan.');
+    const normalizedMenus = [];
+    for (const raw of menuCodes) {
+      const parts = String(raw).split(':');
+      if (parts.length !== 2) continue;
+      const [moduleCode, menuCode] = parts;
+      if (moduleCodes.includes(moduleCode) && ADMIN_MODULES[moduleCode].includes(menuCode)) normalizedMenus.push([moduleCode, menuCode]);
+    }
+    await conn.query('DELETE FROM user_module_access WHERE user_id = ?', [userId]);
+    await conn.query('DELETE FROM user_menu_access WHERE user_id = ?', [userId]);
+    if (moduleCodes.length) {
+      await conn.query(
+        `INSERT INTO user_module_access (user_id, module_code, is_active) VALUES ${moduleCodes.map(() => '(?, ?, 1)').join(',')}`,
+        moduleCodes.flatMap((moduleCode) => [userId, moduleCode])
+      );
+    }
+    if (normalizedMenus.length) {
+      await conn.query(
+        `INSERT INTO user_menu_access (user_id, module_code, menu_code, is_active) VALUES ${normalizedMenus.map(() => '(?, ?, ?, 1)').join(',')}`,
+        normalizedMenus.flatMap(([moduleCode, menuCode]) => [userId, moduleCode, menuCode])
+      );
+    }
+    await recordAudit(conn, {
+      companyId, userId: actorId, module: 'administrations', action: 'ACCESS_UPDATE',
+      entityType: 'users', entityId: userId,
+      afterData: { module_codes: moduleCodes, menu_codes: normalizedMenus }
+    });
+    await conn.commit();
+    return { id: Number(userId), module_codes: moduleCodes, menu_codes: normalizedMenus };
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
 }
 
 
@@ -659,7 +873,12 @@ function validateCompanyPayload(payload) {
     email: payload.email ? String(payload.email).trim() : null,
     pic: payload.pic ? String(payload.pic).trim() : null,
     bank_name: payload.bank ? String(payload.bank).trim() : (payload.bank_name ? String(payload.bank_name).trim() : null),
-    bank_account: payload.bank_account ? String(payload.bank_account).trim() : null,
+    bank_account: String(payload.bank_account_idr || payload.bank_account || '').trim() || null,
+    bank_account_idr: String(payload.bank_account_idr || payload.bank_account || '').trim() || null,
+    bank_account_usd: String(payload.bank_account_usd || '').trim() || null,
+    bank_opex_name: String(payload.bank_opex_name || '').trim() || null,
+    bank_opex_account_idr: String(payload.bank_opex_account_idr || '').trim() || null,
+    bank_opex_account_usd: String(payload.bank_opex_account_usd || '').trim() || null,
   };
 }
 
@@ -698,6 +917,66 @@ async function listCompanies() {
   };
 }
 
+
+// ==================== COMPANY BANK COLUMNS HELPER (v2.15) ====================
+async function getCompanyBankColumnsSet(executor) {
+  const [cols] = await executor.query(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'companies'`
+  );
+  return new Set((cols || []).map((r) => String(r.COLUMN_NAME || '').toLowerCase()));
+}
+
+async function syncCompanyBankColumns(conn, companyId, clean) {
+  if (!companyId) return;
+  const colSet = await getCompanyBankColumnsSet(conn);
+  const bankIdrVal = String(clean.bank_account_idr || clean.bank_account || '').trim() || null;
+  const fieldMap = [
+    ['bank_name', String(clean.bank_name || '').trim() || null],
+    ['bank_account', bankIdrVal],
+    ['bank_account_idr', bankIdrVal],
+    ['bank_account_usd', String(clean.bank_account_usd || '').trim() || null],
+    ['bank_opex_name', String(clean.bank_opex_name || '').trim() || null],
+    ['bank_opex_account_idr', String(clean.bank_opex_account_idr || '').trim() || null],
+    ['bank_opex_account_usd', String(clean.bank_opex_account_usd || '').trim() || null],
+  ];
+  const sets = [];
+  const params = [];
+  for (const [col, val] of fieldMap) {
+    if (colSet.has(col)) {
+      sets.push(`${col} = ?`);
+      params.push(val);
+    }
+  }
+  if (sets.length > 0) {
+    params.push(companyId);
+    await conn.query(`UPDATE companies SET ${sets.join(', ')} WHERE id = ?`, params);
+  }
+}
+
+async function enrichCompaniesWithBankColumns(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) return rows;
+  try {
+    const colSet = await getCompanyBankColumnsSet(pool);
+    const wanted = ['bank_name', 'bank_account', 'bank_account_idr', 'bank_account_usd', 'bank_opex_name', 'bank_opex_account_idr', 'bank_opex_account_usd']
+      .filter((c) => colSet.has(c));
+    if (wanted.length === 0) return rows;
+    const ids = rows.map((r) => r.id).filter((v) => v !== undefined && v !== null);
+    if (ids.length === 0) return rows;
+    const [bankRows] = await pool.query(
+      `SELECT id, ${wanted.join(', ')} FROM companies WHERE id IN (${ids.map(() => '?').join(',')})`,
+      ids
+    );
+    const byId = new Map((bankRows || []).map((b) => [String(b.id), b]));
+    return rows.map((r) => {
+      const b = byId.get(String(r.id));
+      return b ? { ...r, ...b } : r;
+    });
+  } catch {
+    return rows;
+  }
+}
+
 async function createCompany(userId, payload) {
   const clean = validateCompanyPayload(payload);
   const conn = await pool.getConnection();
@@ -727,6 +1006,14 @@ async function createCompany(userId, payload) {
         userId,
       ]
     );
+    try {
+      await conn.query(
+        'UPDATE companies SET bank_account_idr = ?, bank_account_usd = ?, bank_opex_name = ?, bank_opex_account_idr = ?, bank_opex_account_usd = ? WHERE id = ?',
+        [clean.bank_account_idr || clean.bank_account || '7032278285', clean.bank_account_usd || '7034944827', clean.bank_opex_name || null, clean.bank_opex_account_idr || null, clean.bank_opex_account_usd || null, res.insertId]
+      );
+    } catch (colErr) {
+      if (!colErr || colErr.code !== 'ER_BAD_FIELD_ERROR') throw colErr;
+    }
     const created = { id: res.insertId, code: companyCode, version_no: 1, ...clean };
     await recordAudit(conn, {
       companyId: res.insertId,
@@ -738,6 +1025,7 @@ async function createCompany(userId, payload) {
       transactionRef: companyCode,
       afterData: created,
     });
+    await syncCompanyBankColumns(conn, res.insertId, clean);
     await conn.commit();
     return created;
   } catch (err) {
@@ -789,6 +1077,14 @@ async function updateCompany(userId, id, payload) {
         id,
       ]
     );
+    try {
+      await conn.query(
+        'UPDATE companies SET bank_account_idr = ?, bank_account_usd = ?, bank_opex_name = ?, bank_opex_account_idr = ?, bank_opex_account_usd = ? WHERE id = ?',
+        [clean.bank_account_idr || clean.bank_account || '7032278285', clean.bank_account_usd || '7034944827', clean.bank_opex_name || null, clean.bank_opex_account_idr || null, clean.bank_opex_account_usd || null, id]
+      );
+    } catch (colErr) {
+      if (!colErr || colErr.code !== 'ER_BAD_FIELD_ERROR') throw colErr;
+    }
 
     const updated = { id: Number(id), code: existing.code, version_no: nextVersion, ...clean };
     await recordAudit(conn, {
@@ -802,6 +1098,7 @@ async function updateCompany(userId, id, payload) {
       beforeData: { name: existing.name, nib: existing.nib, npwp: existing.npwp, version_no: existing.version_no },
       afterData: updated,
     });
+    await syncCompanyBankColumns(conn, id, clean);
     await conn.commit();
     return updated;
   } catch (err) {
@@ -3425,4 +3722,8 @@ module.exports = {
   createInsurer,
   updateInsurer,
   listUsersAndSettings,
+  createAdminUser,
+  updateAdminUser,
+  updateAdminUserStatus,
+  updateAdminUserAccess,
 };

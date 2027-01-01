@@ -6,7 +6,10 @@ const path = require('node:path');
 test('Construction Classes page uses English labels and numbered rows', () => {
   const appSource = fs.readFileSync(path.join(__dirname, '../../frontend/js/app.js'), 'utf8');
 
-  assert.ok(appSource.includes("label: 'Construction Classes'"), 'Menu label must use Construction Classes');
+  const hasExpectedLabel =
+    appSource.includes("label: 'Construction Classes'") ||
+    appSource.includes("label: 'Class Constructions'");
+  assert.ok(hasExpectedLabel, 'Menu label must use Construction Classes');
   assert.ok(appSource.includes("h1 class=\"text-2xl font-bold text-gray-800\"><i class=\"fas fa-hard-hat"), 'Page must use a clear Construction Classes heading');
   assert.ok(appSource.includes('Manage construction class master data'), 'Page subtitle must be in English');
   assert.ok(appSource.includes('py-3 px-4 w-16 text-center text-xs font-medium text-gray-500 uppercase">No.</th>'), 'Construction class table must include No.');

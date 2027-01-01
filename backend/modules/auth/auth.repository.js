@@ -38,6 +38,21 @@ async function getUserRolesAndPermissions(userId) {
   };
 }
 
+async function getUserModuleMenuAccess(userId) {
+  const [modules] = await pool.query(
+    'SELECT module_code FROM user_module_access WHERE user_id = ? AND is_active = 1',
+    [userId]
+  );
+  const [menus] = await pool.query(
+    'SELECT module_code, menu_code FROM user_menu_access WHERE user_id = ? AND is_active = 1',
+    [userId]
+  );
+  return {
+    modules: modules.map((row) => row.module_code),
+    menus: menus.map((row) => `${row.module_code}:${row.menu_code}`),
+  };
+}
+
 async function incrementFailedLogin(userId, attempts, lockUntil) {
   await pool.query(
     'UPDATE users SET failed_login_attempts = ?, locked_until = ? WHERE id = ?',
@@ -75,4 +90,5 @@ module.exports = {
   resetLoginSuccess,
   createSession,
   revokeUserSessions,
+  getUserModuleMenuAccess,
 };

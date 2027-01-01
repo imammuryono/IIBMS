@@ -24,6 +24,9 @@ router.post('/placements/:id/approve', requirePermission('uw.approve'), controll
 router.get('/policies', requirePermission('master.view'), controller.getPolicies);
 router.post('/policies', requirePermission('uw.create'), controller.postPolicy);
 router.post('/policies/:id/endorsements', requirePermission('uw.create'), controller.postEndorsement);
+router.post('/quotation-records/:id/endorsements', requirePermission('uw.create'), controller.postQuotationEndorsement);
+router.put('/endorsements/:id', requirePermission('uw.create'), controller.putEndorsement);
+router.post('/endorsements/:id/close', requirePermission('uw.create'), controller.postCloseEndorsement);
 
 router.post('/documents/upload', requirePermission('uw.create'), uploadMiddleware.single('file'), controller.uploadDocument);
 router.get('/documents/:id/download', requirePermission('master.view'), controller.downloadDocument);

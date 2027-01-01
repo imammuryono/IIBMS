@@ -19,7 +19,7 @@ test('All printouts apply header_kiri.png, header_kanan.png, footer_kanan.png an
   assert.ok(code.includes('assets/header_kiri.png'));
   assert.ok(code.includes('assets/header_kanan.png'));
   assert.ok(code.includes('assets/footer_kanan.png'));
-  assert.ok(code.includes('font-size:8px;'));
+  assert.ok(code.includes('font-size:6px;'));
   assert.ok(code.includes('buildPrintFooterHtml(reprintRemarkText)'));
 });
 

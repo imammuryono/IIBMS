@@ -1,0 +1,8 @@
+ backend/modules/auth/auth.repository.js     |  16 +
+ backend/modules/auth/auth.service.js        |   8 +-
+ backend/modules/master/master.controller.js |  40 +++
+ backend/modules/master/master.routes.js     |   4 +
+ backend/modules/master/master.service.js    | 219 ++++++++++++-
+ frontend/js/app.js                          | 479 ++++++++++++++++++++++++----
+ tests/unit/navbar_structure.test.js         |   8 +-
+ 7 files changed, 698 insertions(+), 76 deletions(-)

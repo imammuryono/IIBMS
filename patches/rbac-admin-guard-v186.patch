@@ -1,0 +1,31 @@
+diff --git a/backend/modules/master/master.service.js b/backend/modules/master/master.service.js
+--- a/backend/modules/master/master.service.js
++++ b/backend/modules/master/master.service.js
+@@ -713,12 +713,12 @@ async function updateAdminUser(companyId, actorId, userId, payload) {
+     await recordAudit(conn, {
+       companyId, userId: actorId, module: 'administrations', action: 'UPDATE',
+       entityType: 'users', entityId: userId,
+       beforeData: existing,
+-      afterData: { username: user.username, email: user.email, full_name: user.fullName, role_ids: user.roleIds, is_active: existing.is_active }
++      afterData: { username: user.username, email: user.email, full_name: user.fullName, role_ids: user.roleIds, is_active: existing.is_active }
+     });
+     await conn.commit();
+-    return { id: Number(userId), username: existing.username, email: user.email, full_name: user.fullName, is_active: existing.is_active };
++    return { id: Number(userId), username: user.username, email: user.email, full_name: user.fullName, is_active: existing.is_active };
+   } catch (err) {
+@@ -731,6 +731,9 @@ async function updateAdminUserStatus(companyId, actorId, userId, payload) {
+   if (payload.is_active !== 0 && payload.is_active !== 1 && payload.is_active !== '0' && payload.is_active !== '1') {
+     throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Status is_active harus 0 atau 1.', [{ field: 'is_active' }]);
+   }
+   const isActive = Number(payload.is_active);
++  if (isActive === 0 && Number(actorId) === Number(userId)) {
++    throw new AppError(403, 'ERR_SELF_ACTION_FORBIDDEN', 'Admin tidak dapat menonaktifkan akun sendiri.');
++  }
+   const conn = await pool.getConnection();
+@@ -769,6 +772,9 @@ async function updateAdminUserAccess(companyId, actorId, userId, payload) {
+   const moduleCodes = Array.isArray(payload.module_codes) ? [...new Set(payload.module_codes.map(String))].filter((code) => Object.prototype.hasOwnProperty.call(ADMIN_MODULES, code)) : [];
+   const menuCodes = Array.isArray(payload.menu_codes) ? payload.menu_codes : [];
++  if (Number(actorId) === Number(userId) && (!moduleCodes.includes('administrations') || !menuCodes.includes('administrations:admin_users'))) {
++    throw new AppError(403, 'ERR_SELF_ACTION_FORBIDDEN', 'Admin tidak dapat mencabut akses Administrations / User Management milik sendiri.');
++  }
+   const conn = await pool.getConnection();

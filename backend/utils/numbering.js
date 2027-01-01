@@ -6,6 +6,8 @@ const TABLE_SEQ_MAP = {
   QUOTATION: { table: 'quotations', col: 'quotation_number' },
   PLACEMENT: { table: 'placements', col: 'placement_number' },
   ENDORSEMENT: { table: 'policy_endorsements', col: 'endorsement_number' },
+  DEBIT_NOTE: { table: 'debit_credit_notes', col: 'note_number' },
+  CREDIT_NOTE: { table: 'debit_credit_notes', col: 'note_number' },
   LOB: { table: 'lines_of_business', col: 'code' },
 };
 

@@ -92,6 +92,42 @@ async function getAdminOverview(req, res, next) {
   }
 }
 
+async function postAdminUser(req, res, next) {
+  try {
+    const data = await masterService.createAdminUser(req.user.company_id, req.user.id, req.body);
+    return sendSuccess(res, { statusCode: 201, message: 'User berhasil dibuat', data });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function putAdminUser(req, res, next) {
+  try {
+    const data = await masterService.updateAdminUser(req.user.company_id, req.user.id, req.params.id, req.body);
+    return sendSuccess(res, { message: 'User berhasil diperbarui', data });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function patchAdminUserStatus(req, res, next) {
+  try {
+    const data = await masterService.updateAdminUserStatus(req.user.company_id, req.user.id, req.params.id, req.body);
+    return sendSuccess(res, { message: 'Status user berhasil diperbarui', data });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function putAdminUserAccess(req, res, next) {
+  try {
+    const data = await masterService.updateAdminUserAccess(req.user.company_id, req.user.id, req.params.id, req.body);
+    return sendSuccess(res, { message: 'Hak akses modul dan menu berhasil diperbarui', data });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 
 async function getCompanies(req, res, next) {
   try {
@@ -673,4 +709,8 @@ module.exports = {
   postInsurer,
   putInsurer,
   getAdminOverview,
+  postAdminUser,
+  putAdminUser,
+  patchAdminUserStatus,
+  putAdminUserAccess,
 };

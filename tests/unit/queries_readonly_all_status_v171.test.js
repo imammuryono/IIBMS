@@ -18,7 +18,10 @@ test('Transactions -> Queries displays all Quotation Registration statuses (Clos
   assert.ok(fnStart !== -1, 'renderTxnQueriesView must exist');
   const nextFn = code.indexOf('// ==================== QUOTATION MANAGEMENT', fnStart);
   const fnSlice = nextFn !== -1 ? code.slice(fnStart, nextFn) : code.slice(fnStart, fnStart + 15000);
-  assert.ok(fnSlice.includes('status_filter=ALL_ACTIVE'), 'Should load ALL_ACTIVE quotation records');
+  assert.ok(fnSlice.includes("fetchAllQuotationRecords('ALL_ACTIVE')"), 'Should load every page of active quotation records');
+  assert.ok(fnSlice.includes("record.transaction_type !== 'ENDORSEMENT'"), 'Open/reopened endorsements must stay out of quotation counts');
+  assert.ok(fnSlice.includes("record.status || '').toLowerCase() === 'closed'"), 'Only closed endorsements should appear in production inquiry');
+  assert.ok(fnSlice.includes('btn-query-closed-endorsement'), 'Closed endorsements must have an endorsement action in production inquiry');
   assert.ok(fnSlice.includes('id="txnQuerySearch"'), 'Should include real-time search input');
   assert.ok(fnSlice.includes('id="txnQueryStatusFilter"'), 'Should include status filter dropdown');
   assert.ok(fnSlice.includes('btn-view-quot-ro'), 'Should include Read-Only View button');

@@ -1,0 +1,1030 @@
+diff --git a/backend/modules/auth/auth.repository.js b/backend/modules/auth/auth.repository.js
+index cf6c608..e9280e7 100644
+--- a/backend/modules/auth/auth.repository.js
++++ b/backend/modules/auth/auth.repository.js
+@@ -38,6 +38,21 @@ async function getUserRolesAndPermissions(userId) {
+   };
+ }
+ 
++async function getUserModuleMenuAccess(userId) {
++  const [modules] = await pool.query(
++    'SELECT module_code FROM user_module_access WHERE user_id = ? AND is_active = 1',
++    [userId]
++  );
++  const [menus] = await pool.query(
++    'SELECT module_code, menu_code FROM user_menu_access WHERE user_id = ? AND is_active = 1',
++    [userId]
++  );
++  return {
++    modules: modules.map((row) => row.module_code),
++    menus: menus.map((row) => `${row.module_code}:${row.menu_code}`),
++  };
++}
++
+ async function incrementFailedLogin(userId, attempts, lockUntil) {
+   await pool.query(
+     'UPDATE users SET failed_login_attempts = ?, locked_until = ? WHERE id = ?',
+@@ -75,4 +90,5 @@ module.exports = {
+   resetLoginSuccess,
+   createSession,
+   revokeUserSessions,
++  getUserModuleMenuAccess,
+ };
+diff --git a/backend/modules/auth/auth.service.js b/backend/modules/auth/auth.service.js
+index 5009bb1..fa3455d 100644
+--- a/backend/modules/auth/auth.service.js
++++ b/backend/modules/auth/auth.service.js
+@@ -29,6 +29,7 @@ async function login({ username, password, ipAddress, userAgent }) {
+ 
+   await authRepo.resetLoginSuccess(user.id);
+   const { roles, permissions } = await authRepo.getUserRolesAndPermissions(user.id);
++  const access = await authRepo.getUserModuleMenuAccess(user.id);
+ 
+   const tokenPayload = {
+     id: user.id,
+@@ -37,6 +38,8 @@ async function login({ username, password, ipAddress, userAgent }) {
+     full_name: user.full_name,
+     roles: roles.map((r) => r.code),
+     permissions,
++    module_access: access.modules,
++    menu_access: access.menus,
+   };
+ 
+   const accessToken = jwt.sign(tokenPayload, env.jwt.accessSecret, { expiresIn: env.jwt.accessExpiresIn });
+@@ -74,6 +77,8 @@ async function login({ username, password, ipAddress, userAgent }) {
+       full_name: user.full_name,
+       roles,
+       permissions,
++      module_access: access.modules,
++      menu_access: access.menus,
+     },
+   };
+ }
+@@ -82,7 +87,8 @@ async function getProfile(userId) {
+   const user = await authRepo.findUserById(userId);
+   if (!user) throw new AppError(404, 'ERR_NOT_FOUND', 'User tidak ditemukan.');
+   const { roles, permissions } = await authRepo.getUserRolesAndPermissions(userId);
+-  return { ...user, roles, permissions };
++  const access = await authRepo.getUserModuleMenuAccess(userId);
++  return { ...user, roles, permissions, module_access: access.modules, menu_access: access.menus };
+ }
+ 
+ async function logout(user) {
+diff --git a/backend/modules/master/master.controller.js b/backend/modules/master/master.controller.js
+index 8f59cf8..7308479 100644
+--- a/backend/modules/master/master.controller.js
++++ b/backend/modules/master/master.controller.js
+@@ -92,6 +92,42 @@ async function getAdminOverview(req, res, next) {
+   }
+ }
+ 
++async function postAdminUser(req, res, next) {
++  try {
++    const data = await masterService.createAdminUser(req.user.company_id, req.user.id, req.body);
++    return sendSuccess(res, { statusCode: 201, message: 'User berhasil dibuat', data });
++  } catch (err) {
++    return next(err);
++  }
++}
++
++async function putAdminUser(req, res, next) {
++  try {
++    const data = await masterService.updateAdminUser(req.user.company_id, req.user.id, req.params.id, req.body);
++    return sendSuccess(res, { message: 'User berhasil diperbarui', data });
++  } catch (err) {
++    return next(err);
++  }
++}
++
++async function patchAdminUserStatus(req, res, next) {
++  try {
++    const data = await masterService.updateAdminUserStatus(req.user.company_id, req.user.id, req.params.id, req.body);
++    return sendSuccess(res, { message: 'Status user berhasil diperbarui', data });
++  } catch (err) {
++    return next(err);
++  }
++}
++
++async function putAdminUserAccess(req, res, next) {
++  try {
++    const data = await masterService.updateAdminUserAccess(req.user.company_id, req.user.id, req.params.id, req.body);
++    return sendSuccess(res, { message: 'Hak akses modul dan menu berhasil diperbarui', data });
++  } catch (err) {
++    return next(err);
++  }
++}
++
+ 
+ async function getCompanies(req, res, next) {
+   try {
+@@ -673,4 +709,8 @@ module.exports = {
+   postInsurer,
+   putInsurer,
+   getAdminOverview,
++  postAdminUser,
++  putAdminUser,
++  patchAdminUserStatus,
++  putAdminUserAccess,
+ };
+diff --git a/backend/modules/master/master.routes.js b/backend/modules/master/master.routes.js
+index 1d269b7..5bdc9f6 100644
+--- a/backend/modules/master/master.routes.js
++++ b/backend/modules/master/master.routes.js
+@@ -110,6 +110,10 @@ router.patch('/construction-classes/:id/restore', requirePermission('master.mana
+ 
+ // Admin Overview
+ router.get('/admin-overview', requirePermission('master.view'), controller.getAdminOverview);
++router.post('/admin/users', requirePermission('master.manage'), controller.postAdminUser);
++router.put('/admin/users/:id', requirePermission('master.manage'), controller.putAdminUser);
++router.patch('/admin/users/:id/status', requirePermission('master.manage'), controller.patchAdminUserStatus);
++router.put('/admin/users/:id/access', requirePermission('master.manage'), controller.putAdminUserAccess);
+ 
+ 
+ // GIBSYSNET 8-Tab Quotation Records & Motor Quotation Slip API
+diff --git a/backend/modules/master/master.service.js b/backend/modules/master/master.service.js
+index cc97c44..f5ba0fd 100644
+--- a/backend/modules/master/master.service.js
++++ b/backend/modules/master/master.service.js
+@@ -2,6 +2,7 @@ const pool = require('../../config/database');
+ const { AppError } = require('../../utils/response');
+ const { generateDocumentNumber } = require('../../utils/numbering');
+ const { recordAudit } = require('../audit/audit.service');
++const bcrypt = require('bcryptjs');
+ 
+ const ALLOWED_TYPES = ['individu', 'corporate', 'government', 'others', 'INDIVIDUAL', 'CORPORATE', 'GOVERNMENT', 'OTHERS'];
+ const ALLOWED_CATEGORIES = ['client', 'agent', 'marketing', 'partners'];
+@@ -601,11 +602,219 @@ async function listUsersAndSettings(companyId) {
+      ORDER BY u.id`,
+     [companyId]
+   );
+-  const [settings] = await pool.query(
+-    'SELECT setting_key, setting_value, is_placeholder, description FROM system_settings WHERE company_id = ? ORDER BY id',
++  const [roles] = await pool.query(
++    'SELECT id, code, name, description, is_active FROM roles WHERE company_id = ? AND is_active = 1 ORDER BY name',
+     [companyId]
+   );
+-  return { users, settings };
++  const [moduleAccess] = await pool.query(
++    'SELECT user_id, module_code, is_active FROM user_module_access WHERE user_id IN (SELECT id FROM users WHERE company_id = ?) AND is_active = 1',
++    [companyId]
++  );
++  const [menuAccess] = await pool.query(
++    'SELECT user_id, module_code, menu_code, is_active FROM user_menu_access WHERE user_id IN (SELECT id FROM users WHERE company_id = ?) AND is_active = 1',
++    [companyId]
++  );
++  return { users, roles, module_access: moduleAccess, menu_access: menuAccess };
++}
++
++function validateAdminUserPayload(payload, { requirePassword = false } = {}) {
++  const username = String(payload.username || '').trim();
++  const email = String(payload.email || '').trim();
++  const fullName = String(payload.full_name || '').trim();
++  const password = String(payload.password || '');
++  if (!/^[a-zA-Z0-9._-]{3,60}$/.test(username)) {
++    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Username wajib 3-60 karakter dan hanya boleh huruf, angka, titik, garis bawah, atau strip.', [{ field: 'username' }]);
++  }
++  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
++    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Format email tidak valid.', [{ field: 'email' }]);
++  }
++  if (fullName.length < 2) {
++    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Nama lengkap wajib diisi.', [{ field: 'full_name' }]);
++  }
++  if (requirePassword && password.length < 8) {
++    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Password minimal 8 karakter.', [{ field: 'password' }]);
++  }
++  if (!requirePassword && password && password.length < 8) {
++    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Password baru minimal 8 karakter.', [{ field: 'password' }]);
++  }
++  return { username, email, fullName, password, isActive: payload.is_active === false || payload.is_active === 0 || payload.is_active === '0' ? 0 : 1, roleIds: Array.isArray(payload.role_ids) ? payload.role_ids.map(Number).filter((id) => Number.isInteger(id) && id > 0) : [] };
++}
++
++async function validateRoleIds(companyId, roleIds, conn) {
++  if (!roleIds.length) return;
++  const [rows] = await conn.query(
++    `SELECT id FROM roles WHERE company_id = ? AND is_active = 1 AND id IN (${roleIds.map(() => '?').join(',')})`,
++    [companyId, ...roleIds]
++  );
++  if (rows.length !== new Set(roleIds).size) {
++    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Satu atau lebih role tidak valid.');
++  }
++}
++
++async function createAdminUser(companyId, actorId, payload) {
++  const user = validateAdminUserPayload(payload, { requirePassword: true });
++  const conn = await pool.getConnection();
++  try {
++    await conn.beginTransaction();
++    await validateRoleIds(companyId, user.roleIds, conn);
++    const passwordHash = await bcrypt.hash(user.password, 12);
++    const [result] = await conn.query(
++      `INSERT INTO users (company_id, username, email, full_name, password_hash, is_active, created_by)
++       VALUES (?, ?, ?, ?, ?, ?, ?)`,
++      [companyId, user.username, user.email, user.fullName, passwordHash, user.isActive, actorId]
++    );
++    if (user.roleIds.length) {
++      await conn.query(
++        `INSERT INTO user_roles (user_id, role_id) VALUES ${user.roleIds.map(() => '(?, ?)').join(',')}`,
++        user.roleIds.flatMap((roleId) => [result.insertId, roleId])
++      );
++    }
++    await recordAudit(conn, {
++      companyId, userId: actorId, module: 'administrations', action: 'CREATE',
++      entityType: 'users', entityId: result.insertId,
++      afterData: { username: user.username, email: user.email, full_name: user.fullName, role_ids: user.roleIds, is_active: user.isActive }
++    });
++    await conn.commit();
++    return { id: result.insertId, username: user.username, email: user.email, full_name: user.fullName, is_active: user.isActive };
++  } catch (err) {
++    await conn.rollback();
++    if (err && err.code === 'ER_DUP_ENTRY') throw new AppError(409, 'ERR_DUPLICATE', 'Username atau email sudah digunakan.');
++    throw err;
++  } finally {
++    conn.release();
++  }
++}
++
++async function updateAdminUser(companyId, actorId, userId, payload) {
++  const user = validateAdminUserPayload(payload);
++  const conn = await pool.getConnection();
++  try {
++    await conn.beginTransaction();
++    const [[existing]] = await conn.query('SELECT id, username, email, full_name, is_active FROM users WHERE id = ? AND company_id = ? LIMIT 1', [userId, companyId]);
++    if (!existing) throw new AppError(404, 'ERR_NOT_FOUND', 'User tidak ditemukan.');
++    await validateRoleIds(companyId, user.roleIds, conn);
++    const params = [user.username, user.email, user.fullName, actorId];
++    let sql = 'UPDATE users SET username = ?, email = ?, full_name = ?, updated_by = ?';
++    if (user.password) {
++      const passwordHash = await bcrypt.hash(user.password, 12);
++      sql += ', password_hash = ?, failed_login_attempts = 0, locked_until = NULL';
++      params.push(passwordHash);
++    }
++    sql += ', updated_at = NOW() WHERE id = ? AND company_id = ?';
++    params.push(userId, companyId);
++    await conn.query(sql, params);
++    await conn.query('DELETE FROM user_roles WHERE user_id = ?', [userId]);
++    if (user.roleIds.length) {
++      await conn.query(
++        `INSERT INTO user_roles (user_id, role_id) VALUES ${user.roleIds.map(() => '(?, ?)').join(',')}`,
++        user.roleIds.flatMap((roleId) => [userId, roleId])
++      );
++    }
++    await recordAudit(conn, {
++      companyId, userId: actorId, module: 'administrations', action: 'UPDATE',
++      entityType: 'users', entityId: userId,
++      beforeData: existing,
++      afterData: { username: user.username, email: user.email, full_name: user.fullName, role_ids: user.roleIds, is_active: existing.is_active }
++    });
++    await conn.commit();
++    return { id: Number(userId), username: existing.username, email: user.email, full_name: user.fullName, is_active: existing.is_active };
++  } catch (err) {
++    await conn.rollback();
++    if (err && err.code === 'ER_DUP_ENTRY') throw new AppError(409, 'ERR_DUPLICATE', 'Username atau email sudah digunakan.');
++    throw err;
++  } finally {
++    conn.release();
++  }
++}
++
++async function updateAdminUserStatus(companyId, actorId, userId, payload) {
++  if (payload.is_active !== 0 && payload.is_active !== 1 && payload.is_active !== '0' && payload.is_active !== '1') {
++    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Status is_active harus 0 atau 1.', [{ field: 'is_active' }]);
++  }
++  const isActive = Number(payload.is_active);
++  const conn = await pool.getConnection();
++  try {
++    await conn.beginTransaction();
++    const [[existing]] = await conn.query('SELECT id, is_active FROM users WHERE id = ? AND company_id = ? LIMIT 1', [userId, companyId]);
++    if (!existing) throw new AppError(404, 'ERR_NOT_FOUND', 'User tidak ditemukan.');
++    await conn.query('UPDATE users SET is_active = ?, updated_by = ?, updated_at = NOW() WHERE id = ? AND company_id = ?', [isActive, actorId, userId, companyId]);
++    if (!isActive) await conn.query('UPDATE user_sessions SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL', [userId]);
++    await recordAudit(conn, {
++      companyId, userId: actorId, module: 'administrations', action: 'STATUS',
++      entityType: 'users', entityId: userId,
++      beforeData: { is_active: existing.is_active }, afterData: { is_active: isActive }
++    });
++    await conn.commit();
++    return { id: Number(userId), is_active: isActive };
++  } catch (err) {
++    await conn.rollback();
++    throw err;
++  } finally {
++    conn.release();
++  }
++}
++
++const ADMIN_MODULES = {
++  underwriting: [
++    'risks', 'risk_motor_form', 'risk_property_form',
++    'quotations', 'quotations_comparison',
++    'placements', 'placement_co_ins',
++    'policies', 'policies_endorsement',
++    'txn_closed_quotation', 'txn_deleted_quotation', 'txn_rollback', 'txn_invoice',
++  ],
++  finance: ['debit_credit_notes', 'premium_receivable', 'insurer_remittance', 'bank_reconciliation'],
++  accounting: ['chart_of_accounts', 'journals', 'general_ledger', 'trial_balance', 'profit_loss', 'balance_sheet', 'period_lock'],
++  claims: ['claim_registration', 'survey', 'loss_assessment', 'insurer_submission', 'settlement'],
++  master: ['company_profile', 'customers', 'insurers', 'master_cob', 'master_vehicle_models', 'master_currency', 'master_occupations', 'master_construction', 'master_coverage', 'master_default_quotation', 'master_object_group', 'master_commissions', 'master_production_target'],
++  report: ['report_production', 'report_ytd_production', 'report_source_business', 'report_renewals', 'report_renewal_notice'],
++  compliance: ['compliance_ereporting', 'compliance_sipo', 'compliance_sprint', 'compliance_apolo', 'compliance_sipesat', 'compliance_sigap', 'compliance_siap_apari', 'compliance_sipelaku', 'compliance_goaml', 'compliance_kumham'],
++  administrations: ['admin_users', 'admin_change_password'],
++  utilities: ['util_log_local', 'util_upload_local'],
++  help: ['help_usage', 'help_docs', 'help_support'],
++};
++
++async function updateAdminUserAccess(companyId, actorId, userId, payload) {
++  const moduleCodes = Array.isArray(payload.module_codes) ? [...new Set(payload.module_codes.map(String))].filter((code) => Object.prototype.hasOwnProperty.call(ADMIN_MODULES, code)) : [];
++  const menuCodes = Array.isArray(payload.menu_codes) ? payload.menu_codes : [];
++  const conn = await pool.getConnection();
++  try {
++    await conn.beginTransaction();
++    const [[existing]] = await conn.query('SELECT id FROM users WHERE id = ? AND company_id = ? LIMIT 1', [userId, companyId]);
++    if (!existing) throw new AppError(404, 'ERR_NOT_FOUND', 'User tidak ditemukan.');
++    const normalizedMenus = [];
++    for (const raw of menuCodes) {
++      const parts = String(raw).split(':');
++      if (parts.length !== 2) continue;
++      const [moduleCode, menuCode] = parts;
++      if (moduleCodes.includes(moduleCode) && ADMIN_MODULES[moduleCode].includes(menuCode)) normalizedMenus.push([moduleCode, menuCode]);
++    }
++    await conn.query('DELETE FROM user_module_access WHERE user_id = ?', [userId]);
++    await conn.query('DELETE FROM user_menu_access WHERE user_id = ?', [userId]);
++    if (moduleCodes.length) {
++      await conn.query(
++        `INSERT INTO user_module_access (user_id, module_code, is_active) VALUES ${moduleCodes.map(() => '(?, ?, 1)').join(',')}`,
++        moduleCodes.flatMap((moduleCode) => [userId, moduleCode])
++      );
++    }
++    if (normalizedMenus.length) {
++      await conn.query(
++        `INSERT INTO user_menu_access (user_id, module_code, menu_code, is_active) VALUES ${normalizedMenus.map(() => '(?, ?, ?, 1)').join(',')}`,
++        normalizedMenus.flatMap(([moduleCode, menuCode]) => [userId, moduleCode, menuCode])
++      );
++    }
++    await recordAudit(conn, {
++      companyId, userId: actorId, module: 'administrations', action: 'ACCESS_UPDATE',
++      entityType: 'users', entityId: userId,
++      afterData: { module_codes: moduleCodes, menu_codes: normalizedMenus }
++    });
++    await conn.commit();
++    return { id: Number(userId), module_codes: moduleCodes, menu_codes: normalizedMenus };
++  } catch (err) {
++    await conn.rollback();
++    throw err;
++  } finally {
++    conn.release();
++  }
+ }
+ 
+ 
+@@ -3425,4 +3634,8 @@ module.exports = {
+   createInsurer,
+   updateInsurer,
+   listUsersAndSettings,
++  createAdminUser,
++  updateAdminUser,
++  updateAdminUserStatus,
++  updateAdminUserAccess,
+ };
+diff --git a/frontend/js/app.js b/frontend/js/app.js
+index 0cb16a4..ef2e00c 100644
+--- a/frontend/js/app.js
++++ b/frontend/js/app.js
+@@ -70,11 +70,14 @@ const PORTAL_MODULES = {
+ function userCanAccessModule(user, moduleId) {
+   const mod = PORTAL_MODULES[moduleId];
+   if (!mod || !user) return false;
++  const moduleAccess = Array.isArray(user.module_access) ? user.module_access : [];
+   const userRoles = (user.roles || []).map((r) => (typeof r === 'string' ? r : r.code));
+   const userPerms = user.permissions || [];
+   const roleOk = userRoles.some((rc) => mod.allowedRoles.includes(rc));
+   const permOk = userPerms.includes('*') || mod.requiredPerms.some((p) => userPerms.includes(p));
+-  return roleOk || permOk;
++  const rbacOk = roleOk || permOk;
++  // Users without explicit module access keep the existing role/permission behavior.
++  return rbacOk && (!moduleAccess.length || moduleAccess.includes(moduleId));
+ }
+ 
+ function showToast(message, type = 'success') {
+@@ -352,8 +355,9 @@ const TOP_MENUS = [
+       { view: 'master_vehicle_models', label: 'Vehicle Brands & Type', icon: 'fas fa-car' },
+       { view: 'master_currency', label: 'Currency', icon: 'fas fa-money-bill-wave' },
+       { view: 'master_occupations', label: 'Occupations', icon: 'fas fa-briefcase' },
+-      { view: 'master_construction', label: 'Construction Classes', icon: 'fas fa-hard-hat' },
++      { view: 'master_construction', label: 'Class Constructions', icon: 'fas fa-hard-hat' },
+       { view: 'master_coverage', label: 'Coverage', icon: 'fas fa-umbrella' },
++      { view: 'master_default_quotation', label: 'Default Quotation', icon: 'fas fa-file-circle-check' },
+       { view: 'master_object_group', label: 'Object Group', icon: 'fas fa-boxes' },
+       { view: 'master_commissions', label: 'Commissions', icon: 'fas fa-percentage' },
+       { view: 'master_production_target', label: 'Production Target', icon: 'fas fa-bullseye' },
+@@ -364,10 +368,19 @@ const TOP_MENUS = [
+     label: 'Transactions',
+     icon: 'fas fa-exchange-alt',
+     items: [
+-      { view: 'risks', label: 'Queries', icon: 'fas fa-search' },
+-      { view: 'quotations', label: 'Registration Quotation', icon: 'fas fa-file-signature' },
+-      { view: 'placements', label: 'Renewal Quotation', icon: 'fas fa-sync-alt' },
+-      { view: 'policies', label: 'Endorsement', icon: 'fas fa-file-contract' },
++      { view: 'risks', label: 'Queries', icon: 'fas fa-search', children: [
++        { view: 'risk_motor_form', label: 'New Motor Risk', icon: 'fas fa-car' },
++        { view: 'risk_property_form', label: 'New Property Risk', icon: 'fas fa-industry' },
++      ] },
++      { view: 'quotations', label: 'Registration Quotation', icon: 'fas fa-file-signature', children: [
++        { view: 'quotations_comparison', label: 'Quotations Comparison', icon: 'fas fa-file-signature' },
++      ] },
++      { view: 'placements', label: 'Renewal Quotation', icon: 'fas fa-sync-alt', children: [
++        { view: 'placement_co_ins', label: 'Placement & Co-Ins', icon: 'fas fa-handshake' },
++      ] },
++      { view: 'policies', label: 'Endorsement', icon: 'fas fa-file-contract', children: [
++        { view: 'policies_endorsement', label: 'Policies & Endorsements', icon: 'fas fa-file-contract' },
++      ] },
+       { view: 'txn_closed_quotation', label: 'Closed Quotation', icon: 'fas fa-check-double' },
+       { view: 'txn_deleted_quotation', label: 'Deleted Quotation', icon: 'fas fa-trash-alt' },
+       { view: 'txn_rollback', label: 'Rollback', icon: 'fas fa-undo-alt' },
+@@ -384,7 +397,6 @@ const TOP_MENUS = [
+       { view: 'report_source_business', label: 'Source Business Production', icon: 'fas fa-sitemap' },
+       { view: 'report_renewals', label: 'Renewal Reminder', icon: 'fas fa-bell' },
+       { view: 'report_renewal_notice', label: 'Renewal Notice', icon: 'fas fa-envelope-open-text' },
+-      { view: 'report_earned_unearned', label: 'Earned - unearned Premium', icon: 'fas fa-balance-scale' },
+     ],
+   },
+   {
+@@ -434,16 +446,87 @@ const TOP_MENUS = [
+   },
+ ];
+ function findGroupForView(viewId) {
++  const parentViewByChild = {
++    risk_motor_form: 'risks',
++    risk_property_form: 'risks',
++    quotations_comparison: 'quotations',
++    placement_co_ins: 'placements',
++    policies_endorsement: 'policies',
++  };
++  if (parentViewByChild[viewId]) viewId = parentViewByChild[viewId];
+   for (const grp of TOP_MENUS) {
+     if (grp.items.some((it) => it.view === viewId)) return grp;
+   }
+   return TOP_MENUS[0];
+ }
+ 
++function canUserAccessView(user, viewId) {
++  if (viewId === 'dashboard') return true;
++  const moduleAccess = Array.isArray(user.module_access) ? user.module_access : [];
++  const menuAccess = Array.isArray(user.menu_access) ? user.menu_access : [];
++  if (!moduleAccess.length && !menuAccess.length) return true;
++
++  const group = findGroupForView(viewId);
++  const menuModuleCode = group.id.replace(/_group$/, '');
++  const rbacModuleCode = menuModuleCode === 'transactions' ? 'underwriting' : menuModuleCode;
++  if (!moduleAccess.includes(rbacModuleCode)) return false;
++
++  const childViewIds = {
++    risk_motor_form: 'risk_motor_form',
++    risk_property_form: 'risk_property_form',
++    quotations_comparison: 'quotations_comparison',
++    placement_co_ins: 'placement_co_ins',
++    policies_endorsement: 'policies_endorsement',
++  };
++  const moduleMenuAccess = menuAccess.filter((entry) => entry.startsWith(`${rbacModuleCode}:`));
++  if (!moduleMenuAccess.length) return true;
++  if (childViewIds[viewId]) {
++    return moduleMenuAccess.some((entry) => entry.split(':')[1] === viewId);
++  }
++  const parentViewByChild = {
++    risks: ['risk_motor_form', 'risk_property_form'],
++    quotations: ['quotations_comparison'],
++    placements: ['placement_co_ins'],
++    policies: ['policies_endorsement'],
++  };
++  const allowedViews = moduleMenuAccess.map((entry) => entry.split(':')[1]);
++  return allowedViews.includes(viewId) || (parentViewByChild[viewId] || []).some((childView) => allowedViews.includes(childView));
++}
++
+ function renderUnderwritingShell() {
+   const user = getCurrentUser();
+   const roleBadges = (user.roles || []).map((r) => r.code || r).join(', ');
+   const activeGroup = findGroupForView(activeView);
++  const moduleAccess = Array.isArray(user.module_access) ? user.module_access : [];
++  const menuAccess = Array.isArray(user.menu_access) ? user.menu_access : [];
++  const quickUnderwritingItems = [
++    { view: 'risk_motor_form', label: '+ New Motor Risk', icon: 'fas fa-car' },
++    { view: 'risk_property_form', label: '+ New Property Risk', icon: 'fas fa-industry' },
++    { view: 'quotations_comparison', label: 'Quotations Comparison', icon: 'fas fa-file-signature' },
++    { view: 'placement_co_ins', label: 'Placement & Co-Ins', icon: 'fas fa-handshake' },
++    { view: 'policies_endorsement', label: 'Policies & Endorsements', icon: 'fas fa-file-contract' },
++  ];
++  const toRbacModuleCode = (groupId) => {
++    const menuModuleCode = groupId.replace(/_group$/, '');
++    return menuModuleCode === 'transactions' ? 'underwriting' : menuModuleCode;
++  };
++  const getVisibleItemsForGroup = (grp) => {
++    const menuModuleCode = grp.id.replace(/_group$/, '');
++    const rbacModuleCode = toRbacModuleCode(grp.id);
++    if (!moduleAccess.length && !menuAccess.length) return grp.items;
++    if (!moduleAccess.includes(rbacModuleCode)) return [];
++    const moduleMenuAccess = menuAccess.filter((entry) => entry.startsWith(`${rbacModuleCode}:`));
++    if (moduleMenuAccess.length) {
++      const allowedViews = moduleMenuAccess.map((entry) => entry.split(':')[1]);
++      return grp.items.filter((item) => allowedViews.includes(item.view)
++        || (item.children || []).some((child) => allowedViews.includes(child.view)));
++    }
++    return grp.items;
++  };
++  const accessibleTopMenus = moduleAccess.length
++    ? TOP_MENUS.filter((grp) => moduleAccess.includes(toRbacModuleCode(grp.id)))
++    : TOP_MENUS;
++  const visibleActiveItems = getVisibleItemsForGroup(activeGroup);
+   const todayStr = new Date().toLocaleDateString('id-ID', {
+     weekday: 'long',
+     day: '2-digit',
+@@ -468,7 +551,7 @@ function renderUnderwritingShell() {
+ 
+           <!-- Standard Brokerage Dropdown Navigation -->
+           <nav class="hidden md:flex items-center gap-1 text-sm font-medium" id="top-navbar-menus">
+-            ${TOP_MENUS.map((grp) => {
++            ${accessibleTopMenus.map((grp) => {
+               const isGrpActive = grp.id === activeGroup.id;
+               if (grp.directView) {
+                 return `
+@@ -490,7 +573,7 @@ function renderUnderwritingShell() {
+                     <i class="fas fa-chevron-down text-[10px] opacity-80"></i>
+                   </button>
+                   <div id="dropdown-${grp.id}" class="menu-dropdown">
+-                    ${grp.items.map((item) => `
++                    ${getVisibleItemsForGroup(grp).map((item) => `
+                       <button type="button" data-view="${item.view}" class="dropdown-link ${activeView === item.view ? 'bg-blue-50 text-blue-700 font-semibold' : ''}">
+                         <i class="${item.icon} w-4 text-center text-blue-600"></i>
+                         <span>${escapeHtml(item.label)}</span>
+@@ -542,7 +625,7 @@ function renderUnderwritingShell() {
+             <span class="text-xs font-bold uppercase tracking-wider">${escapeHtml(activeGroup.label)}</span>
+           </div>
+           <nav class="py-1.5">
+-            ${activeGroup.items.map((item) => `
++            ${visibleActiveItems.map((item) => `
+               <button data-view="${item.view}" class="menu-item w-full text-left px-4 py-2.5 text-sm text-slate-700 flex items-center gap-3 ${
+                 activeView === item.view ? 'active' : ''
+               }">
+@@ -552,26 +635,16 @@ function renderUnderwritingShell() {
+             `).join('')}
+           </nav>
+ 
+-          <!-- Quick Operational Shortcuts (Always Accessible in Sidebar) -->
++          <!-- Quick Operational Shortcuts -->
+           <div class="px-4 py-2.5 mt-2 border-t border-b border-slate-200 bg-slate-100/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+             Quick Underwriting Workflow
+           </div>
+           <nav class="py-1.5">
+-            <button data-view="risk_motor_form" class="menu-item w-full text-left px-4 py-2 text-xs text-slate-700 flex items-center gap-2.5 ${activeView === 'risk_motor_form' ? 'active' : ''}">
+-              <i class="fas fa-car w-4 text-center text-blue-600"></i><span>+ New Motor Risk</span>
+-            </button>
+-            <button data-view="risk_property_form" class="menu-item w-full text-left px-4 py-2 text-xs text-slate-700 flex items-center gap-2.5 ${activeView === 'risk_property_form' ? 'active' : ''}">
+-              <i class="fas fa-industry w-4 text-center text-indigo-600"></i><span>+ New Property Risk</span>
+-            </button>
+-            <button data-view="quotations" class="menu-item w-full text-left px-4 py-2 text-xs text-slate-700 flex items-center gap-2.5 ${activeView === 'quotations' ? 'active' : ''}">
+-              <i class="fas fa-file-signature w-4 text-center text-amber-600"></i><span>Quotations Comparison</span>
+-            </button>
+-            <button data-view="placements" class="menu-item w-full text-left px-4 py-2 text-xs text-slate-700 flex items-center gap-2.5 ${activeView === 'placements' ? 'active' : ''}">
+-              <i class="fas fa-handshake w-4 text-center text-emerald-600"></i><span>Placement & Co-Ins</span>
+-            </button>
+-            <button data-view="policies" class="menu-item w-full text-left px-4 py-2 text-xs text-slate-700 flex items-center gap-2.5 ${activeView === 'policies' ? 'active' : ''}">
+-              <i class="fas fa-file-contract w-4 text-center text-blue-800"></i><span>Policies & Endorsements</span>
+-            </button>
++            ${quickUnderwritingItems.filter((item) => canUserAccessView(user, item.view)).map((item) => `
++              <button data-view="${item.view}" class="menu-item w-full text-left px-4 py-2 text-xs text-slate-700 flex items-center gap-2.5 ${activeView === item.view ? 'active' : ''}">
++                <i class="${item.icon} w-4 text-center text-slate-500"></i><span>${escapeHtml(item.label)}</span>
++              </button>
++            `).join('')}
+           </nav>
+         </div>
+ 
+@@ -651,6 +724,10 @@ function renderUnderwritingShell() {
+ // ==================== 4. VIEW ROUTER & OPERATIONAL SCREENS ====================
+ async function loadActiveView() {
+   const main = document.getElementById('main-content');
++  if (!canUserAccessView(getCurrentUser(), activeView)) {
++    activeView = 'dashboard';
++    showToast('Menu tidak tersedia untuk hak akses user ini.', 'error');
++  }
+   main.innerHTML = `
+     <div class="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center justify-center my-8">
+       <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-600 mb-3"></div>
+@@ -672,6 +749,9 @@ async function loadActiveView() {
+     else if (activeView === 'quotations') await renderTxnRegistrationQuotationView(main);
+     else if (activeView === 'placements') await renderTxnRenewalQuotationView(main);
+     else if (activeView === 'policies') await renderTxnEndorsementView(main);
++    else if (activeView === 'quotations_comparison') await renderTxnRegistrationQuotationView(main);
++    else if (activeView === 'placement_co_ins') await renderTxnRenewalQuotationView(main);
++    else if (activeView === 'policies_endorsement') await renderTxnEndorsementView(main);
+     else if (activeView === 'report_production') await renderReportProduction(main);
+     else if (activeView === 'report_renewals') await renderReportRenewals(main);
+     else if (activeView === 'admin_users') await renderAdminOverview(main);
+@@ -680,6 +760,7 @@ async function loadActiveView() {
+     else if (activeView === 'master_occupations') await renderMasterOccupationsView(main);
+     else if (activeView === 'master_construction') await renderMasterConstructionView(main);
+     else if (activeView === 'master_coverage') await renderMasterCoverageView(main);
++    else if (activeView === 'master_default_quotation') renderMasterDefaultQuotationView(main);
+     else if (activeView === 'master_object_group') await renderMasterObjectGroupView(main);
+     else if (activeView === 'master_commissions') await renderMasterCommissionsView(main);
+     else if (activeView === 'master_production_target') await renderMasterProductionTargetView(main);
+@@ -690,7 +771,6 @@ async function loadActiveView() {
+     else if (activeView === 'report_ytd_production') await renderReportProduction(main);
+     else if (activeView === 'report_source_business') await renderReportProduction(main);
+     else if (activeView === 'report_renewal_notice') await renderReportRenewals(main);
+-    else if (activeView === 'report_earned_unearned') await renderReportProduction(main);
+     else if (activeView === 'compliance_ereporting') renderComplianceModuleView(main, 'eReporting', 'Electronic Regulatory & Brokerage Performance Reporting');
+     else if (activeView === 'compliance_sipo') renderComplianceModuleView(main, 'Sipo', 'Insurance / OJK Reporting System');
+     else if (activeView === 'compliance_sprint') renderComplianceModuleView(main, 'Sprint', 'Integrity & Supervisory Reporting');
+@@ -2605,58 +2685,300 @@ async function renderReportRenewals(container) {
+ 
+ async function renderAdminOverview(container) {
+   const { data } = await apiRequest('/master/admin-overview');
++  const users = data.users || [];
++  const roles = data.roles || [];
++  const moduleAccess = data.module_access || [];
++  const menuAccess = data.menu_access || [];
++  const roleOptions = roles.map((role) => `<option value="${role.id}">${escapeHtml(role.name)} (${escapeHtml(role.code)})</option>`).join('');
++  const moduleOptions = {
++    underwriting: 'Underwriting',
++    master: 'Master',
++    report: 'Report',
++    compliance: 'Compliance',
++    administrations: 'Administrations',
++    utilities: 'Utilities',
++    help: 'Help',
++    finance: 'Finance',
++    accounting: 'Accounting',
++    claims: 'Claims',
++  };
++  const menuModuleByRbacCode = {
++    underwriting: 'transactions',
++    master: 'master',
++    report: 'report',
++    compliance: 'compliance',
++    administrations: 'administrations',
++    utilities: 'utilities',
++    help: 'help',
++  };
++  const menuOptions = Object.fromEntries(Object.keys(moduleOptions).map((moduleCode) => {
++    const menuModuleCode = menuModuleByRbacCode[moduleCode];
++    const group = TOP_MENUS.find((grp) => grp.id === `${menuModuleCode}_group`);
++    return [moduleCode, (group?.items || []).map((item) => [item.view, item.label, item.children || []])];
++  }));
++  menuOptions.finance = [
++    ['debit_credit_notes', 'Debit/Credit Notes', []],
++    ['premium_receivable', 'Premium Receivable', []],
++    ['insurer_remittance', 'Insurer Remittance', []],
++    ['bank_reconciliation', 'Bank Reconciliation', []],
++  ];
++  menuOptions.accounting = [
++    ['chart_of_accounts', 'Chart of Accounts', []],
++    ['journals', 'Journals', []],
++    ['general_ledger', 'General Ledger', []],
++    ['trial_balance', 'Trial Balance', []],
++    ['profit_loss', 'Profit & Loss', []],
++    ['balance_sheet', 'Balance Sheet', []],
++    ['period_lock', 'Period Lock', []],
++  ];
++  menuOptions.claims = [
++    ['claim_registration', 'Claim Registration', []],
++    ['survey', 'Survey', []],
++    ['loss_assessment', 'Loss Assessment', []],
++    ['insurer_submission', 'Insurer Submission', []],
++    ['settlement', 'Settlement', []],
++  ];
++
+   container.innerHTML = `
+     <div class="space-y-6">
+       <div class="bg-white rounded-xl shadow p-6">
+-        <h2 class="text-lg font-bold text-gray-800 mb-3"><i class="fas fa-user-shield text-blue-600 mr-2"></i>User Accounts & Role Assignments (RBAC)</h2>
+-        <table class="w-full text-sm text-left border">
+-          <thead class="bg-gray-50 border-b text-xs uppercase text-gray-500">
+-            <tr>
+-              <th class="py-2.5 px-4">Username</th>
+-              <th class="py-2.5 px-4">Nama Lengkap</th>
+-              <th class="py-2.5 px-4">Email</th>
+-              <th class="py-2.5 px-4">Assigned Roles</th>
+-              <th class="py-2.5 px-4">Status</th>
+-            </tr>
+-          </thead>
+-          <tbody class="divide-y">
+-            ${(data.users || []).map((u) => `
+-              <tr>
+-                <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(u.username)}</td>
+-                <td class="py-2.5 px-4 font-medium">${escapeHtml(u.full_name)}</td>
+-                <td class="py-2.5 px-4 text-xs text-slate-600">${escapeHtml(u.email)}</td>
+-                <td class="py-2.5 px-4 font-mono text-xs">${escapeHtml(u.roles || '-')}</td>
+-                <td class="py-2.5 px-4">${renderStatusBadge(u.is_active ? 'ACTIVE' : 'INACTIVE')}</td>
+-              </tr>
+-            `).join('')}
+-          </tbody>
+-        </table>
+-      </div>
+-
+-      <div class="bg-white rounded-xl shadow p-6">
+-        <h2 class="text-lg font-bold text-gray-800 mb-3"><i class="fas fa-sliders-h text-amber-600 mr-2"></i>System Settings & Policy Placeholders (SOT)</h2>
+-        <table class="w-full text-sm text-left border">
+-          <thead class="bg-gray-50 border-b text-xs uppercase text-gray-500">
+-            <tr>
+-              <th class="py-2.5 px-4">Setting Key</th>
+-              <th class="py-2.5 px-4">Current Value</th>
+-              <th class="py-2.5 px-4">Policy Description</th>
+-            </tr>
+-          </thead>
+-          <tbody class="divide-y">
+-            ${(data.settings || []).map((s) => `
++        <div class="flex items-center justify-between mb-4">
++          <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-user-shield text-blue-600 mr-2"></i>User Accounts & Role Assignments (RBAC)</h2>
++          <button type="button" id="btn-add-user" class="bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold px-4 py-2 rounded-lg">
++            <i class="fas fa-user-plus mr-1"></i>Tambah User
++          </button>
++        </div>
++        <div class="overflow-x-auto">
++          <table class="w-full text-sm text-left border">
++            <thead class="bg-gray-50 border-b text-xs uppercase text-gray-500">
+               <tr>
+-                <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(s.setting_key)}</td>
+-                <td class="py-2.5 px-4 font-mono text-xs">${escapeHtml(s.setting_value)}</td>
+-                <td class="py-2.5 px-4 text-xs text-slate-600">${escapeHtml(s.description || '-')}</td>
++                <th class="py-2.5 px-4">No</th>
++                <th class="py-2.5 px-4">Username</th>
++                <th class="py-2.5 px-4">Nama Lengkap</th>
++                <th class="py-2.5 px-4">Email</th>
++                <th class="py-2.5 px-4">Assigned Roles</th>
++                <th class="py-2.5 px-4">Status</th>
++                <th class="py-2.5 px-4">Aksi</th>
+               </tr>
+-            `).join('')}
+-          </tbody>
+-        </table>
++            </thead>
++            <tbody class="divide-y">
++              ${users.length === 0 ? `<tr><td colspan="7" class="py-6 text-center text-gray-400">Belum ada user.</td></tr>` : users.map((u, index) => {
++                const selectedModules = moduleAccess.filter((a) => String(a.user_id) === String(u.id) && a.is_active).map((a) => moduleOptions[a.module_code] || a.module_code);
++                const selectedMenus = menuAccess.filter((a) => String(a.user_id) === String(u.id) && a.is_active).length;
++                return `
++                  <tr>
++                    <td class="py-2.5 px-4 text-slate-500">${index + 1}</td>
++                    <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(u.username)}</td>
++                    <td class="py-2.5 px-4 font-medium">${escapeHtml(u.full_name)}</td>
++                    <td class="py-2.5 px-4 text-xs text-slate-600">${escapeHtml(u.email)}</td>
++                    <td class="py-2.5 px-4 font-mono text-xs">${escapeHtml(u.roles || '-')}</td>
++                    <td class="py-2.5 px-4">${renderStatusBadge(u.is_active ? 'ACTIVE' : 'INACTIVE')}</td>
++                    <td class="py-2.5 px-4">
++                      <button type="button" data-edit-user="${u.id}" class="text-blue-700 hover:text-blue-900 text-xs font-semibold mr-3"><i class="fas fa-edit mr-1"></i>Edit</button>
++                      <button type="button" data-toggle-user="${u.id}" data-active="${u.is_active ? 1 : 0}" class="text-xs font-semibold ${u.is_active ? 'text-red-700 hover:text-red-900' : 'text-emerald-700 hover:text-emerald-900'}">
++                        ${u.is_active ? 'Nonaktifkan' : 'Aktifkan'}
++                      </button>
++                      <span class="sr-only">${escapeHtml(selectedModules.join(', '))}; ${selectedMenus} menu</span>
++                    </td>
++                  </tr>
++                `;
++              }).join('')}
++            </tbody>
++          </table>
++        </div>
+       </div>
+     </div>
+   `;
+ 
++  const closeModal = () => {
++    const modalContainer = document.getElementById('modal-container');
++    if (modalContainer) modalContainer.innerHTML = '';
++  };
++
++  const openUserModal = (user = null) => {
++    const modalContainer = document.getElementById('modal-container');
++    const assignedRoleIds = user ? roles.filter((role) => String(user.roles || '').split(',').map((v) => v.trim()).includes(role.code)).map((role) => String(role.id)) : [];
++    const moduleValues = user ? moduleAccess.filter((access) => String(access.user_id) === String(user.id) && access.is_active).map((access) => access.module_code) : [];
++    const menuValues = user ? menuAccess.filter((access) => String(access.user_id) === String(user.id) && access.is_active).map((access) => `${access.module_code}:${access.menu_code}`) : [];
++    modalContainer.innerHTML = `
++      <div class="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
++        <div class="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto">
++          <div class="flex items-center justify-between border-b px-5 py-4">
++            <h3 class="font-bold text-gray-800">${user ? 'Edit User & Module Access' : 'Add User'}</h3>
++            <button type="button" id="close-user-modal" class="text-slate-500 hover:text-slate-800"><i class="fas fa-times"></i></button>
++          </div>
++          <form id="form-admin-user" class="p-5 space-y-5 text-sm">
++            <div class="grid md:grid-cols-2 gap-4">
++              <div><label class="block text-xs font-semibold mb-1">Username *</label><input name="username" required maxlength="60" value="${escapeHtml(user?.username || '')}" ${user ? 'readonly' : ''} class="w-full border rounded-lg px-3 py-2 ${user ? 'bg-slate-100' : ''}" /></div>
++              <div><label class="block text-xs font-semibold mb-1">Full Name *</label><input name="full_name" required value="${escapeHtml(user?.full_name || '')}" class="w-full border rounded-lg px-3 py-2" /></div>
++              <div><label class="block text-xs font-semibold mb-1">Email *</label><input type="email" name="email" required value="${escapeHtml(user?.email || '')}" class="w-full border rounded-lg px-3 py-2" /></div>
++              <div><label class="block text-xs font-semibold mb-1">${user ? 'New Password' : 'Password *'}</label><input type="password" name="password" ${user ? '' : 'required'} minlength="8" class="w-full border rounded-lg px-3 py-2" placeholder="${user ? 'Leave blank to keep unchanged' : 'Minimum 8 characters'}" /></div>
++              <div><label class="block text-xs font-semibold mb-1">Status</label><select name="is_active" class="w-full border rounded-lg px-3 py-2"><option value="1" ${user?.is_active ? 'selected' : ''}>Active</option><option value="0" ${user && !user.is_active ? 'selected' : ''}>Inactive</option></select></div>
++              <div><label class="block text-xs font-semibold mb-1">Assigned Roles</label><select name="role_ids" multiple class="w-full border rounded-lg px-3 py-2 min-h-24">${roleOptions}</select></div>
++            </div>
++            <div class="border-t pt-4">
++              <h4 class="font-bold text-slate-700 mb-3"><i class="fas fa-key text-blue-600 mr-1"></i>Module & Menu Access</h4>
++              <div class="mb-3">
++                <label class="block text-xs font-semibold mb-1" for="access-module">Module</label>
++                <select id="access-module" class="w-full md:w-80 border rounded-lg px-3 py-2">
++                  ${Object.entries(moduleOptions).map(([code, label]) => `<option value="${code}">${label}</option>`).join('')}
++                </select>
++              </div>
++              <div class="overflow-x-auto border rounded-lg">
++                <table class="w-full text-sm text-left">
++                  <thead class="bg-slate-50 border-b text-xs uppercase text-slate-500">
++                    <tr>
++                      <th class="py-2.5 px-4">Module</th>
++                      <th class="py-2.5 px-4">Menus in Module</th>
++                    </tr>
++                  </thead>
++                  <tbody id="access-menu-table"></tbody>
++                </table>
++              </div>
++              <p class="text-[11px] text-slate-500 mt-2">Check a module to enable it, then check only the menus the user may access.</p>
++            </div>
++            <div class="flex justify-end gap-2 border-t pt-4">
++              <button type="button" id="cancel-user-modal" class="border border-slate-300 px-4 py-2 rounded-lg text-xs font-semibold">Cancel</button>
++              <button type="submit" class="bg-blue-700 hover:bg-blue-800 text-white px-4 py-2 rounded-lg text-xs font-semibold">Save</button>
++            </div>
++          </form>
++        </div>
++      </div>
++    `;
++    document.getElementById('close-user-modal').onclick = closeModal;
++    document.getElementById('cancel-user-modal').onclick = closeModal;
++
++    const roleSelect = modalContainer.querySelector('[name="role_ids"]');
++    Array.from(roleSelect.options).forEach((option) => { option.selected = assignedRoleIds.includes(option.value); });
++
++    const moduleSelect = modalContainer.querySelector('#access-module');
++    const accessMenuTable = modalContainer.querySelector('#access-menu-table');
++    const enabledModules = new Set(moduleValues);
++    const enabledMenus = new Set(menuValues);
++
++    const renderAccessMenuTable = () => {
++      const moduleCode = moduleSelect.value;
++      const isModuleEnabled = enabledModules.has(moduleCode);
++      const rows = (menuOptions[moduleCode] || []).map(([menuCode, menuLabel, children]) => {
++        const key = `${moduleCode}:${menuCode}`;
++        const parentAndChildrenEnabled = isModuleEnabled;
++        const childRows = (children || []).map((child) => {
++          const childKey = `${moduleCode}:${child.view}`;
++          return `
++            <label class="inline-flex items-center gap-2 mr-4 mb-2">
++              <input type="checkbox" data-menu-code="${child.view}" ${enabledMenus.has(childKey) ? 'checked' : ''} ${parentAndChildrenEnabled ? '' : 'disabled'} class="rounded border-slate-300 text-blue-700" />
++              <span>${escapeHtml(child.label)}</span>
++            </label>
++          `;
++        }).join('');
++        return `
++          <div class="mb-2">
++            <label class="inline-flex items-center gap-2 font-medium">
++              <input type="checkbox" data-menu-code="${menuCode}" ${enabledMenus.has(key) ? 'checked' : ''} ${parentAndChildrenEnabled ? '' : 'disabled'} class="rounded border-slate-300 text-blue-700" />
++              <span>${escapeHtml(menuLabel)}</span>
++            </label>
++            ${childRows ? `<div class="mt-1 ml-6 pl-3 border-l border-slate-200">${childRows}</div>` : ''}
++          </div>
++        `;
++      }).join('');
++      accessMenuTable.innerHTML = `
++        <tr>
++          <td class="py-3 px-4 align-top">
++            <label class="inline-flex items-center gap-2 font-semibold text-slate-800">
++              <input type="checkbox" id="enable-selected-module" ${isModuleEnabled ? 'checked' : ''} class="rounded border-slate-300 text-blue-700" />
++              <span>${escapeHtml(moduleOptions[moduleCode])}</span>
++            </label>
++          </td>
++          <td class="py-3 px-4">${rows || '<span class="text-slate-400">No menus configured.</span>'}</td>
++        </tr>
++      `;
++
++      accessMenuTable.querySelector('#enable-selected-module').onchange = (event) => {
++        if (event.target.checked) {
++          enabledModules.add(moduleCode);
++        } else {
++          enabledModules.delete(moduleCode);
++          (menuOptions[moduleCode] || []).forEach(([menuCode, _menuLabel, children]) => {
++            enabledMenus.delete(`${moduleCode}:${menuCode}`);
++            (children || []).forEach((child) => enabledMenus.delete(`${moduleCode}:${child.view}`));
++          });
++        }
++        renderAccessMenuTable();
++      };
++      accessMenuTable.querySelectorAll('[data-menu-code]').forEach((checkbox) => {
++        checkbox.onchange = () => {
++          const key = `${moduleCode}:${checkbox.dataset.menuCode}`;
++          if (checkbox.checked) {
++            enabledMenus.add(key);
++          } else {
++            enabledMenus.delete(key);
++            const parentMenu = (menuOptions[moduleCode] || []).find(([menuCode]) => menuCode === checkbox.dataset.menuCode);
++            if (parentMenu) {
++              (parentMenu[2] || []).forEach((child) => enabledMenus.delete(`${moduleCode}:${child.view}`));
++            }
++          }
++        };
++      });
++    };
++    moduleSelect.onchange = renderAccessMenuTable;
++    renderAccessMenuTable();
++
++    document.getElementById('form-admin-user').onsubmit = async (event) => {
++      event.preventDefault();
++      const form = event.target;
++      const roleIds = Array.from(form.elements.role_ids.selectedOptions).map((option) => Number(option.value));
++      const payload = {
++        username: form.elements.username.value.trim(),
++        full_name: form.elements.full_name.value.trim(),
++        email: form.elements.email.value.trim(),
++        password: form.elements.password.value,
++        is_active: Number(form.elements.is_active.value),
++        role_ids: roleIds,
++      };
++      try {
++        if (user) {
++          await apiRequest(`/master/admin/users/${user.id}`, { method: 'PUT', body: JSON.stringify(payload) });
++          await apiRequest(`/master/admin/users/${user.id}/status`, { method: 'PATCH', body: JSON.stringify({ is_active: payload.is_active }) });
++          const moduleCodes = Array.from(enabledModules);
++          const menuCodes = Array.from(enabledMenus);
++          if (moduleCodes.length || menuCodes.length) {
++            await apiRequest(`/master/admin/users/${user.id}/access`, { method: 'PUT', body: JSON.stringify({ module_codes: moduleCodes, menu_codes: menuCodes }) });
++          } else {
++            await apiRequest(`/master/admin/users/${user.id}/access`, { method: 'PUT', body: JSON.stringify({ module_codes: [], menu_codes: [] }) });
++          }
++          showToast('User and module access updated successfully.');
++        } else {
++          const created = await apiRequest('/master/admin/users', { method: 'POST', body: JSON.stringify(payload) });
++          const moduleCodes = Array.from(enabledModules);
++          const menuCodes = Array.from(enabledMenus);
++          await apiRequest(`/master/admin/users/${created.data.id}/access`, { method: 'PUT', body: JSON.stringify({ module_codes: moduleCodes, menu_codes: menuCodes }) });
++          showToast('User created successfully.');
++        }
++        closeModal();
++        await renderAdminOverview(container);
++      } catch (err) {
++        showToast(err.message || 'Gagal menyimpan user.', 'error');
++      }
++    };
++  };
++
++  document.getElementById('btn-add-user').onclick = () => openUserModal();
++  document.querySelectorAll('[data-edit-user]').forEach((button) => {
++    button.onclick = () => openUserModal(users.find((u) => String(u.id) === button.dataset.editUser));
++  });
++  document.querySelectorAll('[data-toggle-user]').forEach((button) => {
++    button.onclick = async () => {
++      const nextStatus = Number(button.dataset.active) === 1 ? 0 : 1;
++      try {
++        await apiRequest(`/master/admin/users/${button.dataset.toggleUser}/status`, { method: 'PATCH', body: JSON.stringify({ is_active: nextStatus }) });
++        showToast(nextStatus ? 'User berhasil diaktifkan.' : 'User berhasil dinonaktifkan.');
++        await renderAdminOverview(container);
++      } catch (err) {
++        showToast(err.message || 'Gagal mengubah status user.', 'error');
++      }
++    };
++  });
++
+ }
+ 
+ // ==================== MASTER DATA: COMPANY PROFILE / COMPANY MANAGEMENT ====================
+@@ -12620,6 +12942,23 @@ async function renderQuotationsFilteredView(container, statusFilter, titleLabel)
+   `;
+ }
+ 
++function renderMasterDefaultQuotationView(container) {
++  container.innerHTML = `
++    <div class="bg-white rounded-xl shadow p-6">
++      <div class="flex items-center justify-between border-b pb-3 mb-4">
++        <div>
++          <h2 class="text-xl font-bold text-gray-800">
++            <i class="fas fa-file-circle-check text-blue-600 mr-2"></i>Default Quotation
++          </h2>
++          <p class="text-xs text-gray-500 mt-0.5">Master default underwriting quotation values.</p>
++        </div>
++        ${renderStatusBadge('CONFIG')}
++      </div>
++      <p class="text-sm text-slate-600">Konfigurasi Default Quotation tersedia sebagai menu struktur IIBMS. Implementasi field dan penyimpanan akan mengikuti master quotation yang aktif.</p>
++    </div>
++  `;
++}
++
+ function renderComplianceModuleView(container, name, desc) {
+   container.innerHTML = `
+     <div class="bg-white rounded-xl shadow p-6">
+diff --git a/tests/unit/navbar_structure.test.js b/tests/unit/navbar_structure.test.js
+index c5fb44c..95eedff 100644
+--- a/tests/unit/navbar_structure.test.js
++++ b/tests/unit/navbar_structure.test.js
+@@ -14,11 +14,11 @@ test('TOP_MENUS matches all 8 top-level menus and submenus from menu NavBar.txt'
+     'File', 'Sign In', 'Sign Out',
+     'Master', 'Company Profile', 'Partners and Customers', 'Partners - Insurance Companies',
+     'Class of Business & Sub Class of Business', 'Vehicle Brands & Type',
+-    'Currency', 'Occupations', 'Construction Classes', 'Coverage', 'Object Group', 'Commissions', 'Production Target',
++    'Currency', 'Occupations', 'Class Constructions', 'Coverage', 'Default Quotation', 'Object Group', 'Commissions', 'Production Target',
+     'Transactions', 'Queries', 'Registration Quotation', 'Renewal Quotation', 'Endorsement',
+     'Closed Quotation', 'Deleted Quotation', 'Rollback', 'invoice',
+     'Report', 'Monthly Production', 'Year To date Production', 'Source Business Production',
+-    'Renewal Reminder', 'Renewal Notice', 'Earned - unearned Premium',
++    'Renewal Reminder', 'Renewal Notice',
+     'Compliance', 'eReporting', 'Sipo', 'Sprint', 'Apolo', 'Sipesat', 'Sigap', 'Siap Apari', 'Sipelaku', 'GoAML', 'KUMHAM',
+     'Administrations', 'User Management', 'Change Password',
+     'Utilities', 'Log on Local', 'Upload on Local',
+@@ -31,4 +31,8 @@ test('TOP_MENUS matches all 8 top-level menus and submenus from menu NavBar.txt'
+       `Missing menu label in TOP_MENUS: ${label}`
+     );
+   }
++
++  assert.ok(!topMenusBlock.includes(`label: 'Construction Classes'`), 'Legacy menu label Construction Classes should be replaced');
++  assert.ok(!topMenusBlock.includes(`label: 'Earned - unearned Premium'`), 'Unrequested report menu should not be shown');
++  assert.ok(code.includes(`activeView === 'master_default_quotation'`), 'Missing handler for Default Quotation view');
+ });

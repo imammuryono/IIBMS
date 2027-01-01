@@ -9,7 +9,8 @@ test('Monthly Production report uses Closed records and displays monthly/closed 
   const fnEnd = appSource.indexOf('async function renderReportRenewals(container)', fnStart);
   const fnSlice = appSource.slice(fnStart, fnEnd);
 
-  assert.ok(fnSlice.includes('status_filter=CLOSED'), 'Monthly Production must load Closed quotation records');
+  assert.ok(fnSlice.includes("fetchAllQuotationRecords('CLOSED')"), 'Monthly Production must load every page of closed quotation records');
+  assert.ok(fnSlice.includes("rec.transaction_type === 'ENDORSEMENT' ? rec.effective_date : rec.inception_date"), 'Endorsements must display their effective date in production');
   assert.ok(fnSlice.includes('Monthly Closed Policy Production'), 'Monthly Production must show monthly closed-policy summary');
   assert.ok(fnSlice.includes('Closed Policy Portfolio'), 'Monthly Production must show closed-policy portfolio');
   assert.ok(fnSlice.includes('>Premium<'), 'Monthly pivot must include Premium column');

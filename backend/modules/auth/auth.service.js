@@ -29,6 +29,7 @@ async function login({ username, password, ipAddress, userAgent }) {
 
   await authRepo.resetLoginSuccess(user.id);
   const { roles, permissions } = await authRepo.getUserRolesAndPermissions(user.id);
+  const access = await authRepo.getUserModuleMenuAccess(user.id);
 
   const tokenPayload = {
     id: user.id,
@@ -37,6 +38,8 @@ async function login({ username, password, ipAddress, userAgent }) {
     full_name: user.full_name,
     roles: roles.map((r) => r.code),
     permissions,
+    module_access: access.modules,
+    menu_access: access.menus,
   };
 
   const accessToken = jwt.sign(tokenPayload, env.jwt.accessSecret, { expiresIn: env.jwt.accessExpiresIn });
@@ -74,6 +77,8 @@ async function login({ username, password, ipAddress, userAgent }) {
       full_name: user.full_name,
       roles,
       permissions,
+      module_access: access.modules,
+      menu_access: access.menus,
     },
   };
 }
@@ -82,7 +87,8 @@ async function getProfile(userId) {
   const user = await authRepo.findUserById(userId);
   if (!user) throw new AppError(404, 'ERR_NOT_FOUND', 'User tidak ditemukan.');
   const { roles, permissions } = await authRepo.getUserRolesAndPermissions(userId);
-  return { ...user, roles, permissions };
+  const access = await authRepo.getUserModuleMenuAccess(userId);
+  return { ...user, roles, permissions, module_access: access.modules, menu_access: access.menus };
 }
 
 async function logout(user) {

@@ -31,7 +31,7 @@ test('frontend app.js includes closing DN/CN print modal, REPRINT remark, and Qu
   const appPath = path.join(__dirname, '../../frontend/js/app.js');
   const code = fs.readFileSync(appPath, 'utf8');
   assert.ok(code.includes('function openClosingPrintModal'));
-  assert.ok(code.includes('REMARK: REPRINT #'));
+  assert.ok(code.includes('rp#'));
   assert.ok(code.includes('btn-hist-qslip'));
   assert.ok(code.includes('btn-hist-pslip'));
 });

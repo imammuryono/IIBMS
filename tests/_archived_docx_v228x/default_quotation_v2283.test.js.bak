@@ -1,0 +1,30 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const { renderParagraphXmlToHtml } = require('../backend/modules/master/default_quotation.routes');
+const appJsPath = path.resolve(process.cwd(), 'frontend', 'js', 'app.js');
+
+test('v2.28.3 Backend .docx paragraph renderer eliminates double colons and aligns Label : Value cleanly', () => {
+  const samplePXml = '<w:p><w:r><w:t>Limit of Liability:</w:t></w:r><w:r><w:tab/></w:r><w:r><w:t>: USD. 200,000</w:t></w:r></w:p>';
+  const html = renderParagraphXmlToHtml(samplePXml, false);
+  assert.doesNotMatch(html, /:\s*:/, 'Must not render double colons');
+  assert.match(html, /Limit of Liability/);
+  assert.match(html, /USD\. 200,000/);
+});
+
+test('v2.28.3 Frontend Master -> Default Quotation uses English UI, read-only Reference Wording fields, and real-time auto-sync from Document View & Editor', () => {
+  const appJs = fs.readFileSync(appJsPath, 'utf8');
+  assert.match(appJs, /function extractWordingFromEditorHtmlV2283\(htmlStr\)/);
+  assert.match(appJs, /Document View &amp; Editor \(Word Document Format\)/);
+  assert.match(appJs, /Reference Wording for Tab Word \(Registration Quotation\)/);
+  assert.match(appJs, /Auto-Synchronized \(Read-Only\)/);
+  assert.match(appJs, /id="dqTerritorialV2280" readonly/);
+  assert.match(appJs, /id="dqExcludePerilsV2280" readonly/);
+  assert.match(appJs, /id="dqExtendedCoverageV2280" readonly/);
+  assert.match(appJs, /id="dqDeductibleV2280" readonly/);
+  assert.match(appJs, /id="dqAdditionalClausesV2280" readonly/);
+  assert.match(appJs, /addEventListener\('input', \(\) => \{/);
+  assert.match(appJs, /Reload from Original File \(\.docx\)/);
+});

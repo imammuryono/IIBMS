@@ -70,11 +70,14 @@ const PORTAL_MODULES = {
 function userCanAccessModule(user, moduleId) {
   const mod = PORTAL_MODULES[moduleId];
   if (!mod || !user) return false;
+  const moduleAccess = Array.isArray(user.module_access) ? user.module_access : [];
   const userRoles = (user.roles || []).map((r) => (typeof r === 'string' ? r : r.code));
   const userPerms = user.permissions || [];
   const roleOk = userRoles.some((rc) => mod.allowedRoles.includes(rc));
   const permOk = userPerms.includes('*') || mod.requiredPerms.some((p) => userPerms.includes(p));
-  return roleOk || permOk;
+  const rbacOk = roleOk || permOk;
+  // Users without explicit module access keep the existing role/permission behavior.
+  return rbacOk && (!moduleAccess.length || moduleAccess.includes(moduleId));
 }
 
 function showToast(message, type = 'success') {
@@ -352,8 +355,9 @@ const TOP_MENUS = [
       { view: 'master_vehicle_models', label: 'Vehicle Brands & Type', icon: 'fas fa-car' },
       { view: 'master_currency', label: 'Currency', icon: 'fas fa-money-bill-wave' },
       { view: 'master_occupations', label: 'Occupations', icon: 'fas fa-briefcase' },
-      { view: 'master_construction', label: 'Construction Classes', icon: 'fas fa-hard-hat' },
+      { view: 'master_construction', label: 'Class Constructions', icon: 'fas fa-hard-hat' },
       { view: 'master_coverage', label: 'Coverage', icon: 'fas fa-umbrella' },
+      { view: 'master_default_quotation', label: 'Default Quotation', icon: 'fas fa-file-circle-check' },
       { view: 'master_object_group', label: 'Object Group', icon: 'fas fa-boxes' },
       { view: 'master_commissions', label: 'Commissions', icon: 'fas fa-percentage' },
       { view: 'master_production_target', label: 'Production Target', icon: 'fas fa-bullseye' },
@@ -364,10 +368,19 @@ const TOP_MENUS = [
     label: 'Transactions',
     icon: 'fas fa-exchange-alt',
     items: [
-      { view: 'risks', label: 'Queries', icon: 'fas fa-search' },
-      { view: 'quotations', label: 'Registration Quotation', icon: 'fas fa-file-signature' },
-      { view: 'placements', label: 'Renewal Quotation', icon: 'fas fa-sync-alt' },
-      { view: 'policies', label: 'Endorsement', icon: 'fas fa-file-contract' },
+      { view: 'risks', label: 'Queries', icon: 'fas fa-search', children: [
+        { view: 'risk_motor_form', label: 'New Motor Risk', icon: 'fas fa-car' },
+        { view: 'risk_property_form', label: 'New Property Risk', icon: 'fas fa-industry' },
+      ] },
+      { view: 'quotations', label: 'Registration Quotation', icon: 'fas fa-file-signature', children: [
+        { view: 'quotations_comparison', label: 'Quotations Comparison', icon: 'fas fa-file-signature' },
+      ] },
+      { view: 'placements', label: 'Renewal Quotation', icon: 'fas fa-sync-alt', children: [
+        { view: 'placement_co_ins', label: 'Placement & Co-Ins', icon: 'fas fa-handshake' },
+      ] },
+      { view: 'policies', label: 'Endorsement', icon: 'fas fa-file-contract', children: [
+        { view: 'policies_endorsement', label: 'Policies & Endorsements', icon: 'fas fa-file-contract' },
+      ] },
       { view: 'txn_closed_quotation', label: 'Closed Quotation', icon: 'fas fa-check-double' },
       { view: 'txn_deleted_quotation', label: 'Deleted Quotation', icon: 'fas fa-trash-alt' },
       { view: 'txn_rollback', label: 'Rollback', icon: 'fas fa-undo-alt' },
@@ -384,7 +397,6 @@ const TOP_MENUS = [
       { view: 'report_source_business', label: 'Source Business Production', icon: 'fas fa-sitemap' },
       { view: 'report_renewals', label: 'Renewal Reminder', icon: 'fas fa-bell' },
       { view: 'report_renewal_notice', label: 'Renewal Notice', icon: 'fas fa-envelope-open-text' },
-      { view: 'report_earned_unearned', label: 'Earned - unearned Premium', icon: 'fas fa-balance-scale' },
     ],
   },
   {
@@ -434,16 +446,87 @@ const TOP_MENUS = [
   },
 ];
 function findGroupForView(viewId) {
+  const parentViewByChild = {
+    risk_motor_form: 'risks',
+    risk_property_form: 'risks',
+    quotations_comparison: 'quotations',
+    placement_co_ins: 'placements',
+    policies_endorsement: 'policies',
+  };
+  if (parentViewByChild[viewId]) viewId = parentViewByChild[viewId];
   for (const grp of TOP_MENUS) {
     if (grp.items.some((it) => it.view === viewId)) return grp;
   }
   return TOP_MENUS[0];
 }
 
+function canUserAccessView(user, viewId) {
+  if (viewId === 'dashboard') return true;
+  const moduleAccess = Array.isArray(user.module_access) ? user.module_access : [];
+  const menuAccess = Array.isArray(user.menu_access) ? user.menu_access : [];
+  if (!moduleAccess.length && !menuAccess.length) return true;
+
+  const group = findGroupForView(viewId);
+  const menuModuleCode = group.id.replace(/_group$/, '');
+  const rbacModuleCode = menuModuleCode === 'transactions' ? 'underwriting' : menuModuleCode;
+  if (!moduleAccess.includes(rbacModuleCode)) return false;
+
+  const childViewIds = {
+    risk_motor_form: 'risk_motor_form',
+    risk_property_form: 'risk_property_form',
+    quotations_comparison: 'quotations_comparison',
+    placement_co_ins: 'placement_co_ins',
+    policies_endorsement: 'policies_endorsement',
+  };
+  const moduleMenuAccess = menuAccess.filter((entry) => entry.startsWith(`${rbacModuleCode}:`));
+  if (!moduleMenuAccess.length) return true;
+  if (childViewIds[viewId]) {
+    return moduleMenuAccess.some((entry) => entry.split(':')[1] === viewId);
+  }
+  const parentViewByChild = {
+    risks: ['risk_motor_form', 'risk_property_form'],
+    quotations: ['quotations_comparison'],
+    placements: ['placement_co_ins'],
+    policies: ['policies_endorsement'],
+  };
+  const allowedViews = moduleMenuAccess.map((entry) => entry.split(':')[1]);
+  return allowedViews.includes(viewId) || (parentViewByChild[viewId] || []).some((childView) => allowedViews.includes(childView));
+}
+
 function renderUnderwritingShell() {
   const user = getCurrentUser();
   const roleBadges = (user.roles || []).map((r) => r.code || r).join(', ');
   const activeGroup = findGroupForView(activeView);
+  const moduleAccess = Array.isArray(user.module_access) ? user.module_access : [];
+  const menuAccess = Array.isArray(user.menu_access) ? user.menu_access : [];
+  const quickUnderwritingItems = [
+    { view: 'risk_motor_form', label: '+ New Motor Risk', icon: 'fas fa-car' },
+    { view: 'risk_property_form', label: '+ New Property Risk', icon: 'fas fa-industry' },
+    { view: 'quotations_comparison', label: 'Quotations Comparison', icon: 'fas fa-file-signature' },
+    { view: 'placement_co_ins', label: 'Placement & Co-Ins', icon: 'fas fa-handshake' },
+    { view: 'policies_endorsement', label: 'Policies & Endorsements', icon: 'fas fa-file-contract' },
+  ];
+  const toRbacModuleCode = (groupId) => {
+    const menuModuleCode = groupId.replace(/_group$/, '');
+    return menuModuleCode === 'transactions' ? 'underwriting' : menuModuleCode;
+  };
+  const getVisibleItemsForGroup = (grp) => {
+    const menuModuleCode = grp.id.replace(/_group$/, '');
+    const rbacModuleCode = toRbacModuleCode(grp.id);
+    if (!moduleAccess.length && !menuAccess.length) return grp.items;
+    if (!moduleAccess.includes(rbacModuleCode)) return [];
+    const moduleMenuAccess = menuAccess.filter((entry) => entry.startsWith(`${rbacModuleCode}:`));
+    if (moduleMenuAccess.length) {
+      const allowedViews = moduleMenuAccess.map((entry) => entry.split(':')[1]);
+      return grp.items.filter((item) => allowedViews.includes(item.view)
+        || (item.children || []).some((child) => allowedViews.includes(child.view)));
+    }
+    return grp.items;
+  };
+  const accessibleTopMenus = moduleAccess.length
+    ? TOP_MENUS.filter((grp) => moduleAccess.includes(toRbacModuleCode(grp.id)))
+    : TOP_MENUS;
+  const visibleActiveItems = getVisibleItemsForGroup(activeGroup);
   const todayStr = new Date().toLocaleDateString('id-ID', {
     weekday: 'long',
     day: '2-digit',
@@ -468,7 +551,7 @@ function renderUnderwritingShell() {
 
           <!-- Standard Brokerage Dropdown Navigation -->
           <nav class="hidden md:flex items-center gap-1 text-sm font-medium" id="top-navbar-menus">
-            ${TOP_MENUS.map((grp) => {
+            ${accessibleTopMenus.map((grp) => {
               const isGrpActive = grp.id === activeGroup.id;
               if (grp.directView) {
                 return `
@@ -490,7 +573,7 @@ function renderUnderwritingShell() {
                     <i class="fas fa-chevron-down text-[10px] opacity-80"></i>
                   </button>
                   <div id="dropdown-${grp.id}" class="menu-dropdown">
-                    ${grp.items.map((item) => `
+                    ${getVisibleItemsForGroup(grp).map((item) => `
                       <button type="button" data-view="${item.view}" class="dropdown-link ${activeView === item.view ? 'bg-blue-50 text-blue-700 font-semibold' : ''}">
                         <i class="${item.icon} w-4 text-center text-blue-600"></i>
                         <span>${escapeHtml(item.label)}</span>
@@ -542,7 +625,7 @@ function renderUnderwritingShell() {
             <span class="text-xs font-bold uppercase tracking-wider">${escapeHtml(activeGroup.label)}</span>
           </div>
           <nav class="py-1.5">
-            ${activeGroup.items.map((item) => `
+            ${visibleActiveItems.map((item) => `
               <button data-view="${item.view}" class="menu-item w-full text-left px-4 py-2.5 text-sm text-slate-700 flex items-center gap-3 ${
                 activeView === item.view ? 'active' : ''
               }">
@@ -552,26 +635,16 @@ function renderUnderwritingShell() {
             `).join('')}
           </nav>
 
-          <!-- Quick Operational Shortcuts (Always Accessible in Sidebar) -->
+          <!-- Quick Operational Shortcuts -->
           <div class="px-4 py-2.5 mt-2 border-t border-b border-slate-200 bg-slate-100/80 text-[11px] font-bold uppercase tracking-wider text-slate-500">
             Quick Underwriting Workflow
           </div>
           <nav class="py-1.5">
-            <button data-view="risk_motor_form" class="menu-item w-full text-left px-4 py-2 text-xs text-slate-700 flex items-center gap-2.5 ${activeView === 'risk_motor_form' ? 'active' : ''}">
-              <i class="fas fa-car w-4 text-center text-blue-600"></i><span>+ New Motor Risk</span>
-            </button>
-            <button data-view="risk_property_form" class="menu-item w-full text-left px-4 py-2 text-xs text-slate-700 flex items-center gap-2.5 ${activeView === 'risk_property_form' ? 'active' : ''}">
-              <i class="fas fa-industry w-4 text-center text-indigo-600"></i><span>+ New Property Risk</span>
-            </button>
-            <button data-view="quotations" class="menu-item w-full text-left px-4 py-2 text-xs text-slate-700 flex items-center gap-2.5 ${activeView === 'quotations' ? 'active' : ''}">
-              <i class="fas fa-file-signature w-4 text-center text-amber-600"></i><span>Quotations Comparison</span>
-            </button>
-            <button data-view="placements" class="menu-item w-full text-left px-4 py-2 text-xs text-slate-700 flex items-center gap-2.5 ${activeView === 'placements' ? 'active' : ''}">
-              <i class="fas fa-handshake w-4 text-center text-emerald-600"></i><span>Placement & Co-Ins</span>
-            </button>
-            <button data-view="policies" class="menu-item w-full text-left px-4 py-2 text-xs text-slate-700 flex items-center gap-2.5 ${activeView === 'policies' ? 'active' : ''}">
-              <i class="fas fa-file-contract w-4 text-center text-blue-800"></i><span>Policies & Endorsements</span>
-            </button>
+            ${quickUnderwritingItems.filter((item) => canUserAccessView(user, item.view)).map((item) => `
+              <button data-view="${item.view}" class="menu-item w-full text-left px-4 py-2 text-xs text-slate-700 flex items-center gap-2.5 ${activeView === item.view ? 'active' : ''}">
+                <i class="${item.icon} w-4 text-center text-slate-500"></i><span>${escapeHtml(item.label)}</span>
+              </button>
+            `).join('')}
           </nav>
         </div>
 
@@ -651,6 +724,10 @@ function renderUnderwritingShell() {
 // ==================== 4. VIEW ROUTER & OPERATIONAL SCREENS ====================
 async function loadActiveView() {
   const main = document.getElementById('main-content');
+  if (!canUserAccessView(getCurrentUser(), activeView)) {
+    activeView = 'dashboard';
+    showToast('Menu tidak tersedia untuk hak akses user ini.', 'error');
+  }
   main.innerHTML = `
     <div class="bg-white p-8 rounded-xl shadow-sm flex flex-col items-center justify-center my-8">
       <div class="animate-spin rounded-full h-10 w-10 border-b-2 border-blue-600 mb-3"></div>
@@ -672,6 +749,9 @@ async function loadActiveView() {
     else if (activeView === 'quotations') await renderTxnRegistrationQuotationView(main);
     else if (activeView === 'placements') await renderTxnRenewalQuotationView(main);
     else if (activeView === 'policies') await renderTxnEndorsementView(main);
+    else if (activeView === 'quotations_comparison') await renderTxnRegistrationQuotationView(main);
+    else if (activeView === 'placement_co_ins') await renderTxnRenewalQuotationView(main);
+    else if (activeView === 'policies_endorsement') await renderTxnEndorsementView(main);
     else if (activeView === 'report_production') await renderReportProduction(main);
     else if (activeView === 'report_renewals') await renderReportRenewals(main);
     else if (activeView === 'admin_users') await renderAdminOverview(main);
@@ -680,6 +760,7 @@ async function loadActiveView() {
     else if (activeView === 'master_occupations') await renderMasterOccupationsView(main);
     else if (activeView === 'master_construction') await renderMasterConstructionView(main);
     else if (activeView === 'master_coverage') await renderMasterCoverageView(main);
+    else if (activeView === 'master_default_quotation') await renderMasterDefaultQuotationView(main);
     else if (activeView === 'master_object_group') await renderMasterObjectGroupView(main);
     else if (activeView === 'master_commissions') await renderMasterCommissionsView(main);
     else if (activeView === 'master_production_target') await renderMasterProductionTargetView(main);
@@ -690,7 +771,6 @@ async function loadActiveView() {
     else if (activeView === 'report_ytd_production') await renderReportProduction(main);
     else if (activeView === 'report_source_business') await renderReportProduction(main);
     else if (activeView === 'report_renewal_notice') await renderReportRenewals(main);
-    else if (activeView === 'report_earned_unearned') await renderReportProduction(main);
     else if (activeView === 'compliance_ereporting') renderComplianceModuleView(main, 'eReporting', 'Electronic Regulatory & Brokerage Performance Reporting');
     else if (activeView === 'compliance_sipo') renderComplianceModuleView(main, 'Sipo', 'Insurance / OJK Reporting System');
     else if (activeView === 'compliance_sprint') renderComplianceModuleView(main, 'Sprint', 'Integrity & Supervisory Reporting');
@@ -2282,10 +2362,36 @@ function renderMasterPropertyReferences(container) {
   `;
 }
 
+async function fetchAllQuotationRecords(statusFilter, filters = {}) {
+  const pageSize = 100;
+  const rows = [];
+  let page = 1;
+  let total = null;
+  while (true) {
+    const params = new URLSearchParams({
+      page: String(page),
+      limit: String(pageSize),
+      status_filter: String(statusFilter),
+      _ts: String(Date.now()),
+    });
+    Object.entries(filters).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && String(value).trim()) params.set(key, String(value).trim());
+    });
+    const response = await apiRequest(`/master/quotation-records?${params.toString()}`, { cache: 'no-store' });
+    const batch = Array.isArray(response?.data) ? response.data : [];
+    rows.push(...batch);
+    const responseTotal = Number(response?.meta?.total);
+    if (Number.isFinite(responseTotal) && responseTotal >= 0) total = responseTotal;
+    if (batch.length === 0 || (total !== null ? rows.length >= total : batch.length < pageSize)) break;
+    page += 1;
+  }
+  return rows;
+}
+
 async function renderReportProduction(container) {
   const [dashboardRes, closedRes, lookupsRes] = await Promise.all([
     apiRequest('/underwriting/dashboard').catch(() => ({ data: {} })),
-    apiRequest('/master/quotation-records?page=1&limit=100&status_filter=CLOSED&_ts=' + Date.now(), { cache: 'no-store' }).catch(() => ({ data: [] })),
+    fetchAllQuotationRecords('CLOSED').then((rows) => ({ data: rows })).catch(() => ({ data: [] })),
     (Array.isArray(lookups?.customers) ? Promise.resolve({ data: lookups }) : apiRequest('/master/lookups').catch(() => ({ data: {} }))),
   ]);
   const data = dashboardRes.data || {};
@@ -2297,37 +2403,59 @@ async function renderReportProduction(container) {
     lookups = { ...lookups, ...lookupsRes.data };
   }
 
+  const isMonthlyReport = activeView === 'report_production';
+
   const formatDatePart = (value) => value ? String(value).slice(0, 10) : '-';
-  const resolveGrossPremium = (rec) => Number(
-    rec.premium_details?.gross_premium ?? rec.premium_amount ?? 0
-  );
-  const resolveTsi = (rec) => Number(rec.tsi_amount ?? rec.premium_details?.sum_insured ?? 0);
+  const resolveGrossPremium = (rec) => getProductionPremiumAmount(rec);
+  const resolveTsi = (rec) => getProductionSumInsuredAmount(rec);
   const resolveBrokerage = (rec) => {
+    const calculation = rec.premium_details?.calculation || {};
+    if (rec.transaction_type === 'ENDORSEMENT' && calculation.commission_amount !== undefined) {
+      return Number(calculation.commission_amount || 0);
+    }
     const gross = resolveGrossPremium(rec);
     const pct = Number(rec.premium_details?.brokerage_pct ?? 0);
     return gross * pct / 100;
   };
   const resolvePph = (rec) => {
+    const calculation = rec.premium_details?.calculation || {};
+    if (rec.transaction_type === 'ENDORSEMENT') {
+      const commission = Number(calculation.commission_amount || 0);
+      return commission * Number(rec.premium_details?.pph_pct ?? 0) / 100;
+    }
     const gross = resolveGrossPremium(rec);
     const pct = Number(rec.premium_details?.pph_pct ?? 2);
     return gross * pct / 100;
   };
   const resolveDiscount = (rec) => {
-    const gross = resolveGrossPremium(rec);
     const pd = rec.premium_details || {};
+    const calculation = pd.calculation || {};
+    if (rec.transaction_type === 'ENDORSEMENT' && calculation.discount_delta !== undefined) {
+      return Number(calculation.discount_delta || 0);
+    }
+    const gross = resolveGrossPremium(rec);
     if (pd.discount_amount !== undefined && pd.discount_amount !== null) return Number(pd.discount_amount || 0);
     return gross * Number(pd.discount_pct ?? 0) / 100;
   };
   const resolvePpn = (rec) => {
+    const calculation = rec.premium_details?.calculation || {};
+    if (rec.transaction_type === 'ENDORSEMENT') {
+      const commission = Number(calculation.commission_amount || 0);
+      return commission * Number(rec.premium_details?.ppn_pct ?? 0) / 100;
+    }
     const gross = resolveGrossPremium(rec);
     const pct = Number(rec.premium_details?.ppn_pct ?? 2.2);
     return gross * pct / 100;
   };
   const resolveAgentCommission = (rec) => {
+    if (rec.transaction_type === 'ENDORSEMENT') {
+      return Number(rec.endorsement_details?.agent_commission ?? rec.premium_details?.calculation?.agent_commission ?? 0);
+    }
     const pd = rec.premium_details || {};
     return Number(pd.agent_commission ?? pd.agent_commission_amount ?? rec.agent_commission ?? 0);
   };
-  const resolveNetBrokerage = (rec) => Math.max(0, resolveBrokerage(rec) - resolveAgentCommission(rec));
+  const resolveNetBrokerage = (rec) =>
+    resolveBrokerage(rec) - resolvePph(rec) - resolveAgentCommission(rec);
   const resolveClientName = (rec) => {
     const base = String(rec.client_name || '-').trim() || '-';
     const qq = String(rec.client_qq || '').trim();
@@ -2358,24 +2486,49 @@ async function renderReportProduction(container) {
   const reportMarketing = document.getElementById('reportProductionMarketing')?.value || '';
   const reportAgent = document.getElementById('reportProductionAgent')?.value || '';
   const reportRenewal = document.getElementById('reportProductionRenewal')?.value || '';
+  const reportSourceMonth = document.getElementById('reportSourceMonth')?.value || '';
+  const reportSourceChartMetric = document.getElementById('reportSourceChartMetric')?.value || 'premium';
   let yearRecords = closedRecords.filter((rec) =>
     String(rec.effective_date || rec.closed_at || rec.inception_date || '').startsWith(reportYear)
   );
-  if (reportMarketing) {
-    yearRecords = yearRecords.filter((rec) => resolveMarketingName(rec) === reportMarketing);
-  }
-  if (reportAgent) {
-    yearRecords = yearRecords.filter((rec) => resolveAgentName(rec) === reportAgent);
-  }
-  if (reportRenewal === 'Renewal') {
-    yearRecords = yearRecords.filter((rec) => /^\d{2}$/.test(String(rec.endors || '').trim()) && Number(String(rec.endors).trim()) >= 1);
-  } else if (reportRenewal === 'New Business') {
-    yearRecords = yearRecords.filter((rec) => String(rec.endors || '').trim() === '' || String(rec.endors || '').trim() === '00');
-  }
+  const applyReportFilters = (records) => {
+    let filtered = records;
+    if (reportMarketing) {
+      filtered = filtered.filter((rec) => resolveMarketingName(rec) === reportMarketing);
+    }
+    if (reportAgent) {
+      filtered = filtered.filter((rec) => resolveAgentName(rec) === reportAgent);
+    }
+    if (reportRenewal === 'Renewal') {
+      filtered = filtered.filter((rec) => /^\d{2}$/.test(String(rec.endors || '').trim()) && Number(String(rec.endors).trim()) >= 1);
+    } else if (reportRenewal === 'New Business') {
+      filtered = filtered.filter((rec) => String(rec.endors || '').trim() === '' || String(rec.endors || '').trim() === '00');
+    }
+    return filtered;
+  };
+  yearRecords = applyReportFilters(yearRecords);
+  const previousYear = Number(reportYear) - 1;
+  let previousYearRecords = closedRecords.filter((rec) =>
+    String(rec.effective_date || rec.closed_at || rec.inception_date || '').startsWith(String(previousYear))
+  );
+  previousYearRecords = applyReportFilters(previousYearRecords);
+  const formatAchievementPercent = (current, previous) =>
+    previous > 0 ? `${((current / previous) * 100).toFixed(2)}%` : 'N/A';
+  const formatComparisonCells = (current, previous, currencyCode = 'IDR') => `
+    <td class="py-2.5 px-2 text-right font-mono whitespace-nowrap border-l border-gray-200">${formatCurrency(current, currencyCode)}</td>
+    <td class="py-2.5 px-2 text-right font-mono whitespace-nowrap">${formatCurrency(previous, currencyCode)}</td>
+    <td class="py-2.5 px-2 text-right font-mono whitespace-nowrap border-r border-gray-200">${formatAchievementPercent(current, previous)}</td>
+  `;
+  const formatComparison = (current, previous, currencyCode = 'IDR') =>
+    `<span>${formatCurrency(current, currencyCode)}</span><span class="text-slate-400 mx-1">:</span><span>${formatCurrency(previous, currencyCode)}</span>`;
 
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const monthlyRows = months.map((month, monthIndex) => {
     const rows = yearRecords.filter((rec) => {
+      const dateText = String(rec.effective_date || rec.closed_at || rec.inception_date || '');
+      return dateText && Number(dateText.slice(5, 7)) === monthIndex + 1;
+    });
+    const previousRows = previousYearRecords.filter((rec) => {
       const dateText = String(rec.effective_date || rec.closed_at || rec.inception_date || '');
       return dateText && Number(dateText.slice(5, 7)) === monthIndex + 1;
     });
@@ -2389,6 +2542,16 @@ async function renderReportProduction(container) {
       ppn: rows.reduce((sum, rec) => sum + resolvePpn(rec), 0),
       agentCommission: rows.reduce((sum, rec) => sum + resolveAgentCommission(rec), 0),
       netBrokerage: rows.reduce((sum, rec) => sum + resolveNetBrokerage(rec), 0),
+      previous: {
+        count: previousRows.length,
+        premium: previousRows.reduce((sum, rec) => sum + resolveGrossPremium(rec), 0),
+        brokerage: previousRows.reduce((sum, rec) => sum + resolveBrokerage(rec), 0),
+        discount: previousRows.reduce((sum, rec) => sum + resolveDiscount(rec), 0),
+        pph: previousRows.reduce((sum, rec) => sum + resolvePph(rec), 0),
+        ppn: previousRows.reduce((sum, rec) => sum + resolvePpn(rec), 0),
+        agentCommission: previousRows.reduce((sum, rec) => sum + resolveAgentCommission(rec), 0),
+        netBrokerage: previousRows.reduce((sum, rec) => sum + resolveNetBrokerage(rec), 0),
+      },
     };
   });
   const grandTotal = monthlyRows.reduce((acc, row) => ({
@@ -2401,6 +2564,16 @@ async function renderReportProduction(container) {
     agentCommission: acc.agentCommission + row.agentCommission,
     netBrokerage: acc.netBrokerage + row.netBrokerage,
   }), { count: 0, premium: 0, brokerage: 0, discount: 0, pph: 0, ppn: 0, agentCommission: 0, netBrokerage: 0 });
+  const previousGrandTotal = {
+    count: previousYearRecords.length,
+    premium: previousYearRecords.reduce((sum, rec) => sum + resolveGrossPremium(rec), 0),
+    brokerage: previousYearRecords.reduce((sum, rec) => sum + resolveBrokerage(rec), 0),
+    discount: previousYearRecords.reduce((sum, rec) => sum + resolveDiscount(rec), 0),
+    pph: previousYearRecords.reduce((sum, rec) => sum + resolvePph(rec), 0),
+    ppn: previousYearRecords.reduce((sum, rec) => sum + resolvePpn(rec), 0),
+    agentCommission: previousYearRecords.reduce((sum, rec) => sum + resolveAgentCommission(rec), 0),
+    netBrokerage: previousYearRecords.reduce((sum, rec) => sum + resolveNetBrokerage(rec), 0),
+  };
   const closedPolicyPortfolioPageSize = 10;
   const closedPolicyPortfolioTotalPages = Math.max(1, Math.ceil(yearRecords.length / closedPolicyPortfolioPageSize));
   closedPolicyPortfolioPage = Math.min(closedPolicyPortfolioPage, closedPolicyPortfolioTotalPages);
@@ -2409,11 +2582,472 @@ async function renderReportProduction(container) {
     closedPolicyPortfolioPage * closedPolicyPortfolioPageSize
   );
 
+  const isYtdProduction = activeView === 'report_ytd_production';
+  const isSourceBusiness = activeView === 'report_source_business';
+  const usePolishedClosedTable = isMonthlyReport || isYtdProduction;
+  const reportHeaderTitle = isMonthlyReport
+    ? 'Monthly Report'
+    : (isYtdProduction
+      ? 'Year To date Production'
+      : (isSourceBusiness ? 'Production Summary by Source Business' : 'Production &amp; Portfolio Summary Report'));
+  const monthlyTableTitle = isMonthlyReport
+    ? 'Monthly Report'
+    : (isYtdProduction
+      ? 'Monthly Closed Policy Production To date'
+      : (isSourceBusiness ? 'Monthly Closed Policy Production by Source' : 'Monthly Closed Policy Production'));
+  const closedTableTitle = usePolishedClosedTable ? 'Monthly Closed Policy' : 'Closed Policy Portfolio';
+  const bottomSectionTitle = isSourceBusiness ? 'Chart of Source of Business' : closedTableTitle;
+
+  const getRecordMonthNumber = (rec) => {
+    const dateText = String(rec.effective_date || rec.closed_at || rec.inception_date || '');
+    const m = Number(dateText.slice(5, 7));
+    return Number.isFinite(m) && m >= 1 && m <= 12 ? m : 0;
+  };
+  const selectedSourceMonthNum = reportSourceMonth ? Number(reportSourceMonth) : 0;
+  const selectedSourceMonthLabel = selectedSourceMonthNum >= 1 && selectedSourceMonthNum <= 12
+    ? months[selectedSourceMonthNum - 1]
+    : 'All Months';
+
+  const sourceYearRecords = selectedSourceMonthNum
+    ? yearRecords.filter((rec) => getRecordMonthNumber(rec) === selectedSourceMonthNum)
+    : yearRecords;
+  const sourcePreviousYearRecords = selectedSourceMonthNum
+    ? previousYearRecords.filter((rec) => getRecordMonthNumber(rec) === selectedSourceMonthNum)
+    : previousYearRecords;
+
+  const sourceYtdYearRecords = selectedSourceMonthNum
+    ? yearRecords.filter((rec) => {
+        const m = getRecordMonthNumber(rec);
+        return m >= 1 && m <= selectedSourceMonthNum;
+      })
+    : yearRecords;
+  const sourceYtdPreviousYearRecords = selectedSourceMonthNum
+    ? previousYearRecords.filter((rec) => {
+        const m = getRecordMonthNumber(rec);
+        return m >= 1 && m <= selectedSourceMonthNum;
+      })
+    : previousYearRecords;
+
+  const sourceGroupMap = new Map();
+  const ensureSourceBucket = (marketing, agent) => {
+    const key = `${marketing}|||${agent}`;
+    if (!sourceGroupMap.has(key)) {
+      sourceGroupMap.set(key, {
+        marketing,
+        agent,
+        count: 0,
+        premium: 0,
+        brokerage: 0,
+        discount: 0,
+        pph: 0,
+        ppn: 0,
+        agentCommission: 0,
+        netBrokerage: 0,
+        previous: {
+          count: 0,
+          premium: 0,
+          brokerage: 0,
+          discount: 0,
+          pph: 0,
+          ppn: 0,
+          agentCommission: 0,
+          netBrokerage: 0,
+        },
+      });
+    }
+    return sourceGroupMap.get(key);
+  };
+  sourceYearRecords.forEach((rec) => {
+    const bucket = ensureSourceBucket(resolveMarketingName(rec), resolveAgentName(rec));
+    bucket.count += 1;
+    bucket.premium += resolveGrossPremium(rec);
+    bucket.brokerage += resolveBrokerage(rec);
+    bucket.discount += resolveDiscount(rec);
+    bucket.pph += resolvePph(rec);
+    bucket.ppn += resolvePpn(rec);
+    bucket.agentCommission += resolveAgentCommission(rec);
+    bucket.netBrokerage += resolveNetBrokerage(rec);
+  });
+  sourcePreviousYearRecords.forEach((rec) => {
+    const bucket = ensureSourceBucket(resolveMarketingName(rec), resolveAgentName(rec));
+    bucket.previous.count += 1;
+    bucket.previous.premium += resolveGrossPremium(rec);
+    bucket.previous.brokerage += resolveBrokerage(rec);
+    bucket.previous.discount += resolveDiscount(rec);
+    bucket.previous.pph += resolvePph(rec);
+    bucket.previous.ppn += resolvePpn(rec);
+    bucket.previous.agentCommission += resolveAgentCommission(rec);
+    bucket.previous.netBrokerage += resolveNetBrokerage(rec);
+  });
+  const sourceBusinessRows = Array.from(sourceGroupMap.values()).sort((a, b) =>
+    a.marketing.localeCompare(b.marketing) || a.agent.localeCompare(b.agent)
+  );
+  const sourceGrandTotal = sourceBusinessRows.reduce((acc, row) => ({
+    count: acc.count + row.count,
+    premium: acc.premium + row.premium,
+    brokerage: acc.brokerage + row.brokerage,
+    discount: acc.discount + row.discount,
+    pph: acc.pph + row.pph,
+    ppn: acc.ppn + row.ppn,
+    agentCommission: acc.agentCommission + row.agentCommission,
+    netBrokerage: acc.netBrokerage + row.netBrokerage,
+  }), { count: 0, premium: 0, brokerage: 0, discount: 0, pph: 0, ppn: 0, agentCommission: 0, netBrokerage: 0 });
+  const sourcePreviousGrandTotal = sourceBusinessRows.reduce((acc, row) => ({
+    count: acc.count + row.previous.count,
+    premium: acc.premium + row.previous.premium,
+    brokerage: acc.brokerage + row.previous.brokerage,
+    discount: acc.discount + row.previous.discount,
+    pph: acc.pph + row.previous.pph,
+    ppn: acc.ppn + row.previous.ppn,
+    agentCommission: acc.agentCommission + row.previous.agentCommission,
+    netBrokerage: acc.netBrokerage + row.previous.netBrokerage,
+  }), { count: 0, premium: 0, brokerage: 0, discount: 0, pph: 0, ppn: 0, agentCommission: 0, netBrokerage: 0 });
+
+  const isSourceNetBrokerageMetric = reportSourceChartMetric === 'net_brokerage';
+  const sourceChartMetricLabel = isSourceNetBrokerageMetric ? 'Net Brokerage' : 'Premium';
+  const resolveSourceChartMetricValue = (rec) =>
+    isSourceNetBrokerageMetric ? resolveNetBrokerage(rec) : resolveGrossPremium(rec);
+  const sourceYtdPeriodLabel = selectedSourceMonthNum
+    ? `YTD Jan–${selectedSourceMonthLabel}`
+    : 'Year to Date';
+
+  const sourcePieColors = ['#2563eb', '#059669', '#7c3aed', '#d97706', '#dc2626', '#0891b2', '#4f46e5', '#65a30d', '#db2777', '#0f766e'];
+  const buildSourcePieChart = (currentRecords, prevRecords, resolver, emptyLabel) => {
+    const map = new Map();
+    const ensureEntry = (label) => {
+      if (!map.has(label)) {
+        map.set(label, { name: label, count: 0, previousCount: 0, value: 0, previousValue: 0 });
+      }
+      return map.get(label);
+    };
+    currentRecords.forEach((rec) => {
+      const rawName = resolver(rec);
+      const label = rawName && rawName !== '-' ? rawName : emptyLabel;
+      const cur = ensureEntry(label);
+      cur.count += 1;
+      cur.value += resolveSourceChartMetricValue(rec);
+    });
+    prevRecords.forEach((rec) => {
+      const rawName = resolver(rec);
+      const label = rawName && rawName !== '-' ? rawName : emptyLabel;
+      const cur = ensureEntry(label);
+      cur.previousCount += 1;
+      cur.previousValue += resolveSourceChartMetricValue(rec);
+    });
+    const items = Array.from(map.values()).sort((a, b) =>
+      b.value - a.value || b.previousValue - a.previousValue || b.count - a.count || a.name.localeCompare(b.name)
+    );
+    const totalValue = items.reduce((sum, item) => sum + item.value, 0);
+    const totalPreviousValue = items.reduce((sum, item) => sum + item.previousValue, 0);
+    const totalPositiveWeight = items.reduce((sum, item) => sum + Math.max(0, item.value), 0);
+    const totalCount = items.reduce((sum, item) => sum + item.count, 0);
+    const useCountFallback = totalPositiveWeight <= 0 && totalCount > 0;
+    const totalBase = useCountFallback ? totalCount : totalPositiveWeight;
+    let offset = 0;
+    const stops = items.map((item, idx) => {
+      const weight = useCountFallback ? item.count : Math.max(0, item.value);
+      const start = offset;
+      offset += totalBase > 0 ? (weight / totalBase) * 100 : 0;
+      return `${sourcePieColors[idx % sourcePieColors.length]} ${start}% ${offset}%`;
+    });
+    return {
+      totalValue,
+      totalPreviousValue,
+      totalCount,
+      gradient: totalBase > 0 ? `conic-gradient(${stops.join(', ')})` : 'conic-gradient(#e2e8f0 0% 100%)',
+      items: items.map((item, idx) => {
+        const weight = useCountFallback ? item.count : Math.max(0, item.value);
+        return {
+          ...item,
+          pct: totalBase > 0 ? ((weight / totalBase) * 100).toFixed(1) : '0.0',
+          color: sourcePieColors[idx % sourcePieColors.length],
+        };
+      }),
+    };
+  };
+  const marketingSourcePie = buildSourcePieChart(sourceYtdYearRecords, sourceYtdPreviousYearRecords, resolveMarketingName, 'Unassigned Marketing');
+  const agentSourcePie = buildSourcePieChart(sourceYtdYearRecords, sourceYtdPreviousYearRecords, resolveAgentName, 'Direct (No Agent)');
+
+  const sourceBusinessSummaryTableHtml = `
+        <div class="table-responsive overflow-x-auto border border-slate-200 rounded-lg">
+          <table class="min-w-[2760px] w-full divide-y divide-gray-200 text-[11px]">
+            <thead class="bg-gray-50">
+              <tr>
+                <th rowspan="2" class="py-2 px-3 text-left font-bold text-slate-700 uppercase border-r border-gray-300 min-w-[170px]">Marketing</th>
+                <th rowspan="2" class="py-2 px-3 text-left font-bold text-slate-700 uppercase border-r border-gray-300 min-w-[170px]">Agent</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-x border-gray-300">Premium</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-x border-gray-300">Brokerage</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-x border-gray-300">Discount</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-x border-gray-300">PPh 2%</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-x border-gray-300">PPN 2.2%</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-x border-gray-300">Agent Commission</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-l border-gray-300">Net Brokerage</th>
+              </tr>
+              <tr>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 bg-white">
+              ${sourceBusinessRows.length === 0 ? `
+                <tr><td colspan="23" class="py-6 text-center text-gray-400">No closed policies found for ${reportYear} or ${previousYear}.</td></tr>
+              ` : sourceBusinessRows.map((row) => `
+                <tr class="odd:bg-white even:bg-slate-50/60 hover:bg-blue-50/40 transition-colors">
+                  <td class="py-2.5 px-3 font-semibold text-slate-800 border-r border-gray-200 align-top whitespace-normal break-words">${escapeHtml(row.marketing)}</td>
+                  <td class="py-2.5 px-3 font-medium text-slate-700 border-r border-gray-200 align-top whitespace-normal break-words">${escapeHtml(row.agent)}</td>
+                  ${formatComparisonCells(row.premium, row.previous.premium)}
+                  ${formatComparisonCells(row.brokerage, row.previous.brokerage)}
+                  ${formatComparisonCells(row.discount, row.previous.discount)}
+                  ${formatComparisonCells(row.pph, row.previous.pph)}
+                  ${formatComparisonCells(row.ppn, row.previous.ppn)}
+                  ${formatComparisonCells(row.agentCommission, row.previous.agentCommission)}
+                  ${formatComparisonCells(row.netBrokerage, row.previous.netBrokerage)}
+                </tr>
+              `).join('')}
+              <tr class="bg-slate-100 font-bold">
+                <td colspan="2" class="py-3 px-3 border-r border-gray-300">Grand Total${selectedSourceMonthNum ? ` (${selectedSourceMonthLabel})` : ''}</td>
+                ${formatComparisonCells(sourceGrandTotal.premium, sourcePreviousGrandTotal.premium)}
+                ${formatComparisonCells(sourceGrandTotal.brokerage, sourcePreviousGrandTotal.brokerage)}
+                ${formatComparisonCells(sourceGrandTotal.discount, sourcePreviousGrandTotal.discount)}
+                ${formatComparisonCells(sourceGrandTotal.pph, sourcePreviousGrandTotal.pph)}
+                ${formatComparisonCells(sourceGrandTotal.ppn, sourcePreviousGrandTotal.ppn)}
+                ${formatComparisonCells(sourceGrandTotal.agentCommission, sourcePreviousGrandTotal.agentCommission)}
+                ${formatComparisonCells(sourceGrandTotal.netBrokerage, sourcePreviousGrandTotal.netBrokerage)}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+  `;
+
+  const sourceBusinessChartsHtml = `
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="bg-slate-50 rounded-xl border border-slate-200 p-5">
+            <div class="flex flex-wrap items-start justify-between gap-2 mb-3">
+              <div>
+                <h4 class="text-sm font-bold text-slate-800"><i class="fas fa-user-tie text-blue-600 mr-1.5"></i>Marketing Production Chart (${sourceChartMetricLabel})</h4>
+                <p class="text-[11px] text-slate-500">${sourceYtdPeriodLabel} ${sourceChartMetricLabel} distribution by Marketing (${reportYear} : ${previousYear})</p>
+              </div>
+              <div class="text-right">
+                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-500">YTD (${reportYear} : ${previousYear})</div>
+                <div class="px-2.5 py-1 rounded-md bg-blue-50 border border-blue-100 text-[11px] font-mono font-semibold text-blue-900">
+                  ${formatComparison(marketingSourcePie.totalValue, marketingSourcePie.totalPreviousValue)}
+                  <span class="ml-1.5 text-blue-700">(${formatAchievementPercent(marketingSourcePie.totalValue, marketingSourcePie.totalPreviousValue)})</span>
+                </div>
+              </div>
+            </div>
+            ${marketingSourcePie.items.length === 0 ? `
+              <div class="h-44 flex items-center justify-center text-xs text-slate-400">No closed marketing production data for ${reportYear} or ${previousYear}.</div>
+            ` : `
+              <div class="flex flex-col sm:flex-row items-center gap-6">
+                <div class="w-40 h-40 rounded-full shadow-sm shrink-0 border border-white" role="img" aria-label="Marketing Production Pie Chart" style="background: ${marketingSourcePie.gradient}"></div>
+                <div class="w-full space-y-2">
+                  ${marketingSourcePie.items.map((item) => `
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-xs bg-white px-3 py-2 rounded-lg border border-slate-100">
+                      <span class="flex items-center gap-2 min-w-0">
+                        <span class="w-3 h-3 rounded-sm shrink-0" style="background:${item.color}"></span>
+                        <span class="truncate font-medium text-slate-700" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</span>
+                        <span class="text-[11px] font-semibold text-slate-500">${item.pct}% (${item.count})</span>
+                      </span>
+                      <span class="text-right font-mono text-[11px] tabular-nums whitespace-nowrap text-blue-900">
+                        ${formatComparison(item.value, item.previousValue)}
+                        <span class="text-slate-500 ml-1">(${formatAchievementPercent(item.value, item.previousValue)})</span>
+                      </span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            `}
+          </div>
+
+          <div class="bg-slate-50 rounded-xl border border-slate-200 p-5">
+            <div class="flex flex-wrap items-start justify-between gap-2 mb-3">
+              <div>
+                <h4 class="text-sm font-bold text-slate-800"><i class="fas fa-handshake text-emerald-600 mr-1.5"></i>Agent Production Chart (${sourceChartMetricLabel})</h4>
+                <p class="text-[11px] text-slate-500">${sourceYtdPeriodLabel} ${sourceChartMetricLabel} distribution by Agent (${reportYear} : ${previousYear})</p>
+              </div>
+              <div class="text-right">
+                <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-500">YTD (${reportYear} : ${previousYear})</div>
+                <div class="px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-100 text-[11px] font-mono font-semibold text-emerald-900">
+                  ${formatComparison(agentSourcePie.totalValue, agentSourcePie.totalPreviousValue)}
+                  <span class="ml-1.5 text-emerald-700">(${formatAchievementPercent(agentSourcePie.totalValue, agentSourcePie.totalPreviousValue)})</span>
+                </div>
+              </div>
+            </div>
+            ${agentSourcePie.items.length === 0 ? `
+              <div class="h-44 flex items-center justify-center text-xs text-slate-400">No closed agent production data for ${reportYear} or ${previousYear}.</div>
+            ` : `
+              <div class="flex flex-col sm:flex-row items-center gap-6">
+                <div class="w-40 h-40 rounded-full shadow-sm shrink-0 border border-white" role="img" aria-label="Agent Production Pie Chart" style="background: ${agentSourcePie.gradient}"></div>
+                <div class="w-full space-y-2">
+                  ${agentSourcePie.items.map((item) => `
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-xs bg-white px-3 py-2 rounded-lg border border-slate-100">
+                      <span class="flex items-center gap-2 min-w-0">
+                        <span class="w-3 h-3 rounded-sm shrink-0" style="background:${item.color}"></span>
+                        <span class="truncate font-medium text-slate-700" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</span>
+                        <span class="text-[11px] font-semibold text-slate-500">${item.pct}% (${item.count})</span>
+                      </span>
+                      <span class="text-right font-mono text-[11px] tabular-nums whitespace-nowrap text-emerald-900">
+                        ${formatComparison(item.value, item.previousValue)}
+                        <span class="text-slate-500 ml-1">(${formatAchievementPercent(item.value, item.previousValue)})</span>
+                      </span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            `}
+          </div>
+        </div>
+  `;
+
+  const monthlySummaryTableHtml = isMonthlyReport ? `
+        <div class="table-responsive border rounded-lg">
+          <table class="min-w-full divide-y divide-gray-200 text-xs">
+            <thead class="bg-gray-50">
+              <tr>
+                <th class="py-2.5 px-3 text-left font-bold text-slate-700 uppercase">Month</th>
+                <th class="py-2.5 px-3 text-right font-bold text-slate-700 uppercase whitespace-nowrap">Premium</th>
+                <th class="py-2.5 px-3 text-right font-bold text-slate-700 uppercase whitespace-nowrap">Brokerage</th>
+                <th class="py-2.5 px-3 text-right font-bold text-slate-700 uppercase whitespace-nowrap">Discount</th>
+                <th class="py-2.5 px-3 text-right font-bold text-slate-700 uppercase whitespace-nowrap">PPh 2%</th>
+                <th class="py-2.5 px-3 text-right font-bold text-slate-700 uppercase whitespace-nowrap">PPN 2.2%</th>
+                <th class="py-2.5 px-3 text-right font-bold text-slate-700 uppercase whitespace-nowrap">Agent Commission</th>
+                <th class="py-2.5 px-3 text-right font-bold text-slate-700 uppercase whitespace-nowrap">Net Brokerage</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 bg-white">
+              ${monthlyRows.map((row) => `
+                <tr class="hover:bg-slate-50">
+                  <td class="py-2.5 px-3 font-semibold">${row.month}</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(row.premium)}</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(row.brokerage)}</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(row.discount)}</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(row.pph)}</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(row.ppn)}</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(row.agentCommission)}</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(row.netBrokerage)}</td>
+                </tr>
+              `).join('')}
+              <tr class="bg-slate-100 font-bold">
+                <td class="py-3 px-3">Grand Total</td>
+                <td class="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(grandTotal.premium)}</td>
+                <td class="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(grandTotal.brokerage)}</td>
+                <td class="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(grandTotal.discount)}</td>
+                <td class="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(grandTotal.pph)}</td>
+                <td class="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(grandTotal.ppn)}</td>
+                <td class="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(grandTotal.agentCommission)}</td>
+                <td class="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(grandTotal.netBrokerage)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+  ` : `
+        <div class="table-responsive border rounded-lg">
+          <table class="min-w-[2600px] divide-y divide-gray-200 text-[11px]">
+            <thead class="bg-gray-50">
+              <tr>
+                <th rowspan="2" class="py-2 px-3 text-left font-bold text-slate-700 uppercase border-r border-gray-300">Month</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-x border-gray-300">Premium</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-x border-gray-300">Brokerage</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-x border-gray-300">Discount</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-x border-gray-300">PPh 2%</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-x border-gray-300">PPN 2.2%</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-x border-gray-300">Agent Commission</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-l border-gray-300">Net Brokerage</th>
+              </tr>
+              <tr>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 bg-white">
+              ${monthlyRows.map((row) => `
+                <tr class="hover:bg-slate-50">
+                  <td class="py-2.5 px-3 font-semibold border-r border-gray-200">${row.month}</td>
+                  ${formatComparisonCells(row.premium, row.previous.premium)}
+                  ${formatComparisonCells(row.brokerage, row.previous.brokerage)}
+                  ${formatComparisonCells(row.discount, row.previous.discount)}
+                  ${formatComparisonCells(row.pph, row.previous.pph)}
+                  ${formatComparisonCells(row.ppn, row.previous.ppn)}
+                  ${formatComparisonCells(row.agentCommission, row.previous.agentCommission)}
+                  ${formatComparisonCells(row.netBrokerage, row.previous.netBrokerage)}
+                </tr>
+              `).join('')}
+              <tr class="bg-slate-100 font-bold">
+                <td class="py-3 px-3 border-r border-gray-300">Grand Total</td>
+                ${formatComparisonCells(grandTotal.premium, previousGrandTotal.premium)}
+                ${formatComparisonCells(grandTotal.brokerage, previousGrandTotal.brokerage)}
+                ${formatComparisonCells(grandTotal.discount, previousGrandTotal.discount)}
+                ${formatComparisonCells(grandTotal.pph, previousGrandTotal.pph)}
+                ${formatComparisonCells(grandTotal.ppn, previousGrandTotal.ppn)}
+                ${formatComparisonCells(grandTotal.agentCommission, previousGrandTotal.agentCommission)}
+                ${formatComparisonCells(grandTotal.netBrokerage, previousGrandTotal.netBrokerage)}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+  `;
+
+  const closedPolicyFooterHtml = isMonthlyReport ? `
+              <tr>
+                <td colspan="7" class="py-3 px-4 text-left whitespace-nowrap">Grand Total (${reportYear})</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.premium)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.brokerage)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.discount)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.pph)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.ppn)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.agentCommission)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.netBrokerage)}</td>
+              </tr>
+  ` : `
+              <tr>
+                <td colspan="7" class="py-3 px-4 text-left whitespace-nowrap">Comparison (${reportYear} : ${previousYear})</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatComparison(grandTotal.premium, previousGrandTotal.premium)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatComparison(grandTotal.brokerage, previousGrandTotal.brokerage)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatComparison(grandTotal.discount, previousGrandTotal.discount)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatComparison(grandTotal.pph, previousGrandTotal.pph)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatComparison(grandTotal.ppn, previousGrandTotal.ppn)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatComparison(grandTotal.agentCommission, previousGrandTotal.agentCommission)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatComparison(grandTotal.netBrokerage, previousGrandTotal.netBrokerage)}</td>
+              </tr>
+  `;
+
+  const closedTableMinWidthClass = isYtdProduction ? 'min-w-[2400px]' : (isMonthlyReport ? 'min-w-[2150px]' : 'min-w-[2100px]');
+  const insuredHeaderClass = usePolishedClosedTable
+    ? 'py-3 px-4 text-left font-bold text-gray-600 uppercase min-w-[260px] max-w-[340px]'
+    : 'py-3 px-4 text-left font-bold text-gray-600 uppercase';
+  const insuredCellClass = usePolishedClosedTable
+    ? 'py-3 px-4 min-w-[260px] max-w-[340px] whitespace-normal break-words leading-snug align-top text-slate-800'
+    : 'py-2.5 px-4';
+  const marketingHeaderClass = usePolishedClosedTable
+    ? 'py-3 px-4 text-left font-bold text-gray-600 uppercase min-w-[160px] max-w-[220px]'
+    : 'py-3 px-4 text-left font-bold text-gray-600 uppercase whitespace-nowrap';
+  const marketingCellClass = usePolishedClosedTable
+    ? 'py-3 px-4 min-w-[160px] max-w-[220px] whitespace-normal break-words leading-snug align-top text-slate-700'
+    : 'py-2.5 px-4 whitespace-nowrap';
+  const moneyHeaderClass = usePolishedClosedTable
+    ? 'py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap min-w-[155px]'
+    : 'py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap';
+  const moneyCellClass = usePolishedClosedTable
+    ? 'py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap align-top min-w-[155px]'
+    : 'py-2.5 px-4 text-right font-mono whitespace-nowrap';
+  const rowCellAlignClass = usePolishedClosedTable ? ' align-top' : '';
+  const rowStripeClass = usePolishedClosedTable ? 'odd:bg-white even:bg-slate-50/60 hover:bg-blue-50/40 transition-colors' : 'hover:bg-slate-50';
+
   container.innerHTML = `
     <div class="bg-white rounded-xl shadow p-6">
       <div class="flex flex-wrap justify-between items-center gap-3 mb-5">
         <div>
-          <h2 class="text-lg font-bold text-gray-800 mb-1"><i class="fas fa-chart-line text-blue-600 mr-2"></i>Production &amp; Portfolio Summary Report</h2>
+          <h2 class="text-lg font-bold text-gray-800 mb-1"><i class="fas fa-chart-line text-blue-600 mr-2"></i>${reportHeaderTitle}</h2>
           <p class="text-xs text-gray-500">Closed policy production report.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
@@ -2449,91 +3083,86 @@ async function renderReportProduction(container) {
       </div>
 
       <div class="mb-6">
-        <h3 class="text-sm font-bold text-slate-700 mb-2">Monthly Closed Policy Production</h3>
-        <div class="table-responsive border rounded-lg">
-          <table class="min-w-full divide-y divide-gray-200 text-xs">
-            <thead class="bg-gray-50">
-              <tr>
-                <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase">Month</th>
-                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">Premium</th>
-                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">Brokerage</th>
-                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">Discount</th>
-                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">PPh 2%</th>
-                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">PPN 2.2%</th>
-                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">Agent Commission</th>
-                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">Net Brokerage</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100 bg-white">
-              ${monthlyRows.map((row) => `
-                <tr class="hover:bg-slate-50">
-                  <td class="py-2.5 px-4 font-semibold">${row.month}</td>
-                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(row.premium)}</td>
-                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(row.brokerage)}</td>
-                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(row.discount)}</td>
-                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(row.pph)}</td>
-                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(row.ppn)}</td>
-                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(row.agentCommission)}</td>
-                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(row.netBrokerage)}</td>
-                </tr>
-              `).join('')}
-              <tr class="bg-slate-100 font-bold">
-                <td class="py-3 px-4">Grand Total</td>
-                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.premium)}</td>
-                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.brokerage)}</td>
-                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.discount)}</td>
-                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.pph)}</td>
-                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.ppn)}</td>
-                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.agentCommission)}</td>
-                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.netBrokerage)}</td>
-              </tr>
-            </tbody>
-          </table>
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <h3 class="text-sm font-bold text-slate-700">${monthlyTableTitle}</h3>
+          ${isSourceBusiness ? `
+            <div class="flex items-center gap-1.5">
+              <label class="text-xs font-semibold text-slate-600" for="reportSourceMonth">Production Month</label>
+              <select id="reportSourceMonth" class="form-input py-1.5 text-xs w-40">
+                <option value="">All Months</option>
+                ${months.map((m, idx) => {
+                  const val = String(idx + 1).padStart(2, '0');
+                  return `<option value="${val}" ${val === reportSourceMonth ? 'selected' : ''}>${m}</option>`;
+                }).join('')}
+              </select>
+            </div>
+          ` : ''}
         </div>
+        ${isSourceBusiness ? sourceBusinessSummaryTableHtml : monthlySummaryTableHtml}
       </div>
 
       <div>
-        <h3 class="text-sm font-bold text-slate-700 mb-2">Closed Policy Portfolio</h3>
-        <div class="table-responsive border rounded-lg">
-          <table class="min-w-[2100px] divide-y divide-gray-200 text-xs">
-            <thead class="bg-gray-50">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <h3 class="text-sm font-bold text-slate-700">${bottomSectionTitle}</h3>
+          ${isSourceBusiness ? `
+            <div class="flex flex-wrap items-center gap-3">
+              <span class="text-[11px] font-mono text-slate-500">${sourceYtdPeriodLabel} (${reportYear} : ${previousYear})</span>
+              <div class="flex items-center gap-1.5">
+                <label class="text-xs font-semibold text-slate-600" for="reportSourceChartMetric">Metric</label>
+                <select id="reportSourceChartMetric" class="form-input py-1.5 text-xs w-40">
+                  <option value="premium" ${reportSourceChartMetric !== 'net_brokerage' ? 'selected' : ''}>Premium</option>
+                  <option value="net_brokerage" ${reportSourceChartMetric === 'net_brokerage' ? 'selected' : ''}>Net Brokerage</option>
+                </select>
+              </div>
+            </div>
+          ` : ''}
+        </div>
+        ${isSourceBusiness ? sourceBusinessChartsHtml : `
+        <div class="table-responsive overflow-x-auto border border-slate-200 rounded-lg">
+          <table class="${closedTableMinWidthClass} w-full divide-y divide-slate-200 text-xs">
+            <thead class="bg-gray-50 border-b border-slate-200">
               <tr>
                 <th class="py-3 px-4 text-center font-bold text-gray-600 uppercase whitespace-nowrap w-12">No.</th>
-                <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase">Policy No.</th>
-                <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase">Insured</th>
-                <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase">Marketing</th>
-                <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase">Inception</th>
-                <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase">Expiry</th>
-                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase">TSI</th>
-                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase">Premium</th>
-                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase">Brokerage</th>
-                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase">Discount</th>
-                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">PPh 2%</th>
-                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">PPN 2.2%</th>
-                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">Agent Commission</th>
-                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">Net Brokerage</th>
+                <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase whitespace-nowrap">Policy No.</th>
+                <th class="${insuredHeaderClass}">Insured</th>
+                <th class="${marketingHeaderClass}">Marketing</th>
+                <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase whitespace-nowrap min-w-[112px]">Inception / Effective</th>
+                <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase whitespace-nowrap min-w-[112px]">Expiry</th>
+                <th class="${moneyHeaderClass}">TSI</th>
+                <th class="${moneyHeaderClass}">Premium</th>
+                <th class="${moneyHeaderClass}">Brokerage</th>
+                <th class="${moneyHeaderClass}">Discount</th>
+                <th class="${moneyHeaderClass}">PPh 2%</th>
+                <th class="${moneyHeaderClass}">PPN 2.2%</th>
+                <th class="${moneyHeaderClass}">Agent Commission</th>
+                <th class="${moneyHeaderClass}">Net Brokerage</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-gray-100 bg-white">
+            <tbody class="divide-y divide-slate-100 bg-white">
               ${closedPolicyPortfolioPageRows.length === 0 ? `<tr><td colspan="14" class="py-6 text-center text-gray-400">No closed policies found for ${reportYear}.</td></tr>` : closedPolicyPortfolioPageRows.map((rec, index) => `
-                <tr class="hover:bg-slate-50">
-                  <td class="py-2.5 px-4 text-center text-slate-500 tabular-nums">${(closedPolicyPortfolioPage - 1) * closedPolicyPortfolioPageSize + index + 1}</td>
-                  <td class="py-2.5 px-4 font-mono font-bold text-blue-900 whitespace-nowrap">${escapeHtml(rec.policy_no || '-')}</td>
-                  <td class="py-2.5 px-4">${escapeHtml(resolveClientName(rec))}</td>
-                  <td class="py-2.5 px-4">${escapeHtml(resolveMarketingName(rec))}</td>
-                  <td class="py-2.5 px-4 font-mono whitespace-nowrap">${formatDatePart(rec.inception_date)}</td>
-                  <td class="py-2.5 px-4 font-mono whitespace-nowrap">${formatDatePart(rec.expiry_date || rec.conversion_to)}</td>
-                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(resolveTsi(rec), rec.currency_code)}</td>
-                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(resolveGrossPremium(rec), rec.currency_code)}</td>
-                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(resolveBrokerage(rec), rec.currency_code)}</td>
-                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(resolveDiscount(rec), rec.currency_code)}</td>
-                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(resolvePph(rec), rec.currency_code)}</td>
-                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(resolvePpn(rec), rec.currency_code)}</td>
-                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(resolveAgentCommission(rec), rec.currency_code)}</td>
-                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(resolveNetBrokerage(rec), rec.currency_code)}</td>
+                <tr class="${rowStripeClass}">
+                  <td class="py-3 px-4 text-center text-slate-500 font-medium tabular-nums whitespace-nowrap${rowCellAlignClass}">${(closedPolicyPortfolioPage - 1) * closedPolicyPortfolioPageSize + index + 1}</td>
+                  <td class="py-3 px-4 font-mono font-bold text-blue-900 whitespace-nowrap min-w-[165px]${rowCellAlignClass}">${escapeHtml(rec.policy_no || '-')}
+                    ${rec.transaction_type === 'ENDORSEMENT' ? `<span class="mt-1 block text-[10px] font-semibold text-amber-800">Endorsement ${escapeHtml(rec.endorsement_number || rec.reg_no || '')}</span>` : ''}
+                  </td>
+                  <td class="${insuredCellClass}">${escapeHtml(resolveClientName(rec))}</td>
+                  <td class="${marketingCellClass}">${escapeHtml(resolveMarketingName(rec))}</td>
+                  <td class="py-3 px-4 font-mono whitespace-nowrap min-w-[112px] text-slate-700${rowCellAlignClass}">${formatDatePart(rec.transaction_type === 'ENDORSEMENT' ? rec.effective_date : rec.inception_date)}</td>
+                  <td class="py-3 px-4 font-mono whitespace-nowrap min-w-[112px] text-slate-700${rowCellAlignClass}">${formatDatePart(rec.expiry_date || rec.conversion_to)}</td>
+                  <td class="${moneyCellClass}">${formatCurrency(resolveTsi(rec), rec.currency_code)}</td>
+                  <td class="${moneyCellClass}">${formatCurrency(resolveGrossPremium(rec), rec.currency_code)}</td>
+                  <td class="${moneyCellClass}">${formatCurrency(resolveBrokerage(rec), rec.currency_code)}</td>
+                  <td class="${moneyCellClass}">${formatCurrency(resolveDiscount(rec), rec.currency_code)}</td>
+                  <td class="${moneyCellClass}">${formatCurrency(resolvePph(rec), rec.currency_code)}</td>
+                  <td class="${moneyCellClass}">${formatCurrency(resolvePpn(rec), rec.currency_code)}</td>
+                  <td class="${moneyCellClass}">${formatCurrency(resolveAgentCommission(rec), rec.currency_code)}</td>
+                  <td class="${moneyCellClass}">${formatCurrency(resolveNetBrokerage(rec), rec.currency_code)}</td>
                 </tr>
               `).join('')}
             </tbody>
+            <tfoot class="bg-slate-100 border-t font-bold">
+              ${closedPolicyFooterHtml}
+            </tfoot>
           </table>
         </div>
         <div id="closedPolicyPortfolioPagination" class="px-4 py-3 border-t flex items-center justify-between gap-3 bg-slate-50 text-xs">
@@ -2544,11 +3173,12 @@ async function renderReportProduction(container) {
             <button type="button" id="closedPolicyPortfolioNext" ${closedPolicyPortfolioPage >= closedPolicyPortfolioTotalPages ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Next</button>
           </div>
         </div>
+        `}
       </div>
     </div>
   `;
 
-  ['reportProductionYear', 'reportProductionMarketing', 'reportProductionAgent', 'reportProductionRenewal'].forEach((id) => {
+  ['reportProductionYear', 'reportProductionMarketing', 'reportProductionAgent', 'reportProductionRenewal', 'reportSourceMonth', 'reportSourceChartMetric'].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', () => {
       closedPolicyPortfolioPage = 1;
       renderReportProduction(container);
@@ -2570,92 +3200,910 @@ async function renderReportProduction(container) {
 }
 
 async function renderReportRenewals(container) {
-  const { data: policies } = await apiRequest('/underwriting/policies');
-  container.innerHTML = `
-    <div class="bg-white rounded-xl shadow p-6">
-      <h2 class="text-lg font-bold text-gray-800 mb-1"><i class="fas fa-clock text-purple-600 mr-2"></i>Policy Expiry & Renewal Monitoring</h2>
-      <p class="text-xs text-gray-500 mb-5">Daftar seluruh polis tercatat beserta tanggal jatuh tempo pertanggungan.</p>
-      <table class="w-full text-sm text-left border">
-        <thead class="bg-gray-50 border-b text-xs uppercase text-gray-500">
-          <tr>
-            <th class="py-3 px-4">Policy No.</th>
-            <th class="py-3 px-4">Insured</th>
-            <th class="py-3 px-4">LoB</th>
-            <th class="py-3 px-4">Expiry Date</th>
-            <th class="py-3 px-4 text-right">Gross Premium</th>
-            <th class="py-3 px-4">Status</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y">
-          ${policies.length === 0 ? `<tr><td colspan="6" class="py-6 text-center text-gray-400">No policies recorded.</td></tr>` : policies.map((pol) => `
+  if (activeView !== 'report_renewals') {
+    const { data: policies } = await apiRequest('/underwriting/policies');
+    container.innerHTML = `
+      <div class="bg-white rounded-xl shadow p-6">
+        <h2 class="text-lg font-bold text-gray-800 mb-1"><i class="fas fa-clock text-purple-600 mr-2"></i>Policy Expiry & Renewal Monitoring</h2>
+        <p class="text-xs text-gray-500 mb-5">Daftar seluruh polis tercatat beserta tanggal jatuh tempo pertanggungan.</p>
+        <table class="w-full text-sm text-left border">
+          <thead class="bg-gray-50 border-b text-xs uppercase text-gray-500">
             <tr>
-              <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(pol.policy_number)}</td>
-              <td class="py-2.5 px-4">${escapeHtml(pol.customer_name)}</td>
-              <td class="py-2.5 px-4 text-xs">${escapeHtml(pol.lob_code)}</td>
-              <td class="py-2.5 px-4 font-mono text-xs">${String(pol.expiry_date).slice(0, 10)}</td>
-              <td class="py-2.5 px-4 text-right font-mono tabular-nums">${formatCurrency(pol.gross_premium, pol.currency_code)}</td>
-              <td class="py-2.5 px-4">${renderStatusBadge(pol.status)}</td>
+              <th class="py-3 px-4">Policy No.</th>
+              <th class="py-3 px-4">Insured</th>
+              <th class="py-3 px-4">LoB</th>
+              <th class="py-3 px-4">Expiry Date</th>
+              <th class="py-3 px-4 text-right">Gross Premium</th>
+              <th class="py-3 px-4">Status</th>
             </tr>
-          `).join('')}
-        </tbody>
-      </table>
+          </thead>
+          <tbody class="divide-y">
+            ${policies.length === 0 ? `<tr><td colspan="6" class="py-6 text-center text-gray-400">No policies recorded.</td></tr>` : policies.map((pol) => `
+              <tr>
+                <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(pol.policy_number)}</td>
+                <td class="py-2.5 px-4">${escapeHtml(pol.customer_name)}</td>
+                <td class="py-2.5 px-4 text-xs">${escapeHtml(pol.lob_code)}</td>
+                <td class="py-2.5 px-4 font-mono text-xs">${String(pol.expiry_date).slice(0, 10)}</td>
+                <td class="py-2.5 px-4 text-right font-mono tabular-nums">${formatCurrency(pol.gross_premium, pol.currency_code)}</td>
+                <td class="py-2.5 px-4">${renderStatusBadge(pol.status)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+    return;
+  }
+
+  const [polRes, closedQuotRes, lookupsRes] = await Promise.all([
+    apiRequest('/underwriting/policies').catch(() => ({ data: [] })),
+    apiRequest('/master/quotation-records?page=1&limit=100&status_filter=CLOSED&_ts=' + Date.now(), { cache: 'no-store' }).catch(() => ({ data: [] })),
+    (Array.isArray(lookups?.customers) && lookups.customers.length > 0)
+      ? Promise.resolve({ data: lookups })
+      : apiRequest('/master/lookups').catch(() => ({ data: null })),
+  ]);
+  if (lookupsRes?.data && Array.isArray(lookupsRes.data.customers)) {
+    lookups = { ...lookups, ...lookupsRes.data };
+  }
+  const customersMaster = Array.isArray(lookups?.customers) ? lookups.customers : [];
+  const rawPolicies = polRes.data || [];
+  const closedQuots = closedQuotRes.data || [];
+
+  const mergedMap = new Map();
+  for (const pol of rawPolicies) {
+    const policyNo = String(pol.policy_number || '').trim();
+    if (!policyNo) continue;
+    mergedMap.set(policyNo.toUpperCase(), {
+      reg_no: pol.reg_no || pol.quotation_number || '-',
+      policy_number: policyNo,
+      policy_no: policyNo,
+      client_name: String(pol.customer_name || '-').replace(/\s+QQ\s+[\s\S]*$/i, '').trim() || '-',
+      client_qq: String(pol.client_qq || '').trim() || '-',
+      qq_name: String(pol.client_qq || '').trim() || '-',
+      cob: pol.cob_name || pol.lob_name || pol.lob_code || '-',
+      cob_name: pol.cob_name || pol.lob_name || pol.lob_code || '-',
+      inception_date: pol.inception_date || null,
+      expiry_date: pol.expiry_date || null,
+      effective_date: pol.effective_date || pol.inception_date || null,
+      created_at: pol.created_at || null,
+      marketing_id: pol.marketing_id || null,
+      marketing_name: pol.marketing_name || '',
+      agent_id: pol.agent_id || null,
+      agent_name: pol.agent_name || '',
+      endors: pol.endors || '',
+      renewal_source_id: pol.renewal_source_id || null,
+      renewal_source_reg_no: pol.renewal_source_reg_no || '',
+      gross_premium: Number(pol.gross_premium || 0),
+      currency_code: pol.currency_code || 'IDR',
+      insurers: pol.insurers || [],
+      source_quotation: null,
+    });
+  }
+
+  for (const rec of closedQuots) {
+    if (rec.transaction_type === 'ENDORSEMENT') continue;
+    const policyNo = String(rec.policy_no || '').trim();
+    if (!policyNo || policyNo === '-') continue;
+    const key = policyNo.toUpperCase();
+    const pd = rec.premium_details || {};
+    const grossPrem = Number(pd.gross_premium ?? rec.premium_amount ?? 0);
+    const existing = mergedMap.get(key) || {};
+    const qqVal = String(rec.client_qq || existing.qq_name || '').trim() || '-';
+    const cobVal = rec.cob_name || rec.cob_code || existing.cob || '-';
+    mergedMap.set(key, {
+      ...existing,
+      reg_no: rec.reg_no || existing.reg_no || '-',
+      policy_number: policyNo,
+      policy_no: policyNo,
+      client_name: String(rec.client_name || existing.client_name || '-').replace(/\s+QQ\s+[\s\S]*$/i, '').trim() || '-',
+      client_qq: qqVal,
+      qq_name: qqVal,
+      cob: cobVal,
+      cob_name: cobVal,
+      inception_date: rec.inception_date || existing.inception_date || null,
+      expiry_date: rec.expiry_date || rec.conversion_to || existing.expiry_date || null,
+      effective_date: rec.effective_date || rec.inception_date || existing.effective_date || null,
+      created_at: rec.created_at || existing.created_at || null,
+      marketing_id: rec.marketing_id || existing.marketing_id || null,
+      marketing_name: rec.marketing_name || existing.marketing_name || '',
+      agent_id: rec.agent_id || existing.agent_id || null,
+      agent_name: rec.agent_name || existing.agent_name || '',
+      endors: rec.endors || existing.endors || '',
+      renewal_source_id: rec.renewal_source_id || existing.renewal_source_id || null,
+      renewal_source_reg_no: rec.renewal_source_reg_no || existing.renewal_source_reg_no || '',
+      gross_premium: grossPrem || existing.gross_premium || 0,
+      currency_code: rec.currency_code || existing.currency_code || 'IDR',
+      insurers: rec.insurers || existing.insurers || [],
+      source_quotation: rec,
+    });
+  }
+
+  const formatDmy = (val) => {
+    if (!val) return '-';
+    const m = String(val).slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return String(val).slice(0, 10);
+    return `${m[3]}/${m[2]}/${m[1]}`;
+  };
+
+  const formatEnDateShort = (dateObj) => {
+    const dt = dateObj instanceof Date ? dateObj : new Date(dateObj || Date.now());
+    const monthsEn = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return `${dt.getDate()} ${monthsEn[dt.getMonth()] || ''} ${dt.getFullYear()}`;
+  };
+
+  const today = new Date();
+  const todayUtc = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  const computeDaysLeft = (expVal) => {
+    const m = String(expVal || '').slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    const expUtc = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return Math.round((expUtc - todayUtc) / 86400000);
+  };
+
+  const allRows = Array.from(mergedMap.values()).map((row) => {
+    const daysLeft = computeDaysLeft(row.expiry_date);
+    let bucket = 'gt120';
+    if (daysLeft === null) bucket = 'gt120';
+    else if (daysLeft < 0) bucket = 'overdue';
+    else if (daysLeft <= 30) bucket = 'd0_30';
+    else if (daysLeft <= 60) bucket = 'd31_60';
+    else if (daysLeft <= 90) bucket = 'd61_90';
+    else if (daysLeft <= 120) bucket = 'd91_120';
+    else bucket = 'gt120';
+    return { ...row, daysLeft, bucket };
+  }).sort((a, b) => {
+    if (a.daysLeft === null && b.daysLeft === null) return 0;
+    if (a.daysLeft === null) return 1;
+    if (b.daysLeft === null) return -1;
+    return a.daysLeft - b.daysLeft;
+  });
+
+  const filterOpts = typeof extractTxnFilterOptions === 'function'
+    ? extractTxnFilterOptions(allRows, customersMaster)
+    : { years: [], marketings: [], agents: [] };
+
+  const state = { search: '', year: '', marketing: '', agent: '', type: '', page: 1 };
+  const pageSize = 10;
+
+  const getFilteredRows = () => {
+    if (typeof filterTxnRecordsUniform === 'function') {
+      return filterTxnRecordsUniform(allRows, customersMaster, state);
+    }
+    const q = state.search.trim().toLowerCase();
+    return allRows.filter((r) => !q || `${r.reg_no} ${r.policy_number} ${r.client_name} ${r.qq_name} ${r.cob}`.toLowerCase().includes(q));
+  };
+
+  container.innerHTML = `
+    <div class="bg-white rounded-xl shadow overflow-hidden">
+      <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h2 class="text-lg font-bold text-gray-800 mb-0.5"><i class="fas fa-clock text-purple-600 mr-2"></i>Policy Expiry & Renewal Monitoring</h2>
+          <p class="text-xs text-gray-500">Ageing monitoring of recorded policies by remaining days until expiry.</p>
+        </div>
+        <button type="button" id="renewalReminderPrintV2272" class="btn-primary px-4 py-2 text-xs font-semibold inline-flex items-center gap-1.5">
+          <i class="fas fa-print"></i>Print
+        </button>
+      </div>
+
+      <div id="renewalReminderUniformToolbarV2272" class="px-6 py-4 border-b bg-slate-50/70 flex flex-col gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="relative w-full sm:w-80">
+            <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+            <input type="text" id="renewalReminderSearchV2270" class="form-input pl-8 pr-8 py-1.5 text-xs w-full" placeholder="Search Reg No, Policy No., Client, QQ, COB..." />
+            <button type="button" id="renewalReminderClearV2270" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs" title="Clear search">&times;</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="renewalReminderYearV2272" class="form-input py-1.5 text-xs w-28" aria-label="Filter by Year">
+              <option value="">All Years</option>
+              ${filterOpts.years.map((y) => `<option value="${y}">${y}</option>`).join('')}
+            </select>
+            <select id="renewalReminderMarketingV2272" class="form-input py-1.5 text-xs w-40" aria-label="Filter by Marketing">
+              <option value="">All Marketing</option>
+              ${filterOpts.marketings.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('')}
+            </select>
+            <select id="renewalReminderAgentV2272" class="form-input py-1.5 text-xs w-40" aria-label="Filter by Agent">
+              <option value="">All Agents</option>
+              ${filterOpts.agents.map((a) => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('')}
+            </select>
+            <select id="renewalReminderTypeV2272" class="form-input py-1.5 text-xs w-36" aria-label="Filter by Type">
+              <option value="">All Types</option>
+              <option value="New Business">New Business</option>
+              <option value="Renewal">Renewal</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="p-6">
+        <div class="table-responsive overflow-x-auto border border-slate-200 rounded-lg shadow-sm">
+          <table id="renewalReminderAgeingTable" class="w-max min-w-full table-auto border-collapse text-xs">
+            <thead class="bg-slate-100/90 text-slate-700">
+              <tr>
+                <th rowspan="2" class="py-3 px-3.5 text-center font-bold border border-slate-200 whitespace-nowrap w-12">No</th>
+                <th rowspan="2" class="py-3 px-3.5 text-left font-bold border border-slate-200 whitespace-nowrap">Reg No</th>
+                <th rowspan="2" class="py-3 px-3.5 text-left font-bold border border-slate-200 whitespace-nowrap">Policy No.</th>
+                <th rowspan="2" class="py-3 px-3.5 text-left font-bold border border-slate-200 whitespace-nowrap">Client</th>
+                <th rowspan="2" class="py-3 px-3.5 text-left font-bold border border-slate-200 whitespace-nowrap">QQ Name</th>
+                <th rowspan="2" class="py-3 px-3.5 text-left font-bold border border-slate-200 whitespace-nowrap">COB</th>
+                <th rowspan="2" class="py-3 px-3.5 text-center font-bold border border-slate-200 whitespace-nowrap">Inception date</th>
+                <th rowspan="2" class="py-3 px-3.5 text-center font-bold border border-slate-200 whitespace-nowrap">Expiry date</th>
+                <th colspan="6" class="py-2 px-3 text-center font-bold border border-slate-200 whitespace-nowrap bg-indigo-50/70 text-indigo-950">Ageing (days)</th>
+              </tr>
+              <tr class="bg-slate-50">
+                <th class="py-2 px-3.5 text-right font-semibold border border-slate-200 whitespace-nowrap w-auto text-red-700 bg-red-50/40">Overdue</th>
+                <th class="py-2 px-3.5 text-right font-semibold border border-slate-200 whitespace-nowrap w-auto">0-30</th>
+                <th class="py-2 px-3.5 text-right font-semibold border border-slate-200 whitespace-nowrap w-auto">31-60</th>
+                <th class="py-2 px-3.5 text-right font-semibold border border-slate-200 whitespace-nowrap w-auto">61-90</th>
+                <th class="py-2 px-3.5 text-right font-semibold border border-slate-200 whitespace-nowrap w-auto">91-120</th>
+                <th class="py-2 px-3.5 text-right font-semibold border border-slate-200 whitespace-nowrap w-auto">&gt; 120</th>
+              </tr>
+            </thead>
+            <tbody id="renewalReminderTbodyV2270" class="bg-white divide-y divide-slate-200"></tbody>
+            <tfoot id="renewalReminderTfootV2270" class="bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-300"></tfoot>
+          </table>
+        </div>
+
+        <div id="renewalReminderPaginationV2270" class="px-4 py-3 border-t flex flex-wrap items-center justify-between gap-3 bg-slate-50 text-xs mt-0 rounded-b-lg"></div>
+      </div>
     </div>
   `;
+
+  const computeTotals = (rows) => {
+    const totals = { overdue: 0, d0_30: 0, d31_60: 0, d61_90: 0, d91_120: 0, gt120: 0 };
+    for (const r of rows) {
+      if (totals[r.bucket] !== undefined) totals[r.bucket] += Number(r.gross_premium || 0);
+    }
+    return totals;
+  };
+
+  const renderTable = () => {
+    const filtered = getFilteredRows();
+    const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+    state.page = Math.min(Math.max(1, state.page), totalPages);
+    const start = (state.page - 1) * pageSize;
+    const pageRows = filtered.slice(start, start + pageSize);
+    const totals = computeTotals(filtered);
+
+    const tbody = document.getElementById('renewalReminderTbodyV2270');
+    const tfoot = document.getElementById('renewalReminderTfootV2270');
+    const pag = document.getElementById('renewalReminderPaginationV2270');
+
+    if (tbody) {
+      tbody.innerHTML = pageRows.length === 0
+        ? `<tr><td colspan="14" class="py-6 text-center text-gray-400">No policies recorded for renewal monitoring.</td></tr>`
+        : pageRows.map((row, idx) => {
+            const no = start + idx + 1;
+            const premStr = formatCurrency(row.gross_premium, row.currency_code);
+            const hasRegNo = row.reg_no && String(row.reg_no).trim() !== '-';
+            return `
+              <tr class="odd:bg-white even:bg-slate-50/50 hover:bg-blue-50/40 transition-colors">
+                <td class="py-2.5 px-3.5 text-center text-slate-500 tabular-nums align-middle whitespace-nowrap border border-slate-200">${no}</td>
+                <td class="py-2.5 px-3.5 font-mono font-semibold text-blue-800 align-middle whitespace-nowrap border border-slate-200">
+                  ${hasRegNo ? `
+                    <button type="button" data-rr-reg-no="${escapeHtml(row.reg_no)}" data-rr-policy-no="${escapeHtml(row.policy_number)}" class="btn-rr-reg-history text-blue-800 hover:text-blue-600 hover:underline text-left font-mono font-semibold" title="View Quotation Registration Form History &amp; Audit Info (Read-Only)">
+                      ${escapeHtml(row.reg_no)}
+                    </button>
+                  ` : escapeHtml(row.reg_no)}
+                </td>
+                <td class="py-2.5 px-3.5 font-mono font-semibold text-emerald-800 align-middle whitespace-nowrap border border-slate-200">${escapeHtml(row.policy_number)}</td>
+                <td class="py-2.5 px-3.5 font-semibold text-slate-900 align-middle whitespace-nowrap border border-slate-200">${escapeHtml(row.client_name)}</td>
+                <td class="py-2.5 px-3.5 text-slate-700 align-middle whitespace-nowrap border border-slate-200">${escapeHtml(row.qq_name)}</td>
+                <td class="py-2.5 px-3.5 text-slate-700 align-middle whitespace-nowrap border border-slate-200">${escapeHtml(row.cob)}</td>
+                <td class="py-2.5 px-3.5 text-center font-mono text-slate-700 align-middle whitespace-nowrap border border-slate-200">${escapeHtml(formatDmy(row.inception_date))}</td>
+                <td class="py-2.5 px-3.5 text-center font-mono text-slate-700 align-middle whitespace-nowrap border border-slate-200">${escapeHtml(formatDmy(row.expiry_date))}</td>
+                <td class="py-2.5 px-3.5 text-right font-mono tabular-nums align-middle whitespace-nowrap w-auto text-red-700 font-semibold bg-red-50/20 border border-slate-200">${row.bucket === 'overdue' ? premStr : ''}</td>
+                <td class="py-2.5 px-3.5 text-right font-mono tabular-nums align-middle whitespace-nowrap w-auto border border-slate-200">${row.bucket === 'd0_30' ? premStr : ''}</td>
+                <td class="py-2.5 px-3.5 text-right font-mono tabular-nums align-middle whitespace-nowrap w-auto border border-slate-200">${row.bucket === 'd31_60' ? premStr : ''}</td>
+                <td class="py-2.5 px-3.5 text-right font-mono tabular-nums align-middle whitespace-nowrap w-auto border border-slate-200">${row.bucket === 'd61_90' ? premStr : ''}</td>
+                <td class="py-2.5 px-3.5 text-right font-mono tabular-nums align-middle whitespace-nowrap w-auto border border-slate-200">${row.bucket === 'd91_120' ? premStr : ''}</td>
+                <td class="py-2.5 px-3.5 text-right font-mono tabular-nums align-middle whitespace-nowrap w-auto border border-slate-200">${row.bucket === 'gt120' ? premStr : ''}</td>
+              </tr>
+            `;
+          }).join('');
+
+      tbody.querySelectorAll('.btn-rr-reg-history').forEach((btn) => {
+        btn.onclick = () => {
+          const regVal = String(btn.dataset.rrRegNo || '').trim();
+          const polVal = String(btn.dataset.rrPolicyNo || '').trim().toUpperCase();
+          const rec = closedQuots.find((x) =>
+            (regVal && String(x.reg_no || '').trim() === regVal)
+            || (polVal && String(x.policy_no || '').trim().toUpperCase() === polVal)
+          );
+          if (rec && typeof openQuotationFormHistoryModal === 'function') {
+            openQuotationFormHistoryModal(rec);
+          } else {
+            showToast('Quotation Registration history record not found for this policy.', 'error');
+          }
+        };
+      });
+    }
+
+    if (tfoot) {
+      tfoot.innerHTML = `
+        <tr>
+          <td colspan="8" class="py-3 px-3.5 text-left uppercase tracking-wide text-[11px] border border-slate-300">Total</td>
+          <td class="py-3 px-3.5 text-right font-mono tabular-nums whitespace-nowrap w-auto text-red-700 border border-slate-300">${formatCurrency(totals.overdue, 'IDR')}</td>
+          <td class="py-3 px-3.5 text-right font-mono tabular-nums whitespace-nowrap w-auto border border-slate-300">${formatCurrency(totals.d0_30, 'IDR')}</td>
+          <td class="py-3 px-3.5 text-right font-mono tabular-nums whitespace-nowrap w-auto border border-slate-300">${formatCurrency(totals.d31_60, 'IDR')}</td>
+          <td class="py-3 px-3.5 text-right font-mono tabular-nums whitespace-nowrap w-auto border border-slate-300">${formatCurrency(totals.d61_90, 'IDR')}</td>
+          <td class="py-3 px-3.5 text-right font-mono tabular-nums whitespace-nowrap w-auto border border-slate-300">${formatCurrency(totals.d91_120, 'IDR')}</td>
+          <td class="py-3 px-3.5 text-right font-mono tabular-nums whitespace-nowrap w-auto border border-slate-300">${formatCurrency(totals.gt120, 'IDR')}</td>
+        </tr>
+      `;
+    }
+
+    if (pag) {
+      const from = filtered.length === 0 ? 0 : start + 1;
+      const to = Math.min(start + pageSize, filtered.length);
+      pag.innerHTML = `
+        <span>Showing ${from}-${to} of ${filtered.length} records</span>
+        <div class="flex items-center gap-2">
+          <button type="button" id="renewalReminderPrevV2270" ${state.page <= 1 ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Previous</button>
+          <span>Page ${state.page} of ${totalPages}</span>
+          <button type="button" id="renewalReminderNextV2270" ${state.page >= totalPages ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Next</button>
+        </div>
+      `;
+      document.getElementById('renewalReminderPrevV2270')?.addEventListener('click', () => {
+        if (state.page > 1) { state.page -= 1; renderTable(); }
+      });
+      document.getElementById('renewalReminderNextV2270')?.addEventListener('click', () => {
+        if (state.page < totalPages) { state.page += 1; renderTable(); }
+      });
+    }
+  };
+
+  const printRenewalReminderTable = async () => {
+    const filtered = getFilteredRows();
+    const totals = computeTotals(filtered);
+    const grandTotalAmt = totals.overdue + totals.d0_30 + totals.d31_60 + totals.d61_90 + totals.d91_120 + totals.gt120;
+    const printedAt = new Date().toLocaleString('en-GB');
+    const signDateEn = formatEnDateShort(new Date());
+    const filterSummary = [
+      state.year ? `Year: ${state.year}` : 'Year: All',
+      state.marketing ? `Marketing: ${state.marketing}` : 'Marketing: All',
+      state.agent ? `Agent: ${state.agent}` : 'Agent: All',
+      state.type ? `Type: ${state.type}` : 'Type: All',
+      state.search ? `Search: "${state.search}"` : '',
+    ].filter(Boolean).join(' | ');
+
+    const resolveCustNameById = (id) => {
+      if (!id) return '';
+      const found = customersMaster.find((c) => String(c.id) === String(id));
+      return String(found?.name || '').trim();
+    };
+    const mktNameForSign = String(
+      state.marketing
+      || filtered.map((r) => String(r.marketing_name || resolveCustNameById(r.marketing_id) || '').trim()).find(Boolean)
+      || ''
+    ).trim();
+    const agtNameForSign = String(
+      state.agent
+      || filtered.map((r) => String(r.agent_name || resolveCustNameById(r.agent_id) || '').trim()).find(Boolean)
+      || ''
+    ).trim();
+    const confirmedByParts = [mktNameForSign, agtNameForSign].filter(Boolean);
+    const confirmedByDisplay = confirmedByParts.length > 0
+      ? confirmedByParts.join(' / ')
+      : 'Marketing / Agent';
+
+    const w = window.open('', '_blank', 'width=1180,height=780');
+    if (!w) {
+      showToast('Pop-up blocked by browser. Please allow pop-ups to print Renewal Reminder.', 'error');
+      return;
+    }
+    w.document.write('<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;padding:24px;color:#334155;">Preparing Policy Expiry &amp; Renewal Monitoring printout...</body></html>');
+
+    const sigBundle = typeof fetchDocumentSignatureBundle === 'function'
+      ? await fetchDocumentSignatureBundle({
+          doc_type: 'RENEWAL_REMINDER',
+          doc_no: `RR-${new Date().toISOString().slice(0, 10)}`,
+          policy_no: `${filtered.length} Policies`,
+          party_name: confirmedByDisplay,
+          currency_code: 'IDR',
+          total_amount: grandTotalAmt,
+          doc_year: new Date().getFullYear(),
+          version_no: 1,
+        })
+      : { qr_data_url: `assets/authorized_signature_qr.png?v=${Date.now()}`, security_code: '' };
+
+    const ts = Date.now();
+    const lhUrl = `assets/letterhead.png?v=${ts}`;
+    const originBase = typeof window !== 'undefined' && window.location.origin ? `${window.location.origin}/` : '';
+    const headerHtml = typeof buildPrintHeaderHtml === 'function' ? buildPrintHeaderHtml() : '';
+    const footerHtml = typeof buildPrintFooterHtml === 'function' ? buildPrintFooterHtml() : '';
+    const basePrintCss = typeof buildPrintLetterheadPageCss === 'function' ? buildPrintLetterheadPageCss() : '';
+    const qrHtml = typeof buildAuthorizedSignatureQrHtml === 'function' ? buildAuthorizedSignatureQrHtml(sigBundle) : '';
+
+    const rowsHtml = filtered.length === 0
+      ? '<tr><td colspan="14" style="text-align:center;padding:12px;">No policies recorded for renewal monitoring.</td></tr>'
+      : filtered.map((row, idx) => {
+          const premStr = formatCurrency(row.gross_premium, row.currency_code);
+          return `
+            <tr>
+              <td style="text-align:center;">${idx + 1}</td>
+              <td style="font-family:monospace;color:#1e40af;font-weight:bold;">${escapeHtml(row.reg_no)}</td>
+              <td style="font-family:monospace;color:#065f46;font-weight:bold;">${escapeHtml(row.policy_number)}</td>
+              <td style="font-weight:bold;">${escapeHtml(row.client_name)}</td>
+              <td>${escapeHtml(row.qq_name)}</td>
+              <td>${escapeHtml(row.cob)}</td>
+              <td style="text-align:center;font-family:monospace;">${escapeHtml(formatDmy(row.inception_date))}</td>
+              <td style="text-align:center;font-family:monospace;">${escapeHtml(formatDmy(row.expiry_date))}</td>
+              <td style="text-align:right;font-family:monospace;color:#b91c1c;font-weight:bold;">${row.bucket === 'overdue' ? premStr : ''}</td>
+              <td style="text-align:right;font-family:monospace;">${row.bucket === 'd0_30' ? premStr : ''}</td>
+              <td style="text-align:right;font-family:monospace;">${row.bucket === 'd31_60' ? premStr : ''}</td>
+              <td style="text-align:right;font-family:monospace;">${row.bucket === 'd61_90' ? premStr : ''}</td>
+              <td style="text-align:right;font-family:monospace;">${row.bucket === 'd91_120' ? premStr : ''}</td>
+              <td style="text-align:right;font-family:monospace;">${row.bucket === 'gt120' ? premStr : ''}</td>
+            </tr>
+          `;
+        }).join('');
+
+    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Policy Expiry & Renewal Monitoring</title>
+      ${originBase ? `<base href="${originBase}">` : ''}
+      <style>
+        ${basePrintCss}
+        @page { size: A4 landscape; margin: 0; }
+        body { font-family: 'Times New Roman', Georgia, serif; color: #111827; font-size: 10.5px; line-height: 1.4; }
+        .rr-print-sheet table.rr-data-table,
+        .rr-print-sheet table.rr-data-table thead,
+        .rr-print-sheet table.rr-data-table tbody,
+        .rr-print-sheet table.rr-data-table tfoot,
+        .rr-print-sheet table.rr-data-table tr,
+        .rr-print-sheet table.rr-data-table th,
+        .rr-print-sheet table.rr-data-table td {
+          background: transparent !important;
+          background-color: transparent !important;
+        }
+        .rr-data-table { width: 100%; border-collapse: collapse; table-layout: auto; font-family: Arial, Helvetica, sans-serif; font-size: 8.8px; }
+        .rr-data-table th, .rr-data-table td { border: 1px solid #334155; padding: 4px 5px; white-space: nowrap; }
+        .rr-data-table thead th { font-weight: bold; }
+        .rr-data-table tfoot td { font-weight: bold; border-top: 1.5px solid #111827; }
+        .rr-sign-block { margin-top: 24px; break-inside: avoid; }
+        .rr-print-sheet .print-inline-footer img,
+        .print-page-footer-fixed img { height: 54px !important; width: auto !important; max-width: 100% !important; object-fit: contain !important; }
+        @media print {
+          .print-letterhead-page-bg {
+            top: 0 !important;
+            left: 0 !important;
+            width: 297mm !important;
+            height: 210mm !important;
+            object-fit: contain !important;
+            object-position: center center !important;
+          }
+          .print-page-header-fixed { padding: 18px 36px 0 36px !important; }
+          .print-page-footer-fixed { bottom: 5mm !important; padding: 0 36px 0 36px !important; }
+          .print-page-header-spacer { height: 106px !important; }
+          .print-page-footer-spacer { height: 92px !important; }
+          table.print-page-frame .rr-print-sheet { padding: 0 36px 5mm 36px !important; }
+        }
+      </style></head><body>
+      <img src="${lhUrl}" alt="" class="print-letterhead-page-bg" />
+      <div class="print-page-header-fixed">${headerHtml}</div>
+      <div class="print-page-footer-fixed">${footerHtml}</div>
+      <table class="print-page-frame">
+        <thead class="print-page-header-spacer-group"><tr><td class="print-page-header-spacer">&nbsp;</td></tr></thead>
+        <tbody><tr><td style="padding:0;border:none;vertical-align:top;">
+          <div class="print-doc-page-sheet rr-print-sheet" style="position:relative;z-index:1;max-width:1123px;min-height:794px;margin:0 auto;padding:22px 36px 5mm 36px;box-sizing:border-box;background-color:#ffffff;background-image:url('${lhUrl}');background-repeat:no-repeat;background-position:center center;background-size:contain;-webkit-print-color-adjust:exact;print-color-adjust:exact;display:flex;flex-direction:column;justify-content:space-between;">
+            <div style="position:relative;z-index:1;">
+              <div class="print-inline-header">${headerHtml}</div>
+              <div style="text-align:center;margin-bottom:10px;">
+                <div style="font-size:15px;font-weight:bold;text-decoration:underline;letter-spacing:0.8px;">POLICY EXPIRY &amp; RENEWAL MONITORING</div>
+                <div style="font-size:10px;color:#334155;margin-top:2px;font-family:Arial,Helvetica,sans-serif;">${escapeHtml(filterSummary)} &nbsp;|&nbsp; Printed: ${escapeHtml(printedAt)}</div>
+              </div>
+              <table class="rr-data-table">
+                <thead>
+                  <tr>
+                    <th rowspan="2" style="text-align:center;">No</th>
+                    <th rowspan="2" style="text-align:left;">Reg No</th>
+                    <th rowspan="2" style="text-align:left;">Policy No.</th>
+                    <th rowspan="2" style="text-align:left;">Client</th>
+                    <th rowspan="2" style="text-align:left;">QQ Name</th>
+                    <th rowspan="2" style="text-align:left;">COB</th>
+                    <th rowspan="2" style="text-align:center;">Inception date</th>
+                    <th rowspan="2" style="text-align:center;">Expiry date</th>
+                    <th colspan="6" style="text-align:center;">Ageing (days)</th>
+                  </tr>
+                  <tr>
+                    <th style="text-align:right;color:#b91c1c;">Overdue</th>
+                    <th style="text-align:right;">0-30</th>
+                    <th style="text-align:right;">31-60</th>
+                    <th style="text-align:right;">61-90</th>
+                    <th style="text-align:right;">91-120</th>
+                    <th style="text-align:right;">&gt; 120</th>
+                  </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+                <tfoot>
+                  <tr>
+                    <td colspan="8" style="text-align:left;">TOTAL (${filtered.length} records)</td>
+                    <td style="text-align:right;font-family:monospace;color:#b91c1c;">${formatCurrency(totals.overdue, 'IDR')}</td>
+                    <td style="text-align:right;font-family:monospace;">${formatCurrency(totals.d0_30, 'IDR')}</td>
+                    <td style="text-align:right;font-family:monospace;">${formatCurrency(totals.d31_60, 'IDR')}</td>
+                    <td style="text-align:right;font-family:monospace;">${formatCurrency(totals.d61_90, 'IDR')}</td>
+                    <td style="text-align:right;font-family:monospace;">${formatCurrency(totals.d91_120, 'IDR')}</td>
+                    <td style="text-align:right;font-family:monospace;">${formatCurrency(totals.gt120, 'IDR')}</td>
+                  </tr>
+                </tfoot>
+              </table>
+
+              <div class="rr-sign-block">
+                <table style="width:100%;border-collapse:collapse;font-size:12px;line-height:1.45;background:transparent!important;">
+                  <tr>
+                    <td style="width:44%;padding:0;vertical-align:bottom;border:none;">
+                      <div style="height:32px;"></div>
+                      <div>Confirmed and Accepted by:</div>
+                    </td>
+                    <td style="width:12%;border:none;"></td>
+                    <td style="width:44%;padding:0;text-align:center;vertical-align:bottom;border:none;">
+                      <div>Jakarta, ${escapeHtml(signDateEn)}</div>
+                      <div>Signed for and on behalf of</div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="width:44%;padding:0;vertical-align:top;border:none;">
+                      <div style="height:64px;"></div>
+                    </td>
+                    <td style="width:12%;border:none;"></td>
+                    <td style="width:44%;padding:0;text-align:center;vertical-align:top;border:none;">
+                      <div style="font-weight:bold;text-decoration:underline;margin-top:4px;">PT. Sinergi Adi Utama Insurance Brokers</div>
+                      ${qrHtml}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="width:44%;padding:0;vertical-align:top;border:none;">
+                      <div style="border-top:1px solid #111827;padding-top:4px;font-weight:bold;">${escapeHtml(confirmedByDisplay)}</div>
+                    </td>
+                    <td style="width:12%;border:none;"></td>
+                    <td style="width:44%;padding:0;text-align:center;vertical-align:top;border:none;">
+                      <div style="border-top:1px solid #111827;padding-top:4px;">Authorized Signatory</div>
+                    </td>
+                  </tr>
+                </table>
+              </div>
+            </div>
+            <div class="print-inline-footer" style="position:relative;z-index:1;">${footerHtml}</div>
+          </div>
+        </td></tr></tbody>
+        <tfoot class="print-page-footer-spacer-group"><tr><td class="print-page-footer-spacer">&nbsp;</td></tr></tfoot>
+      </table>
+      <script>window.onload=function(){window.print();};</script>
+    </body></html>`;
+
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+  };
+
+  const searchInput = document.getElementById('renewalReminderSearchV2270');
+  const clearBtn = document.getElementById('renewalReminderClearV2270');
+  searchInput?.addEventListener('input', (e) => {
+    state.search = e.currentTarget.value;
+    state.page = 1;
+    clearBtn?.classList.toggle('hidden', !state.search);
+    renderTable();
+  });
+  clearBtn?.addEventListener('click', () => {
+    if (searchInput) searchInput.value = '';
+    state.search = '';
+    state.page = 1;
+    clearBtn.classList.add('hidden');
+    renderTable();
+    searchInput?.focus();
+  });
+
+  [
+    ['renewalReminderYearV2272', 'year'],
+    ['renewalReminderMarketingV2272', 'marketing'],
+    ['renewalReminderAgentV2272', 'agent'],
+    ['renewalReminderTypeV2272', 'type'],
+  ].forEach(([id, key]) => {
+    document.getElementById(id)?.addEventListener('change', (e) => {
+      state[key] = e.currentTarget.value;
+      state.page = 1;
+      renderTable();
+    });
+  });
+
+  document.getElementById('renewalReminderPrintV2272')?.addEventListener('click', printRenewalReminderTable);
+
+  renderTable();
 }
 
 async function renderAdminOverview(container) {
   const { data } = await apiRequest('/master/admin-overview');
+  const users = data.users || [];
+  const roles = data.roles || [];
+  const moduleAccess = data.module_access || [];
+  const menuAccess = data.menu_access || [];
+  const roleOptions = roles.map((role) => `<option value="${role.id}">${escapeHtml(role.name)} (${escapeHtml(role.code)})</option>`).join('');
+  const moduleOptions = {
+    underwriting: 'Underwriting',
+    master: 'Master',
+    report: 'Report',
+    compliance: 'Compliance',
+    administrations: 'Administrations',
+    utilities: 'Utilities',
+    help: 'Help',
+    finance: 'Finance',
+    accounting: 'Accounting',
+    claims: 'Claims',
+  };
+  const menuModuleByRbacCode = {
+    underwriting: 'transactions',
+    master: 'master',
+    report: 'report',
+    compliance: 'compliance',
+    administrations: 'administrations',
+    utilities: 'utilities',
+    help: 'help',
+  };
+  const menuOptions = Object.fromEntries(Object.keys(moduleOptions).map((moduleCode) => {
+    const menuModuleCode = menuModuleByRbacCode[moduleCode];
+    const group = TOP_MENUS.find((grp) => grp.id === `${menuModuleCode}_group`);
+    return [moduleCode, (group?.items || []).map((item) => [item.view, item.label, item.children || []])];
+  }));
+  menuOptions.finance = [
+    ['debit_credit_notes', 'Debit/Credit Notes', []],
+    ['premium_receivable', 'Premium Receivable', []],
+    ['insurer_remittance', 'Insurer Remittance', []],
+    ['bank_reconciliation', 'Bank Reconciliation', []],
+  ];
+  menuOptions.accounting = [
+    ['chart_of_accounts', 'Chart of Accounts', []],
+    ['journals', 'Journals', []],
+    ['general_ledger', 'General Ledger', []],
+    ['trial_balance', 'Trial Balance', []],
+    ['profit_loss', 'Profit & Loss', []],
+    ['balance_sheet', 'Balance Sheet', []],
+    ['period_lock', 'Period Lock', []],
+  ];
+  menuOptions.claims = [
+    ['claim_registration', 'Claim Registration', []],
+    ['survey', 'Survey', []],
+    ['loss_assessment', 'Loss Assessment', []],
+    ['insurer_submission', 'Insurer Submission', []],
+    ['settlement', 'Settlement', []],
+  ];
+
   container.innerHTML = `
     <div class="space-y-6">
       <div class="bg-white rounded-xl shadow p-6">
-        <h2 class="text-lg font-bold text-gray-800 mb-3"><i class="fas fa-user-shield text-blue-600 mr-2"></i>User Accounts & Role Assignments (RBAC)</h2>
-        <table class="w-full text-sm text-left border">
-          <thead class="bg-gray-50 border-b text-xs uppercase text-gray-500">
-            <tr>
-              <th class="py-2.5 px-4">Username</th>
-              <th class="py-2.5 px-4">Nama Lengkap</th>
-              <th class="py-2.5 px-4">Email</th>
-              <th class="py-2.5 px-4">Assigned Roles</th>
-              <th class="py-2.5 px-4">Status</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y">
-            ${(data.users || []).map((u) => `
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-user-shield text-blue-600 mr-2"></i>User Accounts & Role Assignments (RBAC)</h2>
+          <button type="button" id="btn-add-user" class="bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold px-4 py-2 rounded-lg">
+            <i class="fas fa-user-plus mr-1"></i>Tambah User
+          </button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left border">
+            <thead class="bg-gray-50 border-b text-xs uppercase text-gray-500">
               <tr>
-                <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(u.username)}</td>
-                <td class="py-2.5 px-4 font-medium">${escapeHtml(u.full_name)}</td>
-                <td class="py-2.5 px-4 text-xs text-slate-600">${escapeHtml(u.email)}</td>
-                <td class="py-2.5 px-4 font-mono text-xs">${escapeHtml(u.roles || '-')}</td>
-                <td class="py-2.5 px-4">${renderStatusBadge(u.is_active ? 'ACTIVE' : 'INACTIVE')}</td>
+                <th class="py-2.5 px-4">No</th>
+                <th class="py-2.5 px-4">Username</th>
+                <th class="py-2.5 px-4">Nama Lengkap</th>
+                <th class="py-2.5 px-4">Email</th>
+                <th class="py-2.5 px-4">Assigned Roles</th>
+                <th class="py-2.5 px-4">Status</th>
+                <th class="py-2.5 px-4">Aksi</th>
               </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </div>
-
-      <div class="bg-white rounded-xl shadow p-6">
-        <h2 class="text-lg font-bold text-gray-800 mb-3"><i class="fas fa-sliders-h text-amber-600 mr-2"></i>System Settings & Policy Placeholders (SOT)</h2>
-        <table class="w-full text-sm text-left border">
-          <thead class="bg-gray-50 border-b text-xs uppercase text-gray-500">
-            <tr>
-              <th class="py-2.5 px-4">Setting Key</th>
-              <th class="py-2.5 px-4">Current Value</th>
-              <th class="py-2.5 px-4">Policy Description</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y">
-            ${(data.settings || []).map((s) => `
-              <tr>
-                <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(s.setting_key)}</td>
-                <td class="py-2.5 px-4 font-mono text-xs">${escapeHtml(s.setting_value)}</td>
-                <td class="py-2.5 px-4 text-xs text-slate-600">${escapeHtml(s.description || '-')}</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
+            </thead>
+            <tbody class="divide-y">
+              ${users.length === 0 ? `<tr><td colspan="7" class="py-6 text-center text-gray-400">Belum ada user.</td></tr>` : users.map((u, index) => {
+                const selectedModules = moduleAccess.filter((a) => String(a.user_id) === String(u.id) && a.is_active).map((a) => moduleOptions[a.module_code] || a.module_code);
+                const selectedMenus = menuAccess.filter((a) => String(a.user_id) === String(u.id) && a.is_active).length;
+                return `
+                  <tr>
+                    <td class="py-2.5 px-4 text-slate-500">${index + 1}</td>
+                    <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(u.username)}</td>
+                    <td class="py-2.5 px-4 font-medium">${escapeHtml(u.full_name)}</td>
+                    <td class="py-2.5 px-4 text-xs text-slate-600">${escapeHtml(u.email)}</td>
+                    <td class="py-2.5 px-4 font-mono text-xs">${escapeHtml(u.roles || '-')}</td>
+                    <td class="py-2.5 px-4">${renderStatusBadge(u.is_active ? 'ACTIVE' : 'INACTIVE')}</td>
+                    <td class="py-2.5 px-4">
+                      <button type="button" data-edit-user="${u.id}" class="text-blue-700 hover:text-blue-900 text-xs font-semibold mr-3"><i class="fas fa-edit mr-1"></i>Edit</button>
+                      <button type="button" data-toggle-user="${u.id}" data-active="${u.is_active ? 1 : 0}" class="text-xs font-semibold ${u.is_active ? 'text-red-700 hover:text-red-900' : 'text-emerald-700 hover:text-emerald-900'}">
+                        ${u.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+                      </button>
+                      <span class="sr-only">${escapeHtml(selectedModules.join(', '))}; ${selectedMenus} menu</span>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   `;
+
+  const closeModal = () => {
+    const modalContainer = document.getElementById('modal-container');
+    if (modalContainer) modalContainer.innerHTML = '';
+  };
+
+  const openUserModal = (user = null) => {
+    const modalContainer = document.getElementById('modal-container');
+    const assignedRoleIds = user ? roles.filter((role) => String(user.roles || '').split(',').map((v) => v.trim()).includes(role.code)).map((role) => String(role.id)) : [];
+    const moduleValues = user ? moduleAccess.filter((access) => String(access.user_id) === String(user.id) && access.is_active).map((access) => access.module_code) : [];
+    const menuValues = user ? menuAccess.filter((access) => String(access.user_id) === String(user.id) && access.is_active).map((access) => `${access.module_code}:${access.menu_code}`) : [];
+    modalContainer.innerHTML = `
+      <div class="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[90vh] overflow-y-auto">
+          <div class="flex items-center justify-between border-b px-5 py-4">
+            <h3 class="font-bold text-gray-800">${user ? 'Edit User & Module Access' : 'Add User'}</h3>
+            <button type="button" id="close-user-modal" class="text-slate-500 hover:text-slate-800"><i class="fas fa-times"></i></button>
+          </div>
+          <form id="form-admin-user" class="p-5 space-y-5 text-sm">
+            <div class="grid md:grid-cols-2 gap-4">
+              <div><label class="block text-xs font-semibold mb-1">Username *</label><input name="username" required maxlength="60" value="${escapeHtml(user?.username || '')}" ${user ? 'readonly' : ''} class="w-full border rounded-lg px-3 py-2 ${user ? 'bg-slate-100' : ''}" /></div>
+              <div><label class="block text-xs font-semibold mb-1">Full Name *</label><input name="full_name" required value="${escapeHtml(user?.full_name || '')}" class="w-full border rounded-lg px-3 py-2" /></div>
+              <div><label class="block text-xs font-semibold mb-1">Email *</label><input type="email" name="email" required value="${escapeHtml(user?.email || '')}" class="w-full border rounded-lg px-3 py-2" /></div>
+              <div><label class="block text-xs font-semibold mb-1">${user ? 'New Password' : 'Password *'}</label><input type="password" name="password" ${user ? '' : 'required'} minlength="8" class="w-full border rounded-lg px-3 py-2" placeholder="${user ? 'Leave blank to keep unchanged' : 'Minimum 8 characters'}" /></div>
+              <div><label class="block text-xs font-semibold mb-1">Status</label><select name="is_active" class="w-full border rounded-lg px-3 py-2"><option value="1" ${user?.is_active ? 'selected' : ''}>Active</option><option value="0" ${user && !user.is_active ? 'selected' : ''}>Inactive</option></select></div>
+              <div><label class="block text-xs font-semibold mb-1">Assigned Roles</label><select name="role_ids" multiple class="w-full border rounded-lg px-3 py-2 min-h-24">${roleOptions}</select></div>
+            </div>
+            <div class="border-t pt-4">
+              <h4 class="font-bold text-slate-700 mb-3"><i class="fas fa-key text-blue-600 mr-1"></i>Module & Menu Access</h4>
+              <div class="mb-3">
+                <label class="block text-xs font-semibold mb-1" for="access-module">Module</label>
+                <select id="access-module" class="w-full md:w-80 border rounded-lg px-3 py-2">
+                  ${Object.entries(moduleOptions).map(([code, label]) => `<option value="${code}">${label}</option>`).join('')}
+                </select>
+              </div>
+              <div class="overflow-x-auto border rounded-lg">
+                <table class="w-full text-sm text-left">
+                  <thead class="bg-slate-50 border-b text-xs uppercase text-slate-500">
+                    <tr>
+                      <th class="py-2.5 px-4">Module</th>
+                      <th class="py-2.5 px-4">Menus in Module</th>
+                    </tr>
+                  </thead>
+                  <tbody id="access-menu-table"></tbody>
+                </table>
+              </div>
+              <p class="text-[11px] text-slate-500 mt-2">Check a module to enable it, then check only the menus the user may access.</p>
+            </div>
+            <div class="flex justify-end gap-2 border-t pt-4">
+              <button type="button" id="cancel-user-modal" class="border border-slate-300 px-4 py-2 rounded-lg text-xs font-semibold">Cancel</button>
+              <button type="submit" class="bg-blue-700 hover:bg-blue-800 text-white px-4 py-2 rounded-lg text-xs font-semibold">Save</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+    document.getElementById('close-user-modal').onclick = closeModal;
+    document.getElementById('cancel-user-modal').onclick = closeModal;
+
+    const roleSelect = modalContainer.querySelector('[name="role_ids"]');
+    Array.from(roleSelect.options).forEach((option) => { option.selected = assignedRoleIds.includes(option.value); });
+
+    const moduleSelect = modalContainer.querySelector('#access-module');
+    const accessMenuTable = modalContainer.querySelector('#access-menu-table');
+    const enabledModules = new Set(moduleValues);
+    const enabledMenus = new Set(menuValues);
+
+    const renderAccessMenuTable = () => {
+      const moduleCode = moduleSelect.value;
+      const isModuleEnabled = enabledModules.has(moduleCode);
+      const rows = (menuOptions[moduleCode] || []).map(([menuCode, menuLabel, children]) => {
+        const key = `${moduleCode}:${menuCode}`;
+        const parentAndChildrenEnabled = isModuleEnabled;
+        const childRows = (children || []).map((child) => {
+          const childKey = `${moduleCode}:${child.view}`;
+          return `
+            <label class="inline-flex items-center gap-2 mr-4 mb-2">
+              <input type="checkbox" data-menu-code="${child.view}" ${enabledMenus.has(childKey) ? 'checked' : ''} ${parentAndChildrenEnabled ? '' : 'disabled'} class="rounded border-slate-300 text-blue-700" />
+              <span>${escapeHtml(child.label)}</span>
+            </label>
+          `;
+        }).join('');
+        return `
+          <div class="mb-2">
+            <label class="inline-flex items-center gap-2 font-medium">
+              <input type="checkbox" data-menu-code="${menuCode}" ${enabledMenus.has(key) ? 'checked' : ''} ${parentAndChildrenEnabled ? '' : 'disabled'} class="rounded border-slate-300 text-blue-700" />
+              <span>${escapeHtml(menuLabel)}</span>
+            </label>
+            ${childRows ? `<div class="mt-1 ml-6 pl-3 border-l border-slate-200">${childRows}</div>` : ''}
+          </div>
+        `;
+      }).join('');
+      accessMenuTable.innerHTML = `
+        <tr>
+          <td class="py-3 px-4 align-top">
+            <label class="inline-flex items-center gap-2 font-semibold text-slate-800">
+              <input type="checkbox" id="enable-selected-module" ${isModuleEnabled ? 'checked' : ''} class="rounded border-slate-300 text-blue-700" />
+              <span>${escapeHtml(moduleOptions[moduleCode])}</span>
+            </label>
+          </td>
+          <td class="py-3 px-4">${rows || '<span class="text-slate-400">No menus configured.</span>'}</td>
+        </tr>
+      `;
+
+      accessMenuTable.querySelector('#enable-selected-module').onchange = (event) => {
+        if (event.target.checked) {
+          enabledModules.add(moduleCode);
+        } else {
+          enabledModules.delete(moduleCode);
+          (menuOptions[moduleCode] || []).forEach(([menuCode, _menuLabel, children]) => {
+            enabledMenus.delete(`${moduleCode}:${menuCode}`);
+            (children || []).forEach((child) => enabledMenus.delete(`${moduleCode}:${child.view}`));
+          });
+        }
+        renderAccessMenuTable();
+      };
+      accessMenuTable.querySelectorAll('[data-menu-code]').forEach((checkbox) => {
+        checkbox.onchange = () => {
+          const key = `${moduleCode}:${checkbox.dataset.menuCode}`;
+          if (checkbox.checked) {
+            enabledMenus.add(key);
+          } else {
+            enabledMenus.delete(key);
+            const parentMenu = (menuOptions[moduleCode] || []).find(([menuCode]) => menuCode === checkbox.dataset.menuCode);
+            if (parentMenu) {
+              (parentMenu[2] || []).forEach((child) => enabledMenus.delete(`${moduleCode}:${child.view}`));
+            }
+          }
+        };
+      });
+    };
+    moduleSelect.onchange = renderAccessMenuTable;
+    renderAccessMenuTable();
+
+    document.getElementById('form-admin-user').onsubmit = async (event) => {
+      event.preventDefault();
+      const form = event.target;
+      const roleIds = Array.from(form.elements.role_ids.selectedOptions).map((option) => Number(option.value));
+      const payload = {
+        username: form.elements.username.value.trim(),
+        full_name: form.elements.full_name.value.trim(),
+        email: form.elements.email.value.trim(),
+        password: form.elements.password.value,
+        is_active: Number(form.elements.is_active.value),
+        role_ids: roleIds,
+      };
+      try {
+        if (user) {
+          await apiRequest(`/master/admin/users/${user.id}`, { method: 'PUT', body: JSON.stringify(payload) });
+          await apiRequest(`/master/admin/users/${user.id}/status`, { method: 'PATCH', body: JSON.stringify({ is_active: payload.is_active }) });
+          const moduleCodes = Array.from(enabledModules);
+          const menuCodes = Array.from(enabledMenus);
+          if (moduleCodes.length || menuCodes.length) {
+            await apiRequest(`/master/admin/users/${user.id}/access`, { method: 'PUT', body: JSON.stringify({ module_codes: moduleCodes, menu_codes: menuCodes }) });
+          } else {
+            await apiRequest(`/master/admin/users/${user.id}/access`, { method: 'PUT', body: JSON.stringify({ module_codes: [], menu_codes: [] }) });
+          }
+          showToast('User and module access updated successfully.');
+        } else {
+          const created = await apiRequest('/master/admin/users', { method: 'POST', body: JSON.stringify(payload) });
+          const moduleCodes = Array.from(enabledModules);
+          const menuCodes = Array.from(enabledMenus);
+          await apiRequest(`/master/admin/users/${created.data.id}/access`, { method: 'PUT', body: JSON.stringify({ module_codes: moduleCodes, menu_codes: menuCodes }) });
+          showToast('User created successfully.');
+        }
+        closeModal();
+        await renderAdminOverview(container);
+      } catch (err) {
+        showToast(err.message || 'Gagal menyimpan user.', 'error');
+      }
+    };
+  };
+
+  document.getElementById('btn-add-user').onclick = () => openUserModal();
+  document.querySelectorAll('[data-edit-user]').forEach((button) => {
+    button.onclick = () => openUserModal(users.find((u) => String(u.id) === button.dataset.editUser));
+  });
+  document.querySelectorAll('[data-toggle-user]').forEach((button) => {
+    button.onclick = async () => {
+      const nextStatus = Number(button.dataset.active) === 1 ? 0 : 1;
+      try {
+        await apiRequest(`/master/admin/users/${button.dataset.toggleUser}/status`, { method: 'PATCH', body: JSON.stringify({ is_active: nextStatus }) });
+        showToast(nextStatus ? 'User berhasil diaktifkan.' : 'User berhasil dinonaktifkan.');
+        await renderAdminOverview(container);
+      } catch (err) {
+        showToast(err.message || 'Gagal mengubah status user.', 'error');
+      }
+    };
+  });
 
 }
 
@@ -2663,7 +4111,42 @@ async function renderAdminOverview(container) {
 let companyRowsCache = [];
 
 async function renderCompanyProfile(container) {
-  const { data: rows, meta } = await apiRequest('/master/companies');
+  // v2.15 Reliable Bank Premium (DN) & Bank Opex (CN) form readers & populators
+  const readCompanyBankPayloadV215 = () => {
+    const premName = (document.querySelector('#companyForm input[name="bank_name"], #bankName, #compBankName')?.value || '').trim();
+    const premIdr = (document.getElementById('bankAccountIdr')?.value || '').trim();
+    const premUsd = (document.getElementById('bankAccountUsd')?.value || '').trim();
+    const opexName = (document.getElementById('bankOpexName')?.value || '').trim();
+    const opexIdr = (document.getElementById('bankOpexAccountIdr')?.value || '').trim();
+    const opexUsd = (document.getElementById('bankOpexAccountUsd')?.value || '').trim();
+    return {
+      bank_name: premName,
+      bank_account: premIdr,
+      bank_account_idr: premIdr,
+      bank_account_usd: premUsd,
+      bank_opex_name: opexName,
+      bank_opex_account_idr: opexIdr,
+      bank_opex_account_usd: opexUsd,
+    };
+  };
+
+  const fillCompanyBankFieldsV215 = (rec) => {
+    if (!rec) return;
+    const premNameEl = document.querySelector('#companyForm input[name="bank_name"], #bankName, #compBankName');
+    const premIdrEl = document.getElementById('bankAccountIdr');
+    const premUsdEl = document.getElementById('bankAccountUsd');
+    const opexNameEl = document.getElementById('bankOpexName');
+    const opexIdrEl = document.getElementById('bankOpexAccountIdr');
+    const opexUsdEl = document.getElementById('bankOpexAccountUsd');
+    if (premNameEl) premNameEl.value = rec.bank_name || '';
+    if (premIdrEl) premIdrEl.value = rec.bank_account_idr || rec.bank_account || '';
+    if (premUsdEl) premUsdEl.value = rec.bank_account_usd || '';
+    if (opexNameEl) opexNameEl.value = rec.bank_opex_name || '';
+    if (opexIdrEl) opexIdrEl.value = rec.bank_opex_account_idr || '';
+    if (opexUsdEl) opexUsdEl.value = rec.bank_opex_account_usd || '';
+  };
+
+  const { data: rows, meta } = await apiRequest(`/master/companies?_ts=${Date.now()}`, { cache: 'no-store' });
   companyRowsCache = rows;
 
   const gov = meta.governance || {};
@@ -2800,18 +4283,38 @@ async function renderCompanyProfile(container) {
               value="${escapeHtml(primaryCompany && primaryCompany.pic ? primaryCompany.pic : '')}"
               placeholder="Nama Direktur / PIC">
           </div>
-          <div>
-            <label class="form-label">Bank</label>
+          <div class="col-span-full border-t border-slate-200 pt-3 mt-1">
+              <div class="text-xs font-bold uppercase tracking-wide text-blue-800"><i class="fas fa-university mr-1.5"></i>Bank Premium (Debit Note / DN)</div>
+            </div>
+            <div>
+            <label class="form-label">Bank Premium (Bank Name)</label>
             <input type="text" id="compBank" name="bank" class="form-input"
               value="${escapeHtml(primaryCompany && primaryCompany.bank_name ? primaryCompany.bank_name : '')}"
               placeholder="Bank Mandiri">
           </div>
-          <div>
-            <label class="form-label">Bank Account</label>
-            <input type="text" id="compBankAccount" name="bank_account" class="form-input font-mono"
-              value="${escapeHtml(primaryCompany && primaryCompany.bank_account ? primaryCompany.bank_account : '')}"
-              placeholder="Account Number Operasional">
-          </div>
+            <div>
+              <label class="form-label" for="bankAccountIdr">Bank Premium — Account (IDR)</label>
+              <input type="text" id="bankAccountIdr" name="bank_account_idr" class="form-input font-mono" placeholder="7032278285" />
+            </div>
+            <div>
+              <label class="form-label" for="bankAccountUsd">Bank Premium — Account (USD)</label>
+              <input type="text" id="bankAccountUsd" name="bank_account_usd" class="form-input font-mono" placeholder="7034944827" />
+            </div>
+            <div class="col-span-full border-t border-slate-200 pt-3 mt-1">
+              <div class="text-xs font-bold uppercase tracking-wide text-indigo-800"><i class="fas fa-university mr-1.5"></i>Bank Opex (Credit Note / CN)</div>
+            </div>
+            <div>
+              <label class="form-label" for="bankOpexName">Bank Opex (Bank Name)</label>
+              <input type="text" id="bankOpexName" name="bank_opex_name" class="form-input" placeholder="Contoh: Bank Mandiri / BCA Cabang ..." />
+            </div>
+            <div>
+              <label class="form-label" for="bankOpexAccountIdr">Bank Opex — Account (IDR)</label>
+              <input type="text" id="bankOpexAccountIdr" name="bank_opex_account_idr" class="form-input font-mono" placeholder="Nomor Rekening Opex IDR" />
+            </div>
+            <div>
+              <label class="form-label" for="bankOpexAccountUsd">Bank Opex — Account (USD)</label>
+              <input type="text" id="bankOpexAccountUsd" name="bank_opex_account_usd" class="form-input font-mono" placeholder="Nomor Rekening Opex USD" />
+            </div>
 
           <div class="md:col-span-2 flex justify-end gap-3 pt-3 border-t">
             <button type="button" id="btnCompanyReset" class="btn-secondary">New / Clear Form</button>
@@ -2828,32 +4331,59 @@ async function renderCompanyProfile(container) {
           <h3 class="font-bold text-gray-800"><i class="fas fa-microscope mr-2 text-indigo-600"></i>Tool Impact Analysis</h3>
         </div>
         <div class="p-4">
-          <table class="w-full text-sm">
-            <thead class="text-gray-500 border-b">
-              <tr>
-                <th class="text-left py-2">Tool</th>
-                <th class="text-left py-2">Impact</th>
-                <th class="text-left py-2">Risk</th>
+          <table class="min-w-full divide-y divide-gray-200 text-xs v214-company-entities-table" id="companyEntitiesTable">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="px-3 py-3 text-left font-semibold text-gray-500 uppercase whitespace-nowrap w-12">No.</th>
+              <th class="px-3 py-3 text-left font-semibold text-gray-500 uppercase whitespace-nowrap">Code</th>
+              <th class="px-3 py-3 text-left font-semibold text-gray-500 uppercase min-w-[170px]">Company Name</th>
+              <th class="px-3 py-3 text-left font-semibold text-gray-500 uppercase min-w-[200px]">Bank Premium (DN)</th>
+              <th class="px-3 py-3 text-left font-semibold text-gray-500 uppercase min-w-[200px]">Bank Opex (CN)</th>
+              <th class="px-3 py-3 text-left font-semibold text-gray-500 uppercase whitespace-nowrap">Status</th>
+              <th class="px-3 py-3 text-left font-semibold text-gray-500 uppercase whitespace-nowrap">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="bg-white divide-y divide-gray-200">
+            ${rows.length === 0 ? `<tr><td colspan="7" class="px-4 py-6 text-center text-gray-400">No company entities recorded yet.</td></tr>` : rows.map((c, idx) => {
+              const isAct = Number(c.is_active) === 1;
+              const premBank = String(c.bank_name || '-').trim() || '-';
+              const premIdr = String(c.bank_account_idr || c.bank_account || '-').trim() || '-';
+              const premUsd = String(c.bank_account_usd || '-').trim() || '-';
+              const opexBank = String(c.bank_opex_name || '-').trim() || '-';
+              const opexIdr = String(c.bank_opex_account_idr || '-').trim() || '-';
+              const opexUsd = String(c.bank_opex_account_usd || '-').trim() || '-';
+              return `
+              <tr class="hover:bg-slate-50 ${!isAct ? 'opacity-60 bg-red-50/30' : ''}">
+                <td class="px-3 py-3 text-slate-500 tabular-nums whitespace-nowrap align-top">${idx + 1}</td>
+                <td class="px-3 py-3 font-mono font-bold text-blue-900 whitespace-nowrap align-top">${escapeHtml(c.code || '-')}</td>
+                <td class="px-3 py-3 align-top">
+                  <div class="font-semibold text-slate-800">${escapeHtml(c.legal_name || c.name || '-')}</div>
+                  ${c.email ? `<div class="text-[11px] text-slate-500">${escapeHtml(c.email)}</div>` : ''}
+                </td>
+                <td class="px-3 py-3 align-top">
+                  <div class="font-semibold text-blue-900">${escapeHtml(premBank)}</div>
+                  <div class="font-mono text-[11px] text-slate-600">IDR: ${escapeHtml(premIdr)}</div>
+                  <div class="font-mono text-[11px] text-slate-600">USD: ${escapeHtml(premUsd)}</div>
+                </td>
+                <td class="px-3 py-3 align-top">
+                  <div class="font-semibold text-indigo-900">${escapeHtml(opexBank)}</div>
+                  <div class="font-mono text-[11px] text-slate-600">IDR: ${escapeHtml(opexIdr)}</div>
+                  <div class="font-mono text-[11px] text-slate-600">USD: ${escapeHtml(opexUsd)}</div>
+                </td>
+                <td class="px-3 py-3 whitespace-nowrap align-top">${renderStatusBadge(isAct ? 'ACTIVE' : 'DELETED')}</td>
+                <td class="px-3 py-3 whitespace-nowrap align-top space-x-2">
+                  <button type="button" data-edit-company="${c.id}" class="btn-edit-company text-blue-700 hover:underline font-semibold">Edit</button>
+                  ${isAct ? `
+                    <button type="button" data-del-company="${c.id}" class="btn-del-company text-red-600 hover:underline font-semibold">Delete</button>
+                  ` : `
+                    <button type="button" data-restore-company="${c.id}" class="btn-restore-company text-emerald-700 hover:underline font-semibold">Restore</button>
+                  `}
+                </td>
               </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100 text-xs">
-              <tr>
-                <td class="py-2.5 font-semibold text-slate-700">Quotation Integration</td>
-                <td class="py-2.5 text-slate-600">Header Kop Surat & Placing Slip</td>
-                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">Low</span></td>
-              </tr>
-              <tr>
-                <td class="py-2.5 font-semibold text-slate-700">Compliance Registry</td>
-                <td class="py-2.5 text-slate-600">NIB, NPWP & Izin OJK Pialang</td>
-                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">Medium</span></td>
-              </tr>
-              <tr>
-                <td class="py-2.5 font-semibold text-slate-700">Financial Mapping</td>
-                <td class="py-2.5 text-slate-600">Debit Note / Invoice & Tax ID</td>
-                <td class="py-2.5"><span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold">Synced</span></td>
-              </tr>
-            </tbody>
-          </table>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
         </div>
       </div>
     </div>
@@ -2907,43 +4437,55 @@ async function renderCompanyProfile(container) {
         <h3 class="font-bold text-gray-800"><i class="fas fa-list mr-2 text-blue-600"></i>Company Entities List</h3>
       </div>
       <div class="table-responsive">
-        <table class="min-w-full divide-y divide-gray-200 text-sm">
+        <table class="min-w-full divide-y divide-gray-200 text-xs v214-company-entities-table v215-company-entities-table" id="companyEntitiesTable">
           <thead class="bg-gray-50">
             <tr>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Code</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Company Name</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">NIB / NPWP</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">City</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Phone</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+              <th class="px-3 py-3 text-left font-semibold text-gray-500 uppercase whitespace-nowrap w-12">No.</th>
+              <th class="px-3 py-3 text-left font-semibold text-gray-500 uppercase whitespace-nowrap">Code</th>
+              <th class="px-3 py-3 text-left font-semibold text-gray-500 uppercase min-w-[170px]">Company Name</th>
+              <th class="px-3 py-3 text-left font-semibold text-gray-500 uppercase whitespace-nowrap">Status</th>
+              <th class="px-3 py-3 text-left font-semibold text-gray-500 uppercase min-w-[200px]">Bank Premium (DN)</th>
+              <th class="px-3 py-3 text-left font-semibold text-gray-500 uppercase min-w-[200px]">Bank Opex (CN)</th>
+              <th class="px-3 py-3 text-left font-semibold text-gray-500 uppercase whitespace-nowrap">Actions</th>
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200">
-            ${rows.map((c) => {
+            ${rows.length === 0 ? `<tr><td colspan="7" class="px-4 py-6 text-center text-gray-400">No company entities recorded yet.</td></tr>` : rows.map((c, idx) => {
               const isAct = Number(c.is_active) === 1;
+              const premBank = String(c.bank_name || '-').trim() || '-';
+              const premIdr = String(c.bank_account_idr || c.bank_account || '-').trim() || '-';
+              const premUsd = String(c.bank_account_usd || '-').trim() || '-';
+              const opexBank = String(c.bank_opex_name || '-').trim() || '-';
+              const opexIdr = String(c.bank_opex_account_idr || '-').trim() || '-';
+              const opexUsd = String(c.bank_opex_account_usd || '-').trim() || '-';
               return `
-                <tr class="hover:bg-slate-50">
-                  <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900">${escapeHtml(c.code)}</td>
-                  <td class="px-4 py-3">
-                    <div class="font-semibold text-slate-800">${escapeHtml(c.name)}</div>
-                    <div class="text-[11px] text-slate-400">Version v${c.version_no || 1}</div>
-                  </td>
-                  <td class="px-4 py-3 font-mono text-xs">NIB: ${escapeHtml(c.nib || '-')} | NPWP: ${escapeHtml(c.npwp || '-')}</td>
-                  <td class="px-4 py-3 text-xs">${escapeHtml(c.city || '-')}</td>
-                  <td class="px-4 py-3 text-xs font-mono">${escapeHtml(c.phone || '-')}</td>
-                  <td class="px-4 py-3">${renderStatusBadge(isAct ? 'ACTIVE' : 'INACTIVE')}</td>
-                  <td class="px-4 py-3 text-xs space-x-2">
-                    <button type="button" data-edit-comp="${c.id}" class="btn-edit-comp text-blue-700 hover:underline font-semibold">
-                      <i class="fas fa-edit mr-0.5"></i>Edit
-                    </button>
-                    ${isAct && Number(c.id) !== 1 ? `
-                      <button type="button" data-del-comp="${c.id}" class="btn-del-comp text-red-600 hover:underline font-semibold">
-                        <i class="fas fa-trash-alt mr-0.5"></i>Delete
-                      </button>
-                    ` : ''}
-                  </td>
-                </tr>
+              <tr class="hover:bg-slate-50 ${!isAct ? 'opacity-60 bg-red-50/30' : ''}">
+                <td class="px-3 py-3 text-slate-500 tabular-nums whitespace-nowrap align-top">${idx + 1}</td>
+                <td class="px-3 py-3 font-mono font-bold text-blue-900 whitespace-nowrap align-top">${escapeHtml(c.code || '-')}</td>
+                <td class="px-3 py-3 align-top">
+                  <div class="font-semibold text-slate-800">${escapeHtml(c.legal_name || c.name || '-')}</div>
+                  ${c.email ? `<div class="text-[11px] text-slate-500">${escapeHtml(c.email)}</div>` : ''}
+                </td>
+                <td class="px-3 py-3 whitespace-nowrap align-top">${renderStatusBadge(isAct ? 'ACTIVE' : 'DELETED')}</td>
+                <td class="px-3 py-3 align-top">
+                  <div class="font-semibold text-blue-900">${escapeHtml(premBank)}</div>
+                  <div class="font-mono text-[11px] text-slate-600">IDR: ${escapeHtml(premIdr)}</div>
+                  <div class="font-mono text-[11px] text-slate-600">USD: ${escapeHtml(premUsd)}</div>
+                </td>
+                <td class="px-3 py-3 align-top">
+                  <div class="font-semibold text-indigo-900">${escapeHtml(opexBank)}</div>
+                  <div class="font-mono text-[11px] text-slate-600">IDR: ${escapeHtml(opexIdr)}</div>
+                  <div class="font-mono text-[11px] text-slate-600">USD: ${escapeHtml(opexUsd)}</div>
+                </td>
+                <td class="px-3 py-3 whitespace-nowrap align-top space-x-2">
+                  <button type="button" data-edit-comp="${c.id}" class="btn-edit-comp text-blue-700 hover:underline font-semibold">Edit</button>
+                  ${isAct ? `
+                    <button type="button" data-del-comp="${c.id}" class="btn-del-comp text-red-600 hover:underline font-semibold">Delete</button>
+                  ` : `
+                    <button type="button" data-restore-company="${c.id}" class="btn-restore-company text-emerald-700 hover:underline font-semibold">Restore</button>
+                  `}
+                </td>
+              </tr>
               `;
             }).join('')}
           </tbody>
@@ -2967,7 +4509,7 @@ async function renderCompanyProfile(container) {
     document.getElementById('compEmail').value = '';
     document.getElementById('compPic').value = '';
     document.getElementById('compBank').value = '';
-    document.getElementById('compBankAccount').value = '';
+    const _legacyBankEl = document.getElementById('compBankAccount'); if (_legacyBankEl) _legacyBankEl.value = '';
     document.getElementById('companyModeBadge').textContent = 'Mode: Create New Company Entity';
   };
 
@@ -2994,10 +4536,10 @@ async function renderCompanyProfile(container) {
     const editId = fd.id;
     try {
       if (editId) {
-        await apiRequest(`/master/companies/${editId}`, { method: 'PUT', body: JSON.stringify(fd) });
+        await apiRequest(`/master/companies/${editId}`, { method: 'PUT', body: JSON.stringify({ ...fd, ...readCompanyBankPayloadV215() }) });
         showToast('Company Profile saved successfully dan diperbarui.');
       } else {
-        await apiRequest('/master/companies', { method: 'POST', body: JSON.stringify(fd) });
+        await apiRequest('/master/companies', { method: 'POST', body: JSON.stringify({ ...fd, ...readCompanyBankPayloadV215() }) });
         showToast('Entitas Company Profile baru berhasil ditambahkan.');
       }
       await renderCompanyProfile(container);
@@ -3023,7 +4565,17 @@ async function renderCompanyProfile(container) {
       document.getElementById('compEmail').value = item.email || '';
       document.getElementById('compPic').value = item.pic || '';
       document.getElementById('compBank').value = item.bank_name || '';
-      document.getElementById('compBankAccount').value = item.bank_account || '';
+      const _legacyBankEl = document.getElementById('compBankAccount'); if (_legacyBankEl) _legacyBankEl.value = item.bank_account || '';
+      const idrEl = document.getElementById('bankAccountIdr');
+      const usdEl = document.getElementById('bankAccountUsd');
+      if (idrEl) idrEl.value = item.bank_account_idr || item.bank_account || '7032278285';
+      if (usdEl) usdEl.value = item.bank_account_usd || '7034944827';
+      const opexNameEl = document.getElementById('bankOpexName');
+      const opexIdrEl = document.getElementById('bankOpexAccountIdr');
+      const opexUsdEl = document.getElementById('bankOpexAccountUsd');
+      if (opexNameEl) opexNameEl.value = item.bank_opex_name || '';
+      if (opexIdrEl) opexIdrEl.value = item.bank_opex_account_idr || '';
+      if (opexUsdEl) opexUsdEl.value = item.bank_opex_account_usd || '';
       document.getElementById('companyModeBadge').textContent = `Editing: ${item.code} (v${item.version_no || 1})`;
       document.getElementById('companyProfileForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
@@ -4114,24 +5666,46 @@ async function renderPlacements(container) {
 }
 
 async function renderPolicies(container) {
-  const [{ data: policies }, { data: placements }, closedQuotRes] = await Promise.all([
-    apiRequest('/underwriting/policies').catch(() => ({ data: [] })),
-    apiRequest('/underwriting/placements').catch(() => ({ data: [] })),
-    apiRequest('/master/quotation-records?page=1&limit=100&status_filter=CLOSED').catch(() => ({ data: [] })),
+  container.innerHTML = '<p class="py-8 text-center text-sm text-slate-700" role="status">Loading policy and quotation records...</p>';
+  const [policyResult, closedQuotResult] = await Promise.allSettled([
+    apiRequest('/underwriting/policies'),
+    fetchAllQuotationRecords('CLOSED').then((data) => ({ data })),
   ]);
-  const approvedPlacements = placements.filter((p) => p.status === 'APPROVED');
+  const sourceResults = [
+    { name: 'policy records', result: policyResult },
+    { name: 'closed quotations', result: closedQuotResult },
+  ];
+  if (sourceResults.every(({ result }) => result.status === 'rejected')) {
+    container.innerHTML = `
+      <section class="rounded-lg border border-red-300 bg-white p-5 text-sm text-red-900" role="alert">
+        <p>Policy records could not be loaded. Check the connection and try again.</p>
+        <button type="button" id="retryPoliciesV2250" class="mt-3 min-h-11 cursor-pointer rounded-md border border-red-700 px-4 font-semibold hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700">Retry</button>
+      </section>`;
+    document.getElementById('retryPoliciesV2250')?.addEventListener('click', () => renderPolicies(container));
+    return;
+  }
+  const policies = policyResult.status === 'fulfilled' ? policyResult.value.data || [] : [];
+  const closedQuotRes = closedQuotResult.status === 'fulfilled' ? closedQuotResult.value : { data: [] };
+  const loadWarnings = sourceResults
+    .filter(({ result }) => result.status === 'rejected')
+    .map(({ name }) => name);
   const closedPolicies = new Map();
 
   for (const pol of (policies || [])) {
     const status = String(pol.status || '').trim().toLowerCase();
     const closingStatus = String(pol.closing_status || '').trim().toLowerCase();
-    if (status !== 'closed' && closingStatus !== 'closed') continue;
+    if (status !== 'closed' && status !== 'cancelled' && closingStatus !== 'closed') continue;
     const policyNo = String(pol.policy_number || '').trim();
     if (!policyNo) continue;
-    closedPolicies.set(policyNo.toUpperCase(), pol);
+    closedPolicies.set(policyNo.toUpperCase(), {
+      ...pol,
+      inception_date: pol.inception_date_iso || pol.inception_date,
+      expiry_date: pol.expiry_date_iso || pol.expiry_date,
+    });
   }
 
   for (const rec of (closedQuotRes.data || [])) {
+    if (rec.transaction_type === 'ENDORSEMENT') continue;
     const policyNo = String(rec.policy_no || '').trim();
     if (!policyNo || policyNo === '-') continue;
     const key = policyNo.toUpperCase();
@@ -4143,279 +5717,241 @@ async function renderPolicies(container) {
         policy_number: policyNo,
         customer_name: rec.client_name || '-',
         lob_code: rec.cob_code || rec.cob_name || '-',
-        inception_date: rec.inception_date,
-        expiry_date: rec.expiry_date || rec.conversion_to,
+        inception_date: rec.inception_date_iso || rec.inception_date,
+        expiry_date: rec.expiry_date_iso || rec.expiry_date || rec.conversion_to,
         sum_insured: Number(rec.tsi_amount ?? pd.sum_insured ?? 0),
         gross_premium: Number(pd.gross_premium ?? rec.premium_amount ?? 0),
         currency_code: rec.currency_code || 'IDR',
         status: 'Closed',
         closing_status: 'Closed',
+        client_qq: rec.client_qq,
+        customer_address: rec.address,
+        cob_name: rec.cob_name,
+        sub_cob_name: rec.sub_cob_name,
+        quotation_number: rec.reg_no,
+        rate_pct: rec.rate_pct,
+        premium_details: pd,
+        insurers: rec.insurers || [],
+        marketing_id: rec.marketing_id,
+        marketing_name: rec.marketing_name,
+        agent_id: rec.agent_id,
+        agent_name: rec.agent_name,
+        endors: rec.endors,
+      });
+    } else {
+      const current = closedPolicies.get(key);
+      closedPolicies.set(key, {
+        ...current,
+        source_quotation_id: current.source_quotation_id || rec.id,
+        client_qq: current.client_qq || rec.client_qq,
+        customer_address: current.customer_address || rec.address,
+        cob_name: current.cob_name || rec.cob_name || current.lob_name,
+        sub_cob_name: current.sub_cob_name || rec.sub_cob_name,
+        quotation_number: current.quotation_number || rec.reg_no,
+        rate_pct: current.rate_pct ?? rec.rate_pct,
+        premium_details: current.premium_details || rec.premium_details || {},
+        insurers: current.insurers || rec.insurers || [],
+        marketing_id: current.marketing_id || rec.marketing_id,
+        marketing_name: current.marketing_name || rec.marketing_name,
+        agent_id: current.agent_id || rec.agent_id,
+        agent_name: current.agent_name || rec.agent_name,
+        endors: current.endors || rec.endors,
       });
     }
   }
 
   const closedPolicyRows = Array.from(closedPolicies.values());
-  let pendingOfficialPolicySource = null;
+  const customersMaster = Array.isArray(lookups?.customers) ? lookups.customers : [];
+  const filterOptions = extractTxnFilterOptions(closedPolicyRows, customersMaster);
+  const filterState = { search: '', year: '', marketing: '', agent: '', type: '', page: 1 };
+  const pageSize = 10;
 
   container.innerHTML = `
     <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
       <h2 class="text-lg font-bold text-gray-800"><i class="fas fa-file-contract text-blue-600 mr-2"></i>Policy Administration & Endorsements</h2>
-      <div class="flex items-center gap-2">
-        <div class="relative">
-          <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
-          <input type="text" id="endorsementPolicySearch" class="form-input pl-8 py-1.5 text-xs w-72" placeholder="Search Policy No., Insured, LoB...">
-        </div>
-        <button id="btn-new-pol" class="bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-sm">
-          <i class="fas fa-plus mr-1"></i> Record Official Policy
-        </button>
-      </div>
     </div>
+    ${loadWarnings.length ? `<p class="mb-3 rounded-md border border-amber-400 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-950" role="alert">Some sources could not be loaded: ${escapeHtml(loadWarnings.join(', '))}. The displayed records may be incomplete.</p>` : ''}
 
-    <div class="bg-white rounded-xl shadow overflow-x-auto">
-      <table class="w-full text-sm text-left">
-        <thead class="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-500">
-          <tr>
-            <th class="py-3 px-4">Policy No.</th>
-            <th class="py-3 px-4">Insured</th>
-            <th class="py-3 px-4">LoB</th>
-            <th class="py-3 px-4">Policy Period</th>
-            <th class="py-3 px-4 text-right">Sum Insured</th>
-            <th class="py-3 px-4 text-right">Gross Premium</th>
-            <th class="py-3 px-4">Status</th>
-            <th class="py-3 px-4">Actions</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-100">
-          ${closedPolicyRows.length === 0 ? `<tr><td colspan="8" class="py-6 text-center text-gray-400">No closed policies recorded.</td></tr>` : closedPolicyRows.map((pol) => `
-            <tr class="hover:bg-slate-50 endorsement-policy-row" data-search="${escapeHtml(`${pol.policy_number || ''} ${pol.customer_name || ''} ${pol.lob_code || pol.lob_name || ''}`).toLowerCase()}">
-              <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900">${escapeHtml(pol.policy_number)}</td>
-              <td class="py-2.5 px-4">${escapeHtml(pol.customer_name)}</td>
-              <td class="py-2.5 px-4 text-xs font-semibold">${escapeHtml(pol.lob_code)}</td>
-              <td class="py-2.5 px-4 font-mono text-xs">${String(pol.inception_date).slice(0, 10)} to ${String(pol.expiry_date).slice(0, 10)}</td>
-              <td class="py-2.5 px-4 text-right font-mono tabular-nums">${formatCurrency(pol.sum_insured, pol.currency_code)}</td>
-              <td class="py-2.5 px-4 text-right font-mono tabular-nums">${formatCurrency(pol.gross_premium, pol.currency_code)}</td>
-              <td class="py-2.5 px-4">${renderStatusBadge(pol.status)}</td>
-              <td class="py-2.5 px-4">
-                <button
-                  data-id="${escapeHtml(pol.id || '')}"
-                  data-source-quotation-id="${escapeHtml(pol.source_quotation_id || '')}"
-                  data-inception="${escapeHtml(String(pol.inception_date || '').slice(0, 10))}"
-                  data-expiry="${escapeHtml(String(pol.expiry_date || '').slice(0, 10))}"
-                  data-gross="${escapeHtml(String(pol.gross_premium || 0))}"
-                  data-num="${escapeHtml(pol.policy_number)}"
-                  class="btn-endorse px-2.5 py-1.5 rounded-md border border-blue-200 bg-blue-50 text-xs font-semibold text-blue-700 hover:bg-blue-100"
-                >
-                  <i class="fas fa-file-signature mr-1"></i>+ Endorsement
-                </button>
-              </td>
+    ${buildUniformTxnToolbarHtml({
+      toolbarId: 'endorsementPolicyToolbar',
+      searchId: 'endorsementPolicySearch',
+      clearId: 'endorsementPolicyClear',
+      searchPlaceholder: 'Search Policy No., Insured, QQ, COB...',
+      yearId: 'endorsementPolicyYear',
+      yearOptions: filterOptions.years,
+      marketingId: 'endorsementPolicyMarketing',
+      marketingOptions: filterOptions.marketings,
+      agentId: 'endorsementPolicyAgent',
+      agentOptions: filterOptions.agents,
+      typeId: 'endorsementPolicyType',
+    })}
+    <div class="bg-white rounded-xl shadow overflow-hidden">
+      <div class="hidden md:block overflow-x-auto">
+        <table class="w-full text-sm text-left">
+          <thead class="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-600">
+            <tr>
+              <th class="py-3 px-4 whitespace-nowrap">No</th>
+              <th class="py-3 px-4 whitespace-nowrap">Reg No</th>
+              <th class="py-3 px-4 whitespace-nowrap">Policy No.</th>
+              <th class="py-3 px-4 whitespace-nowrap">Client</th>
+              <th class="py-3 px-4 whitespace-nowrap">QQ Name</th>
+              <th class="py-3 px-4 whitespace-nowrap">COB</th>
+              <th class="py-3 px-4 whitespace-nowrap">Inception date</th>
+              <th class="py-3 px-4 whitespace-nowrap">Expiry date</th>
+              <th class="py-3 px-4 whitespace-nowrap">Status</th>
+              <th class="py-3 px-4 whitespace-nowrap">Actions</th>
             </tr>
-          `).join('')}
-        </tbody>
-      </table>
+          </thead>
+          <tbody id="endorsementPolicyTableBody" class="divide-y divide-gray-100"></tbody>
+        </table>
+      </div>
+      <div id="endorsementPolicyMobileCards" class="md:hidden divide-y divide-gray-200"></div>
+      <div id="endorsementPolicyEmpty" class="hidden px-4 py-8 text-center text-sm text-slate-700" role="status"></div>
+      <div id="endorsementPolicyPagination" class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 py-3 border-t border-gray-200 text-xs text-slate-700"></div>
     </div>
   `;
 
-  const endorsementPolicySearch = document.getElementById('endorsementPolicySearch');
-  if (endorsementPolicySearch) {
-    endorsementPolicySearch.oninput = () => {
-      const query = endorsementPolicySearch.value.trim().toLowerCase();
-      let visible = 0;
-      document.querySelectorAll('.endorsement-policy-row').forEach((row) => {
-        const matches = !query || row.dataset.search.includes(query);
-        row.classList.toggle('hidden', !matches);
-        if (matches) visible += 1;
-      });
-    };
-  }
+  const renderFilteredPolicies = () => {
+    const filteredRows = filterTxnRecordsUniform(closedPolicyRows, customersMaster, filterState);
+    const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+    filterState.page = Math.min(Math.max(1, filterState.page), totalPages);
+    const start = (filterState.page - 1) * pageSize;
+    const pageRows = filteredRows.slice(start, start + pageSize);
+    const tableBody = document.getElementById('endorsementPolicyTableBody');
+    const mobileCards = document.getElementById('endorsementPolicyMobileCards');
+    const emptyState = document.getElementById('endorsementPolicyEmpty');
+    const pagination = document.getElementById('endorsementPolicyPagination');
+    const actionMarkup = (pol, index) => `
+      <select class="form-input min-h-11 w-full min-w-40 cursor-pointer text-xs endorsement-action-select focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:cursor-not-allowed"
+        data-policy-index="${index}" aria-label="Endorsement action for ${escapeHtml(pol.policy_number)}" ${String(pol.status || '').toUpperCase() === 'CANCELLED' ? 'disabled' : ''}>
+        <option value="">Select action</option>
+        <option value="NON_FINANCIAL">Non Financial</option>
+        <option value="FINANCIAL">Financial</option>
+        <option value="CANCELLATION">Cancellation</option>
+      </select>`;
+    const policyPeriod = (pol) => `${String(pol.inception_date || '').slice(0, 10)} to ${String(pol.expiry_date || '').slice(0, 10)}`;
 
-  document.getElementById('btn-new-pol').onclick = () => {
-    if (!pendingOfficialPolicySource && approvedPlacements.length === 0) {
-      showToast('No APPROVED Placement available for policy recording.', 'error');
-      return;
+    if (tableBody) {
+      tableBody.innerHTML = pageRows.map((pol, rowIdx) => {
+        const index = closedPolicyRows.indexOf(pol);
+        const rowNo = start + rowIdx + 1;
+        const regNo = pol.quotation_number || pol.reg_no || '-';
+        const qqName = String(pol.client_qq || '').trim() || '-';
+        const cobLabel = pol.cob_name || pol.lob_name || pol.lob_code || '-';
+        const inceptionDate = String(pol.inception_date || '').slice(0, 10) || '-';
+        const expiryDate = String(pol.expiry_date || '').slice(0, 10) || '-';
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2.5 px-4 text-xs text-slate-500 tabular-nums">${rowNo}</td>
+            <td class="py-2.5 px-4 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">${escapeHtml(regNo)}</td>
+            <td class="py-2.5 px-4 font-mono text-xs font-semibold text-emerald-800 whitespace-nowrap">${escapeHtml(pol.policy_number || '-')}</td>
+            <td class="py-2.5 px-4 text-xs font-semibold text-slate-800">${escapeHtml(pol.customer_name || '-')}</td>
+            <td class="py-2.5 px-4 text-xs text-slate-700">${escapeHtml(qqName)}</td>
+            <td class="py-2.5 px-4 text-xs text-slate-700">${escapeHtml(cobLabel)}</td>
+            <td class="py-2.5 px-4 font-mono text-xs whitespace-nowrap">${escapeHtml(inceptionDate)}</td>
+            <td class="py-2.5 px-4 font-mono text-xs whitespace-nowrap">${escapeHtml(expiryDate)}</td>
+            <td class="py-2.5 px-4">${renderStatusBadge(pol.status)}</td>
+            <td class="py-2.5 px-4">${actionMarkup(pol, index)}</td>
+          </tr>`;
+      }).join('');
     }
-    const sourcePolicy = pendingOfficialPolicySource;
-    const modal = document.getElementById('modal-container');
-    modal.innerHTML = `
-      <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-        <div class="bg-white rounded-xl max-w-lg w-full p-6 shadow-xl">
-          <h3 class="text-base font-bold text-blue-900 mb-4">Official Policy Recording</h3>
-          <form id="form-pol" class="space-y-3 text-sm">
-            ${sourcePolicy ? `<input type="hidden" name="source_quotation_id" value="${escapeHtml(sourcePolicy.sourceQuotationId)}">` : ''}
-            <div>
-              ${sourcePolicy ? `
-                <label class="block text-xs font-semibold mb-1">Source Closed Quotation</label>
-                <input type="text" readonly value="${escapeHtml(sourcePolicy.policyNo)}" class="w-full border rounded-lg px-3 py-2 bg-slate-50 font-mono">
-              ` : `
-                <label class="block text-xs font-semibold mb-1">Placement Approved *</label>
-                <select name="placement_id" required class="w-full border rounded-lg px-3 py-2">
-                  ${approvedPlacements.map((p) => `<option value="${p.id}">${escapeHtml(p.placement_number)} - ${escapeHtml(p.customer_name)}</option>`).join('')}
-                </select>
-              `}
-            </div>
-            <div>
-              <label class="block text-xs font-semibold mb-1">Official Policy Number (from Insurer) *</label>
-              <input name="policy_number" required value="${escapeHtml(sourcePolicy?.policyNo || '')}" placeholder="POL-MV-2026-0001" class="w-full border rounded-lg px-3 py-2 font-mono" />
-            </div>
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label class="block text-xs font-semibold mb-1">Inception Date *</label>
-                <input name="inception_date" type="date" required value="${escapeHtml(sourcePolicy?.inceptionDate || '2026-12-12')}" class="w-full border rounded-lg px-3 py-2" />
+    if (mobileCards) {
+      mobileCards.innerHTML = pageRows.map((pol, rowIdx) => {
+        const index = closedPolicyRows.indexOf(pol);
+        const rowNo = start + rowIdx + 1;
+        const regNo = pol.quotation_number || pol.reg_no || '-';
+        const qqName = String(pol.client_qq || '').trim() || '-';
+        const cobLabel = pol.cob_name || pol.lob_name || pol.lob_code || '-';
+        const inceptionDate = String(pol.inception_date || '').slice(0, 10) || '-';
+        const expiryDate = String(pol.expiry_date || '').slice(0, 10) || '-';
+        return `
+          <article class="p-4 space-y-3">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <span class="text-[11px] font-mono text-slate-500">#${rowNo} &bull; ${escapeHtml(regNo)}</span>
+                <h3 class="font-mono text-xs font-bold text-emerald-800 break-all">${escapeHtml(pol.policy_number || '-')}</h3>
+                <p class="mt-1 text-sm font-semibold text-slate-900 break-words">${escapeHtml(pol.customer_name || '-')}</p>
               </div>
-              <div>
-                <label class="block text-xs font-semibold mb-1">Expiry Date *</label>
-                <input name="expiry_date" type="date" required value="${escapeHtml(sourcePolicy?.expiryDate || '2027-12-12')}" class="w-full border rounded-lg px-3 py-2" />
-              </div>
+              <div class="shrink-0">${renderStatusBadge(pol.status)}</div>
             </div>
-            <div>
-              <label class="block text-xs font-semibold mb-1">Gross Premium (IDR) *</label>
-              <input name="gross_premium" type="number" step="0.01" required value="${escapeHtml(sourcePolicy?.grossPremium || '5250000')}" class="w-full border rounded-lg px-3 py-2 font-mono" />
-            </div>
-            <div class="flex justify-end gap-2 pt-3">
-              <button type="button" id="close-modal" class="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
-              <button type="submit" class="px-4 py-2 text-xs font-semibold bg-blue-700 text-white rounded-lg">Save Policy</button>
-            </div>
-          </form>
-        </div>
-      </div>
-    `;
-    document.getElementById('close-modal').onclick = () => { modal.innerHTML = ''; };
-    document.getElementById('form-pol').onsubmit = async (e) => {
-      e.preventDefault();
-      const fd = Object.fromEntries(new FormData(e.target).entries());
-      try {
-        await apiRequest('/underwriting/policies', { method: 'POST', body: JSON.stringify(fd) });
-        modal.innerHTML = '';
-        pendingOfficialPolicySource = null;
-        showToast('Polis recorded successfully');
-        await renderPolicies(container);
-      } catch (err) {
-        showToast(`[${err.code}] ${err.message}`, 'error');
-      }
-    };
+            <dl class="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+              <div><dt class="font-semibold text-slate-700">QQ Name</dt><dd class="mt-0.5 break-words">${escapeHtml(qqName)}</dd></div>
+              <div><dt class="font-semibold text-slate-700">COB</dt><dd class="mt-0.5 break-words">${escapeHtml(cobLabel)}</dd></div>
+              <div><dt class="font-semibold text-slate-700">Inception date</dt><dd class="mt-0.5 font-mono">${escapeHtml(inceptionDate)}</dd></div>
+              <div><dt class="font-semibold text-slate-700">Expiry date</dt><dd class="mt-0.5 font-mono">${escapeHtml(expiryDate)}</dd></div>
+            </dl>
+            ${actionMarkup(pol, index)}
+          </article>`;
+      }).join('');
+    }
+
+    if (emptyState) {
+      emptyState.classList.toggle('hidden', pageRows.length > 0);
+      emptyState.textContent = closedPolicyRows.length === 0
+        ? 'No closed policies are available for endorsement.'
+        : 'No policies match the selected search and filters.';
+    }
+    if (pagination) {
+      const from = filteredRows.length ? start + 1 : 0;
+      const to = Math.min(start + pageSize, filteredRows.length);
+      pagination.innerHTML = `
+        <span>Showing ${from}-${to} of ${filteredRows.length} records</span>
+        <div class="flex items-center gap-2">
+          <button type="button" id="endorsementPolicyPrevious" class="btn-secondary min-h-11 cursor-pointer px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-50" ${filterState.page <= 1 ? 'disabled' : ''}>Previous</button>
+          <span>Page ${filterState.page} of ${totalPages}</span>
+          <button type="button" id="endorsementPolicyNext" class="btn-secondary min-h-11 cursor-pointer px-3 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-50" ${filterState.page >= totalPages ? 'disabled' : ''}>Next</button>
+        </div>`;
+      document.getElementById('endorsementPolicyPrevious')?.addEventListener('click', () => {
+        if (filterState.page > 1) { filterState.page -= 1; renderFilteredPolicies(); }
+      });
+      document.getElementById('endorsementPolicyNext')?.addEventListener('click', () => {
+        if (filterState.page < totalPages) { filterState.page += 1; renderFilteredPolicies(); }
+      });
+    }
+    document.querySelectorAll('.endorsement-action-select').forEach((select) => {
+      select.addEventListener('change', () => {
+        const policy = closedPolicyRows[Number(select.dataset.policyIndex)];
+        const mode = select.value;
+        select.value = '';
+        if (!policy || !mode) return;
+        if (!policy.id && !policy.source_quotation_id) {
+          showToast('This row has no official policy or Closed Quotation source for endorsement.', 'error');
+          return;
+        }
+        openEndorsementModalV2250(policy, mode, () => renderPolicies(container));
+      });
+    });
   };
-
-  document.querySelectorAll('.btn-endorse').forEach((btn) => {
-    btn.onclick = () => {
-      if (!btn.dataset.id) {
-        pendingOfficialPolicySource = {
-          sourceQuotationId: btn.dataset.sourceQuotationId,
-          policyNo: btn.dataset.num,
-          inceptionDate: btn.dataset.inception,
-          expiryDate: btn.dataset.expiry,
-          grossPremium: btn.dataset.gross,
-        };
-        showToast('Recording this Closed Quotation as an Official Policy before endorsement.', 'info');
-        document.getElementById('btn-new-pol')?.click();
-        return;
+  renderFilteredPolicies();
+  const filterBindings = [
+    ['endorsementPolicySearch', 'search', 'input'],
+    ['endorsementPolicyYear', 'year', 'change'],
+    ['endorsementPolicyMarketing', 'marketing', 'change'],
+    ['endorsementPolicyAgent', 'agent', 'change'],
+    ['endorsementPolicyType', 'type', 'change'],
+  ];
+  filterBindings.forEach(([elementId, stateKey, eventName]) => {
+    document.getElementById(elementId)?.addEventListener(eventName, (event) => {
+      filterState[stateKey] = event.currentTarget.value;
+      filterState.page = 1;
+      if (stateKey === 'search') {
+        document.getElementById('endorsementPolicyClear')?.classList.toggle('hidden', !filterState.search);
       }
-      const modal = document.getElementById('modal-container');
-      modal.innerHTML = `
-        <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-          <div class="bg-white rounded-xl max-w-lg w-full p-6 shadow-xl">
-            <h3 class="text-base font-bold text-blue-900 mb-1">Issue Endorsement</h3>
-            <p class="text-xs text-slate-500 mb-4 font-mono">Policy: ${escapeHtml(btn.dataset.num)}</p>
-            <form id="form-end" class="space-y-3 text-sm">
-              <div>
-                <label class="block text-xs font-semibold mb-1">Endorsement Type *</label>
-                <select id="endorsementType" name="endorsement_type" required class="w-full border rounded-lg px-3 py-2">
-                  <option value="NON_FINANCIAL">A. Non Financial Endorsement</option>
-                  <option value="FINANCIAL">B. Financial Endorsement</option>
-                </select>
-              </div>
-              <div id="financialEndorsementFields" class="hidden space-y-3">
-                <div>
-                  <label class="block text-xs font-semibold mb-1">Financial Type *</label>
-                  <select id="financialEndorsementType" name="financial_type" class="w-full border rounded-lg px-3 py-2">
-                    <option value="PREMIUM_ADJUSTMENT">Premium Addition / Reduction</option>
-                    <option value="CANCELLATION">Cancellation / Refund</option>
-                  </select>
-                </div>
-                <div id="premiumAdjustmentFields" class="grid grid-cols-2 gap-3">
-                  <div>
-                    <label class="block text-xs font-semibold mb-1">Adjustment</label>
-                    <select id="premiumAdjustmentDirection" name="premium_direction" class="w-full border rounded-lg px-3 py-2">
-                      <option value="INCREASE">Addition</option>
-                      <option value="DECREASE">Reduction</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label class="block text-xs font-semibold mb-1">Premium Amount (IDR)</label>
-                    <input id="premiumAdjustmentAmount" name="premium_amount" type="number" min="0" step="0.01" value="0" class="w-full border rounded-lg px-3 py-2 font-mono">
-                  </div>
-                </div>
-                <div id="cancellationRefundFields" class="hidden">
-                  <label class="block text-xs font-semibold mb-1">Refund Amount (IDR)</label>
-                  <input id="cancellationRefundAmount" name="refund_amount" type="number" min="0" step="0.01" value="0" class="w-full border rounded-lg px-3 py-2 font-mono">
-                </div>
-              </div>
-              <div>
-                <label class="block text-xs font-semibold mb-1">Effective Date *</label>
-                <input name="effective_date" type="date" required value="2026-12-15" class="w-full border rounded-lg px-3 py-2" />
-              </div>
-              <div>
-                <label class="block text-xs font-semibold mb-1">Endorsement Description *</label>
-                <textarea name="description" required rows="3" placeholder="Contoh: Perubahan alamat, warna kendaraan, atau plate number" class="w-full border rounded-lg px-3 py-2"></textarea>
-              </div>
-              <div class="flex justify-end gap-2 pt-3">
-                <button type="button" id="close-modal" class="px-4 py-2 text-xs font-semibold border rounded-lg">Cancel</button>
-                <button type="submit" class="px-4 py-2 text-xs font-semibold bg-blue-700 text-white rounded-lg">Save Endorsement</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      `;
-      document.getElementById('close-modal').onclick = () => { modal.innerHTML = ''; };
-      const endorsementTypeEl = document.getElementById('endorsementType');
-      const financialFieldsEl = document.getElementById('financialEndorsementFields');
-      const financialTypeEl = document.getElementById('financialEndorsementType');
-      const premiumFieldsEl = document.getElementById('premiumAdjustmentFields');
-      const refundFieldsEl = document.getElementById('cancellationRefundFields');
-      const updateFinancialSubFields = () => {
-        const isCancellation = financialTypeEl.value === 'CANCELLATION';
-        premiumFieldsEl.classList.toggle('hidden', isCancellation);
-        refundFieldsEl.classList.toggle('hidden', !isCancellation);
-      };
-      endorsementTypeEl.onchange = () => {
-        const isFinancial = endorsementTypeEl.value === 'FINANCIAL';
-        financialFieldsEl.classList.toggle('hidden', !isFinancial);
-        if (isFinancial) updateFinancialSubFields();
-      };
-      financialTypeEl.onchange = updateFinancialSubFields;
-
-      document.getElementById('form-end').onsubmit = async (e) => {
-        e.preventDefault();
-        const fd = Object.fromEntries(new FormData(e.target).entries());
-        let premiumDelta = 0;
-        if (fd.endorsement_type === 'FINANCIAL') {
-          if (fd.financial_type === 'CANCELLATION') {
-            premiumDelta = -Math.abs(Number(fd.refund_amount || 0));
-          } else {
-            const amount = Math.abs(Number(fd.premium_amount || 0));
-            premiumDelta = fd.premium_direction === 'DECREASE' ? -amount : amount;
-          }
-          if (premiumDelta === 0) {
-            showToast('Masukkan jumlah refund atau penyesuaian premi.', 'error');
-            return;
-          }
-        }
-        const fdPayload = {
-          effective_date: fd.effective_date,
-          description: fd.description,
-          premium_delta: premiumDelta,
-          endorsement_type: fd.endorsement_type,
-          financial_type: fd.endorsement_type === 'FINANCIAL' ? fd.financial_type : null,
-        };
-        try {
-          await apiRequest(`/underwriting/policies/${btn.dataset.id}/endorsements`, { method: 'POST', body: JSON.stringify(fdPayload) });
-          modal.innerHTML = '';
-          showToast('Endorsement issued successfully');
-          await renderPolicies(container);
-        } catch (err) {
-          showToast(`[${err.code}] ${err.message}`, 'error');
-        }
-      };
-    };
+      renderFilteredPolicies();
+    });
   });
+  ['endorsementPolicySearch', 'endorsementPolicyYear', 'endorsementPolicyMarketing', 'endorsementPolicyAgent', 'endorsementPolicyType']
+    .forEach((id) => document.getElementById(id)?.classList.add('min-h-11', 'text-base', 'sm:text-sm'));
+  document.getElementById('endorsementPolicyClear')?.classList.add('min-h-11', 'min-w-11', 'cursor-pointer', 'focus-visible:outline', 'focus-visible:outline-2', 'focus-visible:outline-offset-2', 'focus-visible:outline-blue-700');
+  document.getElementById('endorsementPolicyClear')?.addEventListener('click', () => {
+    const search = document.getElementById('endorsementPolicySearch');
+    if (search) search.value = '';
+    filterState.search = '';
+    filterState.page = 1;
+    renderFilteredPolicies();
+    search?.focus();
+  });
+
 }
 
 async function renderAudit(container) {
@@ -6987,25 +8523,156 @@ async function renderMasterProductionTargetView(container) {
 // ==================== TRANSACTIONS WORKSPACE VIEWS (ALL 8 MENUS FROM menu NavBar.txt) ====================
 
 
+// ==================== AUTHORIZED SIGNATURE QR HELPER (v2.16) ====================
+// ==================== AUTO SAVE PDF FILENAME HELPER (v2.21) ====================
+// ==================== ROLLBACK RE-OPEN FULLSCREEN & DELETE GUARD (v2.22) ====================
+function isReOpenQuotationStatus(recOrStatus) {
+  const statusVal = typeof recOrStatus === 'string'
+    ? recOrStatus
+    : (recOrStatus?.status || '');
+  return String(statusVal || '').trim() === 'Re Open';
+}
+
+function setQuotationFormReadOnlyMode(locked = false) {
+  const formEl = document.getElementById('quotationForm') || document.getElementById('registrationQuotationForm');
+  if (!formEl) return;
+  formEl.classList.toggle('quot-readonly-locked', Boolean(locked));
+  formEl.querySelectorAll('input, select, textarea').forEach((el) => {
+    if (el.id === 'quotationId' || el.id === 'regNo' || el.id === 'userEntry' || el.id === 'entryDate') return;
+    if (locked) {
+      el.dataset.prevDisabled = el.disabled ? '1' : '0';
+      el.disabled = true;
+    } else {
+      if (el.dataset.prevDisabled !== undefined) {
+        el.disabled = el.dataset.prevDisabled === '1';
+        delete el.dataset.prevDisabled;
+      } else {
+        el.disabled = false;
+      }
+      if (el.tagName !== 'SELECT' && el.id !== 'quotationLate' && el.id !== 'userUpdate' && el.id !== 'userClose' && el.id !== 'updateDate' && el.id !== 'closeDate') {
+        el.removeAttribute('readonly');
+      }
+    }
+  });
+}
+
+function syncReOpenDeleteGuardUi(statusVal = '') {
+  const isReOpen = isReOpenQuotationStatus(statusVal);
+  const delBtn = document.getElementById('btnDeleteQuotationAction');
+  if (delBtn) {
+    delBtn.disabled = isReOpen;
+    delBtn.classList.toggle('opacity-40', isReOpen);
+    delBtn.classList.toggle('cursor-not-allowed', isReOpen);
+    delBtn.title = isReOpen ? 'Re Open quotations cannot be deleted' : 'Delete quotation';
+  }
+}
+
+function openReOpenQuotationFullScreen(rec) {
+  if (!rec) return;
+  window.__pendingReOpenQuotationRecord = rec;
+  if (typeof navigateTo === 'function') {
+    navigateTo('txn-registration-quotation');
+  }
+  setTimeout(() => {
+    const pending = window.__pendingReOpenQuotationRecord;
+    if (!pending) return;
+    if (typeof loadQuotationRecordIntoForm === 'function') {
+      loadQuotationRecordIntoForm(pending, false);
+    }
+    setQuotationFormReadOnlyMode(false);
+    syncReOpenDeleteGuardUi(pending.status || 'Re Open');
+    window.__pendingReOpenQuotationRecord = null;
+  }, 120);
+}
+
+function buildDocumentSaveFilename(prefix, { cob = '', client = '', qq = '', fallback = '' } = {}) {
+  const stripLeadingCode = (val) => String(val || '')
+    .replace(/^\s*(?:[A-Z]{1,8}[._/-]?\d[A-Z0-9._/-]*|\d{2,})\s*[-–—|:]\s*/i, '')
+    .replace(/\s*\(\s*[A-Z]{1,8}[._/-]?\d[A-Z0-9._/-]*\s*\)\s*$/i, '')
+    .trim();
+  const sanitizePart = (val) => {
+    const cleaned = String(val || '')
+      .replace(/[\\/:*?"<>|]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return (!cleaned || cleaned === '-') ? '' : cleaned;
+  };
+  const p = sanitizePart(prefix).toUpperCase();
+  const cobPart = sanitizePart(stripLeadingCode(cob));
+  const clientPart = sanitizePart(stripLeadingCode(client));
+  let qqPart = sanitizePart(qq);
+  if (qqPart) {
+    const qqBody = qqPart.replace(/^q\.?\s*q\.?\s+/i, '').trim();
+    if (!qqBody || qqBody === '-') {
+      qqPart = '';
+    } else if (clientPart && clientPart.toLowerCase().includes(qqBody.toLowerCase())) {
+      qqPart = '';
+    } else {
+      qqPart = `QQ ${qqBody}`;
+    }
+  }
+  const parts = [p, cobPart, clientPart, qqPart].filter(Boolean);
+  if (parts.length > 1) return parts.join(' ');
+  const fb = sanitizePart(fallback);
+  return fb || p || 'IIBMS Document';
+}
+
+function buildAuthorizedSignatureQrHtml(sigInput = '') {
+  const qrUrl = (sigInput && typeof sigInput === 'object')
+    ? (sigInput.qr_data_url || '')
+    : String(sigInput || '');
+  const src = qrUrl || `assets/authorized_signature_qr.png?v=${Date.now()}`;
+  return `<div class="authorized-sig-qr-wrap" style="margin:4px auto 4px auto;text-align:center;"><img src="${src}" alt="Authorized Signature QR" class="authorized-sig-qr-img" style="width:74px;height:74px;object-fit:contain;display:inline-block;background:#ffffff;padding:2px;" /></div>`;
+}
+
+function buildAuthorizedSecCodeHtml() {
+  // v2.18: Sec. Code remains embedded inside the QR barcode only (hidden from visible print text)
+  return '';
+}
+
+async function fetchDocumentSignatureBundle(payload = {}) {
+  try {
+    const res = await apiRequest('/master/document-signature', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (res?.data?.qr_data_url) {
+      return {
+        qr_data_url: res.data.qr_data_url,
+        security_code: res.data.security_code || '',
+      };
+    }
+  } catch {}
+  return {
+    qr_data_url: `assets/authorized_signature_qr.png?v=${Date.now()}`,
+    security_code: '',
+  };
+}
+
+async function fetchDocumentSignatureQrUrl(payload = {}) {
+  const bundle = await fetchDocumentSignatureBundle(payload);
+  return bundle.qr_data_url;
+}
+
 function buildPrintLetterheadPageCss() {
   return `
     @page { size: A4; margin: 0; }
     html, body { margin: 0; padding: 0; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .print-letterhead-page-bg,
+    .print-letterhead-page-bg { display: none; }
     .print-page-header-fixed,
-    .print-page-footer-fixed,
-    .print-header-space,
-    .print-footer-space { display: none; }
-    .print-page-frame { width: 100%; border-collapse: collapse; border: none; position: relative; z-index: 1; }
-    .print-page-frame > thead > tr > td,
-    .print-page-frame > tbody > tr > td,
-    .print-page-frame > tfoot > tr > td { padding: 0; border: none; vertical-align: top; }
+    .print-page-footer-fixed { display: none; }
+    table.print-page-frame { width: 100%; border-collapse: collapse; border: none; background: transparent; }
+    table.print-page-frame > thead.print-page-header-spacer-group,
+    table.print-page-frame > tfoot.print-page-footer-spacer-group { display: none; }
+    table.print-page-frame > tbody > tr > td { padding: 0; border: none; vertical-align: top; }
+    .print-inline-footer { margin-bottom: 0 !important; padding-bottom: 0 !important; }
+    .print-hdr-left-img,
+    .print-hdr-right-img,
+    .print-footer-bottom-flush img { mix-blend-mode: multiply; }
+    @media screen {
+      .dn-cn-print-doc { padding-bottom: 0 !important; }
+    }
     @media print {
-      .print-inline-header, .print-inline-footer { display: none !important; }
-      .print-page-frame > thead { display: table-header-group !important; }
-      .print-page-frame > tfoot { display: table-footer-group !important; }
-      .print-header-space { display: block !important; height: 114px !important; }
-      .print-footer-space { display: block !important; height: 112px !important; }
       .print-letterhead-page-bg {
         display: block !important;
         position: fixed !important;
@@ -7025,13 +8692,11 @@ function buildPrintLetterheadPageCss() {
         top: 0 !important;
         left: 0 !important;
         right: 0 !important;
-        width: 210mm !important;
-        margin: 0 auto !important;
-        padding: 26px 48px 0 48px !important;
+        width: 100% !important;
+        padding: 24px 48px 0 48px !important;
         box-sizing: border-box !important;
-        z-index: 2 !important;
-        -webkit-print-color-adjust: exact !important;
-        print-color-adjust: exact !important;
+        z-index: 20 !important;
+        background: transparent !important;
       }
       .print-page-footer-fixed {
         display: block !important;
@@ -7039,27 +8704,73 @@ function buildPrintLetterheadPageCss() {
         bottom: 0 !important;
         left: 0 !important;
         right: 0 !important;
-        width: 210mm !important;
-        margin: 0 auto !important;
-        padding: 0 48px 22px 48px !important;
+        width: 100% !important;
+        padding: 0 48px 0 48px !important;
+        margin-bottom: 0 !important;
         box-sizing: border-box !important;
-        z-index: 2 !important;
-        -webkit-print-color-adjust: exact !important;
-        print-color-adjust: exact !important;
+        z-index: 20 !important;
+        background: transparent !important;
       }
-      .print-page-footer-fixed > div {
-        margin-top: 0 !important;
-        padding-top: 0 !important;
+      .print-inline-header, .print-inline-footer { display: none !important; }
+      .print-page-frame {
+        position: relative !important;
+        z-index: 10 !important;
+        width: 100% !important;
+        margin: 0 auto !important;
+        padding: 0 !important;
+        box-sizing: border-box !important;
       }
-      .print-doc-page-sheet, #printableQuotationSlip {
+      table.print-page-frame {
+        width: 100% !important;
+        border-collapse: collapse !important;
+        border: none !important;
+        background: transparent !important;
+      }
+      table.print-page-frame > tbody > tr > td {
+        padding: 0 !important;
+        border: none !important;
+        background: transparent !important;
+      }
+      .print-page-frame > thead,
+      .print-page-frame thead.print-page-header-spacer-group {
+        display: table-header-group !important;
+      }
+      .print-page-frame > tfoot,
+      .print-page-frame tfoot.print-page-footer-spacer-group {
+        display: table-footer-group !important;
+      }
+      .print-page-header-spacer {
+        height: 118px !important;
+        padding: 0 !important;
+        border: none !important;
+        background: transparent !important;
+        font-size: 1px !important;
+        line-height: 1px !important;
+      }
+      .print-page-footer-spacer {
+        height: 88px !important;
+        padding: 0 !important;
+        border: none !important;
+        background: transparent !important;
+        font-size: 1px !important;
+        line-height: 1px !important;
+      }
+      .print-doc-page-sheet,
+      #printableQuotationSlip,
+      .dn-cn-print-doc {
         background-image: none !important;
         background-color: transparent !important;
-        padding-top: 0 !important;
-        padding-bottom: 0 !important;
-        min-height: auto !important;
-        display: block !important;
-        max-width: 210mm !important;
         width: 100% !important;
+        max-width: none !important;
+        min-height: auto !important;
+        margin: 0 !important;
+        padding: 114px 48px 88px 48px !important;
+        box-sizing: border-box !important;
+        display: block !important;
+      }
+      table.print-page-frame .print-doc-page-sheet,
+      table.print-page-frame #printableQuotationSlip {
+        padding: 0 48px 0 48px !important;
       }
     }
   `;
@@ -7068,12 +8779,12 @@ function buildPrintLetterheadPageCss() {
 function buildPrintHeaderHtml() {
   const ts = Date.now();
   return `
-    <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;margin-bottom:14px;border-bottom:1.5px solid #cbd5e1;">
-      <div style="display:flex;align-items:center;height:62px;">
-        <img src="assets/header_kiri.png?v=${ts}" alt="Header Kiri" style="height:62px;width:auto;max-width:210px;object-fit:contain;display:block;" />
+    <div class="print-header-equalized" style="display:flex;justify-content:space-between;align-items:center;padding-bottom:8px;margin-bottom:12px;border-bottom:1.5px solid #cbd5e1;gap:12px;">
+      <div style="display:flex;align-items:center;justify-content:flex-start;height:66px;flex:1 1 50%;">
+        <img src="assets/header_kiri.png?v=${ts}" alt="Header Kiri" class="print-hdr-left-img" style="height:66px;width:auto;max-width:100%;object-fit:contain;display:block;" />
       </div>
-      <div style="display:flex;align-items:center;justify-content:flex-end;height:62px;">
-        <img src="assets/header_kanan.png?v=${ts}" alt="Header Kanan" style="height:62px;width:auto;max-width:210px;object-fit:contain;display:block;" />
+      <div style="display:flex;align-items:center;justify-content:flex-end;height:66px;flex:1 1 50%;">
+        <img src="assets/header_kanan.png?v=${ts}" alt="Header Kanan" class="print-hdr-right-img" style="height:66px;width:auto;max-width:100%;object-fit:contain;display:block;" />
       </div>
     </div>
   `;
@@ -7082,12 +8793,12 @@ function buildPrintHeaderHtml() {
 function buildPrintFooterHtml(reprintRemarkText = '') {
   const ts = Date.now();
   const remarkHtml = reprintRemarkText
-    ? `<div style="margin-top:4px;font-size:8px;line-height:1.2;color:#b91c1c;font-weight:bold;letter-spacing:0.4px;text-align:right;">${escapeHtml(reprintRemarkText)}</div>`
+    ? `<div class="print-reprint-code" style="margin:1px 0 0 0;padding:0;font-size:6px;line-height:1.1;color:#1d4ed8;font-weight:bold;letter-spacing:0.2px;text-align:right;">${escapeHtml(reprintRemarkText)}</div>`
     : '';
   return `
-    <div style="margin-top:28px;padding-top:10px;display:flex;justify-content:flex-end;">
-      <div style="text-align:right;">
-        <img src="assets/footer_kanan.png?v=${ts}" alt="Footer Kanan" style="height:60px;width:auto;object-fit:contain;display:inline-block;" />
+    <div class="print-footer-bottom-flush" style="margin-top:auto;padding:4px 0 0 0;margin-bottom:0;display:flex;justify-content:flex-end;align-items:flex-end;">
+      <div style="text-align:right;margin:0;padding:0;line-height:1;">
+        <img src="assets/footer_kanan.png?v=${ts}" alt="Footer Kanan" style="height:60px;width:auto;object-fit:contain;display:inline-block;vertical-align:bottom;" />
         ${remarkHtml}
       </div>
     </div>
@@ -7098,8 +8809,29 @@ async function printBillingNoteDocument(noteId, onAfterPrint = null) {
   try {
     const res = await apiRequest(`/master/quotation-billing-notes/${noteId}/print`, { method: 'POST' });
     const note = res.data;
+    const __cnSplitList = (note && note.note_type !== 'DEBIT_NOTE' && !note.insurer_id && !note.__cnSplitActive)
+      ? resolveCnInsurersListV2233(note)
+      : [];
+    if (__cnSplitList.length > 1) {
+      const __totals = { gross: Number(note.gross_premium || 0), disc: Number(note.discount_amount || 0), pol: Number(note.policy_fee || 0), stamp: Number(note.stamp_duty || 0), brok: Number(note.brokerage_amount || 0), wht: Number(note.wht_amount || 0), vat: Number(note.vat_amount || 0), total: Number(note.total_amount || 0) };
+      let acc = { gross: 0, disc: 0, pol: 0, stamp: 0, brok: 0, wht: 0, vat: 0, total: 0 };
+      const __pages = [];
+      for (let i = 0; i < __cnSplitList.length; i++) {
+        const ins = __cnSplitList[i];
+        const ratio = Number(ins.share_pct || 0) / 100;
+        const isLast = i === __cnSplitList.length - 1;
+        const pick = (k) => isLast ? Number((__totals[k] - acc[k]).toFixed(2)) : Number((__totals[k] * ratio).toFixed(2));
+        const part = { gross: pick('gross'), disc: pick('disc'), pol: pick('pol'), stamp: pick('stamp'), brok: pick('brok'), wht: pick('wht'), vat: pick('vat'), total: pick('total') };
+        acc = { gross: acc.gross + part.gross, disc: acc.disc + part.disc, pol: acc.pol + part.pol, stamp: acc.stamp + part.stamp, brok: acc.brok + part.brok, wht: acc.wht + part.wht, vat: acc.vat + part.vat, total: acc.total + part.total };
+        const role = ins.is_leader ? 'Leader' : 'Member';
+        __pages.push({ ins, part, role, noteNum: `${note.note_number || 'CN'}-${i + 1}` });
+      }
+      window.__cnBatchPages = __pages;
+    }
+
     const isDn = note.note_type === 'DEBIT_NOTE';
-    const docTitle = isDn ? 'DEBIT NOTE' : 'CREDIT NOTE';
+    const docTitleEn = isDn ? 'DEBIT NOTE' : 'CREDIT NOTE';
+    const docTitleId = isDn ? 'NOTA DEBET' : 'NOTA KREDIT';
     const curr = note.currency_code || 'IDR';
     const gross = Number(note.gross_premium || 0);
     const discPct = Number(note.discount_pct || 0);
@@ -7111,71 +8843,301 @@ async function printBillingNoteDocument(noteId, onAfterPrint = null) {
     const whtAmt = Number(note.wht_amount || 0);
     const vatAmt = Number(note.vat_amount || 0);
     const totalAmt = Number(note.total_amount || 0);
-    const issuedDate = new Date(note.issued_at || Date.now()).toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
+
+    const fmtMonDayYear = (dtVal) => {
+      if (!dtVal) return '-';
+      const s = String(dtVal).slice(0, 10);
+      const m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) return s;
+      const months = ['Jan.', 'Feb.', 'Mar.', 'Apr.', 'May.', 'Jun.', 'Jul.', 'Aug.', 'Sep.', 'Oct.', 'Nov.', 'Dec.'];
+      return `${months[Number(m[2]) - 1] || ''} ${Number(m[3])}, ${m[1]}`;
+    };
+
+    const fmtJakartaDate = (dtVal) => {
+      const dt = dtVal ? new Date(dtVal) : new Date();
+      const monthsId = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+      return `${dt.getDate()} ${monthsId[dt.getMonth()] || ''} ${dt.getFullYear()}`;
+    };
+
+    const issuedDateJakarta = fmtJakartaDate(note.issued_at || Date.now());
+    const closingYear = String(note.quotation_year || (note.inception_date ? String(note.inception_date).slice(0, 4) : new Date(note.issued_at || Date.now()).getFullYear()));
+    const periodText = (note.inception_date || note.expiry_date)
+      ? `${fmtMonDayYear(note.inception_date)} to ${fmtMonDayYear(note.expiry_date)}`
+      : '-';
+
+    const clientNameClean = String(note.client_name || '-').trim() || '-';
+    const qqClean = String(note.client_qq || '').trim();
+    const insuredDisplay = qqClean && qqClean !== '-' ? `${clientNameClean} QQ ${qqClean}` : clientNameClean;
+    const insuredAddr = String(note.client_address || note.risk_address || '').trim();
+
+    const recipientName = isDn ? clientNameClean : (String(note.insurer_name || '-').trim() || '-');
+    const recipientAddr = isDn ? insuredAddr : String(note.insurer_address || '').trim();
+
+    const cobPart = String(note.cob_name || note.cob_code || '').trim();
+    const subCobPart = String(note.sub_cob_name || note.sub_cob_code || '').trim();
+    const insuranceTypeText = [cobPart, subCobPart].filter(Boolean).join(' - ') || '-';
+
+    // v2.14: DN Remark shows Installment label, Due Date, and Premium Amount per installment from Tab Installment
+    let remarkHtml = '-';
+    const resolveInstallmentRemark = () => {
+      try {
+        const inst = typeof note.installments_json === 'string'
+          ? JSON.parse(note.installments_json || '[]')
+          : (Array.isArray(note.installments_json) ? note.installments_json : []);
+        if (Array.isArray(inst) && inst.length >= 2) {
+          const lines = inst.map((row, idx) => {
+            const rawLbl = String(row?.label || row?.installment_label || row?.description || row?.note || row?.name || '').trim();
+            const lbl = rawLbl || (inst.length === 1 ? 'Installment 100% premium' : `Installment #${idx + 1}`);
+            const dueStr = row?.due_date ? fmtMonDayYear(row.due_date) : '-';
+            const amtNum = Number(row?.amount ?? 0);
+            const amtStr = `${curr} ${formatEnglishDecimal(amtNum)}`;
+            return `<div>${escapeHtml(lbl)} &mdash; Due: <strong>${escapeHtml(dueStr)}</strong> &mdash; <span style="font-family:'Courier New',monospace;">${escapeHtml(amtStr)}</span></div>`;
+          }).filter(Boolean);
+          if (lines.length > 0) return lines.join('');
+        }
+      } catch {}
+      return '-';
+    };
+
+    const __cnInsurers = !isDn ? resolveCnInsurersListV2233(note) : [];
+    const __isCnCoInsurance = !isDn && __cnInsurers.length > 1;
+    if (isDn) {
+      remarkHtml = resolveInstallmentRemark();
+    } else if (__isCnCoInsurance) {
+      const __lead = __cnInsurers[0];
+      remarkHtml = escapeHtml(buildCnCoInsuranceRemarkV2233(__lead.is_leader ? 'Leader' : 'Member', __lead.share_pct, true));
+    } else {
+      remarkHtml = '';
+    }
+
+    const dueDateRaw = isDn ? (note.wpc_client || note.inception_date) : (note.wpc_insurance || note.inception_date);
+    const dueDateText = dueDateRaw ? fmtMonDayYear(dueDateRaw) : '-';
+
+    // DN connects strictly to Bank Premium (IDR/USD); CN connects strictly to Bank Opex (IDR/USD)
+    const companyLegal = String(note.company_legal_name || note.company_name || 'PT. SINERGI ADI UTAMA').toUpperCase();
+    const premiumBankName = String(note.company_bank_name || 'Bank Syariah Mandiri Cabang BSD').trim();
+    const premiumBankIdr = String(note.company_bank_account_idr || note.company_bank_account || '7032278285').trim();
+    const premiumBankUsd = String(note.company_bank_account_usd || '7034944827').trim();
+
+    const opexBankName = String(note.company_bank_opex_name || '').trim() || '-';
+    const opexBankIdr = String(note.company_bank_opex_account_idr || '').trim() || '-';
+    const opexBankUsd = String(note.company_bank_opex_account_usd || '').trim() || '-';
+
+    const activeBankName = isDn ? premiumBankName : opexBankName;
+    const activeBankIdr = isDn ? premiumBankIdr : opexBankIdr;
+    const activeBankUsd = isDn ? premiumBankUsd : opexBankUsd;
+    const activeBankLabel = isDn ? 'Bank Premium' : 'Bank Opex';
+
     const printedAt = new Date(note.printed_at || Date.now()).toLocaleString('en-GB');
     const reprintRemarkText = note.is_reprint
-      ? `REMARK: REPRINT #${note.reprint_number} (${printedAt})`
+      ? `rp#${note.reprint_number} (${printedAt})`
       : '';
+
+    // Exact bordered Premium/Description rows matching image_a2b49f.png & DN_2.pdf
+    const itemCellLeft = 'padding:3px 8px;border-right:1px solid #111827;background:transparent !important;';
+    const itemCellRight = "padding:3px 8px;text-align:right;font-family:'Courier New',monospace;background:transparent !important;";
+    const spacerRowHtml = `
+        <tr style="height:36px;">
+          <td style="${itemCellLeft}">&nbsp;</td>
+          <td style="${itemCellRight}">&nbsp;</td>
+        </tr>`;
 
     const calcRows = isDn
       ? `
-        <tr><td style="padding:5px 8px;border:1px solid #111827;">Gross Premium</td><td style="padding:5px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} ${formatSlipCommaDecimal(gross)}</td></tr>
-        ${discAmt > 0 ? `<tr><td style="padding:5px 8px;border:1px solid #111827;">Discount (${formatEnglishDecimal(discPct)}%)</td><td style="padding:5px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} (${formatSlipCommaDecimal(discAmt)})</td></tr>` : ''}
-        <tr><td style="padding:5px 8px;border:1px solid #111827;">Policy Cost</td><td style="padding:5px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} ${formatSlipCommaDecimal(polFee)}</td></tr>
-        <tr><td style="padding:5px 8px;border:1px solid #111827;">Stamp Duty</td><td style="padding:5px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} ${formatSlipCommaDecimal(stamp)}</td></tr>
-        <tr style="font-weight:bold;background:#f1f5f9;"><td style="padding:6px 8px;border:1px solid #111827;">Total Premium Due (Client)</td><td style="padding:6px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} ${formatSlipCommaDecimal(totalAmt)}</td></tr>
+        <tr>
+          <td style="${itemCellLeft}padding-top:6px;">PREMIUM</td>
+          <td style="${itemCellRight}padding-top:6px;">${formatEnglishDecimal(gross)}</td>
+        </tr>
+        ${discAmt > 0 ? `
+        <tr>
+          <td style="${itemCellLeft}">DISCOUNT (${formatEnglishDecimal(discPct)}%)</td>
+          <td style="${itemCellRight}">(${formatEnglishDecimal(discAmt)})</td>
+        </tr>` : ''}
+        <tr>
+          <td style="${itemCellLeft}">POLICY COST</td>
+          <td style="${itemCellRight}">${formatEnglishDecimal(polFee)}</td>
+        </tr>
+        <tr>
+          <td style="${itemCellLeft}">STAMP DUTY</td>
+          <td style="${itemCellRight}">${formatEnglishDecimal(stamp)}</td>
+        </tr>
+        ${spacerRowHtml}
+        <tr style="font-weight:bold;">
+          <td style="padding:5px 8px;border-top:1px solid #111827;border-right:1px solid #111827;background:transparent !important;">DUE TO US</td>
+          <td style="padding:5px 8px;border-top:1px solid #111827;text-align:right;font-family:'Courier New',monospace;background:transparent !important;">${formatEnglishDecimal(totalAmt)}</td>
+        </tr>
       `
       : `
-        <tr><td style="padding:5px 8px;border:1px solid #111827;">Gross Premium</td><td style="padding:5px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} ${formatSlipCommaDecimal(gross)}</td></tr>
-        ${discAmt > 0 ? `<tr><td style="padding:5px 8px;border:1px solid #111827;">Discount (${formatEnglishDecimal(discPct)}%)</td><td style="padding:5px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} (${formatSlipCommaDecimal(discAmt)})</td></tr>` : ''}
-        <tr><td style="padding:5px 8px;border:1px solid #111827;">Brokerage (${formatEnglishDecimal(brokPct)}%)</td><td style="padding:5px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} ${formatSlipCommaDecimal(brokAmt)}</td></tr>
-        <tr><td style="padding:5px 8px;border:1px solid #111827;">WHT / PPh</td><td style="padding:5px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} ${formatSlipCommaDecimal(whtAmt)}</td></tr>
-        <tr><td style="padding:5px 8px;border:1px solid #111827;">VAT / PPN</td><td style="padding:5px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} ${formatSlipCommaDecimal(vatAmt)}</td></tr>
-        <tr style="font-weight:bold;background:#f1f5f9;"><td style="padding:6px 8px;border:1px solid #111827;">Total Brokerage Commission (Insurer)</td><td style="padding:6px 8px;border:1px solid #111827;text-align:right;">${escapeHtml(curr)} ${formatSlipCommaDecimal(totalAmt)}</td></tr>
+        <tr>
+          <td style="${itemCellLeft}padding-top:6px;">PREMIUM</td>
+          <td style="${itemCellRight}padding-top:6px;">${formatEnglishDecimal(gross)}</td>
+        </tr>
+        ${discAmt > 0 ? `
+        <tr>
+          <td style="${itemCellLeft}">DISCOUNT (${formatEnglishDecimal(discPct)}%)</td>
+          <td style="${itemCellRight}">(${formatEnglishDecimal(discAmt)})</td>
+        </tr>` : ''}
+        <tr>
+          <td style="${itemCellLeft}">BROKERAGE (${formatEnglishDecimal(brokPct)}%)</td>
+          <td style="${itemCellRight}">${formatEnglishDecimal(brokAmt)}</td>
+        </tr>
+        <tr>
+          <td style="${itemCellLeft}">WHT / PPh</td>
+          <td style="${itemCellRight}">(${formatEnglishDecimal(whtAmt)})</td>
+        </tr>
+        <tr>
+          <td style="${itemCellLeft}">VAT / PPN (Paid by Insurer, Excluded)</td>
+          <td style="${itemCellRight}">${formatEnglishDecimal(vatAmt)}</td>
+        </tr>
+        ${spacerRowHtml}
+        <tr style="font-weight:bold;">
+          <td style="padding:5px 8px;border-top:1px solid #111827;border-right:1px solid #111827;background:transparent !important;">DUE TO US</td>
+          <td style="padding:5px 8px;border-top:1px solid #111827;text-align:right;font-family:'Courier New',monospace;background:transparent !important;">${formatEnglishDecimal(totalAmt)}</td>
+        </tr>
       `;
 
     const originBase = window.location.origin ? `${window.location.origin}/` : '';
     const lhUrl = `assets/letterhead.png?v=${Date.now()}`;
-    const html = `<!DOCTYPE html><html><head><title>${escapeHtml(docTitle)} - ${escapeHtml(note.note_number)}</title>
+    const headerHtml = buildPrintHeaderHtml();
+    const footerHtml = buildPrintFooterHtml(reprintRemarkText);
+    const autoSaveTitle = buildDocumentSaveFilename(isDn ? 'DN' : 'CN', {
+      cob: cobPart,
+      client: clientNameClean,
+      qq: qqClean,
+      fallback: `${docTitleEn} ${note.note_number || ''}`,
+    });
+    const html = `<!DOCTYPE html><html><head><title>${escapeHtml(autoSaveTitle)}</title>
       ${originBase ? `<base href="${originBase}">` : ''}
-      <style>${buildPrintLetterheadPageCss()}body{font-family:'Times New Roman',Georgia,serif;color:#111827;font-size:13px;line-height:1.5;}</style>
+      <style>
+        ${buildPrintLetterheadPageCss()}
+        body { font-family: Arial, Helvetica, sans-serif; color: #111827; font-size: 11.5px; line-height: 1.4; }
+        .dn-cn-print-doc table,
+        .dn-cn-print-doc thead,
+        .dn-cn-print-doc tbody,
+        .dn-cn-print-doc tr,
+        .dn-cn-print-doc th,
+        .dn-cn-print-doc td {
+          background: transparent !important;
+          background-color: transparent !important;
+        }
+        .bi-sub { display: block; font-style: italic; font-weight: normal; font-size: 10px; color: #374151; }
+      </style>
       </head><body>
       <img src="${lhUrl}" alt="" class="print-letterhead-page-bg" />
-      <div class="print-page-header-fixed">${buildPrintHeaderHtml()}</div>
-      <div class="print-page-footer-fixed">${buildPrintFooterHtml(reprintRemarkText)}</div>
-      <table class="print-page-frame">
-        <thead><tr><td><div class="print-header-space"></div></td></tr></thead>
-        <tbody><tr><td>
-      <div class="print-doc-page-sheet" style="position:relative;z-index:1;max-width:794px;min-height:1123px;margin:0 auto;padding:34px 48px;box-sizing:border-box;background-color:#ffffff;background-image:url('${lhUrl}');background-repeat:repeat-y;background-position:top center;background-size:100% 1123px;-webkit-print-color-adjust:exact;print-color-adjust:exact;display:flex;flex-direction:column;justify-content:space-between;">
+      <div class="print-page-header-fixed">${headerHtml}</div>
+      <div class="print-page-footer-fixed">${footerHtml}</div>
+      <div class="print-page-frame"><div class="print-doc-page-sheet dn-cn-print-doc" style="position:relative;z-index:1;max-width:794px;min-height:1123px;margin:0 auto;padding:28px 48px 0 48px;box-sizing:border-box;background-color:#ffffff;background-image:url('${lhUrl}');background-repeat:repeat-y;background-position:top center;background-size:100% 1123px;-webkit-print-color-adjust:exact;print-color-adjust:exact;display:flex;flex-direction:column;justify-content:space-between;">
         <div style="position:relative;z-index:1;">
-        <div class="print-inline-header">${buildPrintHeaderHtml()}</div>
-        <div style="text-align:center;border-bottom:2px solid #111827;padding-bottom:10px;margin-bottom:16px;">
-          <div style="font-size:16px;font-weight:bold;text-decoration:underline;margin-top:2px;">${escapeHtml(docTitle)}</div>
-          <div style="font-size:12px;margin-top:2px;">No: <strong>${escapeHtml(note.note_number)}</strong> (v${note.version_no || 1})</div>
+          <div class="print-inline-header">${headerHtml}</div>
+
+          <!-- Centered Tight-Spaced Bilingual Document Title (DN & CN) -->
+          <div class="dn-cn-title-block" style="text-align:center;margin-bottom:10px;line-height:1.12;">
+            <div style="font-size:17px;font-weight:bold;letter-spacing:0.5px;margin:0;">${escapeHtml(docTitleEn)}</div>
+            <div style="font-size:11.5px;font-style:italic;color:#374151;margin:1px 0 2px 0;">${escapeHtml(docTitleId)}</div>
+            <div style="font-size:12px;font-weight:bold;font-family:'Courier New',monospace;margin:0;">${escapeHtml(note.note_number)}</div>
+            <div style="font-size:10.5px;font-weight:bold;margin:1px 0 0 0;">CLOSING YEAR: ${escapeHtml(closingYear)}</div>
+          </div>
+
+          <!-- Recipient Block: To / Kepada -->
+          <table style="width:100%;border-collapse:collapse;margin-bottom:12px;background:transparent !important;">
+            <tr>
+              <td style="width:100%;vertical-align:top;">
+                <div style="font-weight:bold;font-size:11px;">To <span class="bi-sub">Kepada</span></div>
+                <div style="margin-top:3px;font-weight:bold;font-size:12px;">${escapeHtml(recipientName)}</div>
+                ${recipientAddr ? `<div style="margin-top:2px;font-size:11px;white-space:pre-line;">${escapeHtml(recipientAddr)}</div>` : ''}
+              </td>
+            </tr>
+          </table>
+
+          <!-- Bilingual Policy Details -->
+          <table style="width:100%;border-collapse:collapse;margin-bottom:14px;border-top:1.5px solid #111827;border-bottom:1.5px solid #111827;background:transparent !important;">
+            <tr>
+              <td style="width:24%;padding:5px 4px;font-weight:bold;vertical-align:top;">Policy Num<span class="bi-sub">Polis</span></td>
+              <td style="width:2%;padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">${escapeHtml(note.policy_no || '-')}</td>
+            </tr>
+            <tr>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Period<span class="bi-sub">Periode</span></td>
+              <td style="padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;vertical-align:top;">${escapeHtml(periodText)}</td>
+            </tr>
+            <tr>
+              <td style="padding:5px 4px 0 4px;font-weight:bold;vertical-align:top;">Insured Name</td>
+              <td rowspan="2" style="padding:5px 2px;vertical-align:top;">:</td>
+              <td rowspan="2" style="padding:5px 4px;vertical-align:top;">
+                <div style="font-weight:bold;">${escapeHtml(insuredDisplay)}</div>
+                ${insuredAddr ? `<div style="font-size:10.5px;margin-top:2px;white-space:pre-line;">${escapeHtml(insuredAddr)}</div>` : ''}
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:0 4px 5px 4px;font-style:italic;font-size:10px;color:#374151;vertical-align:top;">Tertanggung</td>
+            </tr>
+            <tr>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Insurance Type<span class="bi-sub">Jenis</span></td>
+              <td style="padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;vertical-align:top;">${escapeHtml(insuranceTypeText)}</td>
+            </tr>
+          </table>
+
+          <!-- Exact Bordered Transparent Amount Table (matching image_a2b49f.png & DN_2.pdf) -->
+          <table class="dn-cn-premium-table" style="width:100%;border-collapse:collapse;border:1px solid #111827;margin-bottom:14px;background:transparent !important;">
+            <thead>
+              <tr>
+                <th style="width:70%;padding:6px 8px;border-bottom:1px solid #111827;border-right:1px solid #111827;text-align:center;font-size:11px;font-weight:normal;background:transparent !important;">
+                  <div style="text-decoration:underline;font-weight:bold;">DESCRIPTION</div>
+                  <div style="font-size:10.5px;margin-top:2px;">URAIAN</div>
+                </th>
+                <th style="width:30%;padding:6px 8px;border-bottom:1px solid #111827;text-align:center;font-size:11px;font-weight:normal;background:transparent !important;">
+                  <div style="text-decoration:underline;font-weight:bold;">AMOUNT (${escapeHtml(curr)})</div>
+                  <div style="font-size:10.5px;margin-top:2px;">JUMLAH</div>
+                </th>
+              </tr>
+            </thead>
+            <tbody>${calcRows}</tbody>
+          </table>
+
+          <!-- Bilingual Quotation Num / Remark (Installment Details on DN) / Due Date -->
+          <table style="width:100%;border-collapse:collapse;margin-bottom:16px;background:transparent !important;">
+            <tr>
+              <td style="width:24%;padding:4px 4px;font-weight:bold;vertical-align:top;">Quotation Num<span class="bi-sub">No. Quotation</span></td>
+              <td style="width:2%;padding:4px 2px;vertical-align:top;">:</td>
+              <td style="padding:4px 4px;vertical-align:top;">${escapeHtml(note.reg_no || '-')}</td>
+            </tr>
+            <tr>
+              <td style="padding:4px 4px;font-weight:bold;vertical-align:top;">Remark<span class="bi-sub">Catatan</span></td>
+              <td style="padding:4px 2px;vertical-align:top;">:</td>
+              <td style="padding:4px 4px;vertical-align:top;">${remarkHtml}</td>
+            </tr>
+            <tr>
+              <td style="padding:4px 4px;font-weight:bold;vertical-align:top;">Due Date<span class="bi-sub">Jatuh Tempo</span></td>
+              <td style="padding:4px 2px;vertical-align:top;">:</td>
+              <td style="padding:4px 4px;font-weight:bold;vertical-align:top;">${escapeHtml(dueDateText)}</td>
+            </tr>
+          </table>
+
+          <!-- Centered Bordered Payment Instruction Box (No Bank Type Suffix) & Signature Block -->
+          <table style="width:100%;border-collapse:collapse;margin-top:14px;background:transparent !important;">
+            <tr>
+              <td style="width:58%;vertical-align:top;padding-right:16px;">
+                <div class="dn-cn-payment-box" data-bank-type="${escapeHtml(activeBankLabel)}" style="border:1px solid #111827;padding:8px 12px;text-align:center;font-size:10px;line-height:1.45;background:transparent !important;">
+                  <div>Payment by Cheque / Giro should be made with crossed cheque in the name of <strong>${escapeHtml(companyLegal)}</strong> and to be deemed valid, when it had been cleared. Payment or by transfer:</div>
+                  <div style="margin-top:5px;font-weight:bold;">IDR A/C no. ${escapeHtml(activeBankIdr)} - USD A/C no. ${escapeHtml(activeBankUsd)}</div>
+                  <div style="font-weight:bold;">${escapeHtml(activeBankName)}</div>
+                </div>
+              </td>
+              <td style="width:42%;vertical-align:top;text-align:center;font-size:11px;">
+                <div>Jakarta, ${escapeHtml(issuedDateJakarta)}</div>
+                <div style="margin-top:2px;">Signed for and on behalf of</div>
+                <div style="font-weight:bold;margin-top:2px;">${escapeHtml(companyLegal)}</div>
+                ${buildAuthorizedSignatureQrHtml(note.signature_qr_data_url)}
+                <div style="display:inline-block;border-top:1px solid #111827;padding-top:3px;min-width:170px;">Authorized Signatory</div>
+                ${buildAuthorizedSecCodeHtml(note.signature_qr_data_url, note.signature_security_code)}
+              </td>
+            </tr>
+          </table>
         </div>
-        <table style="width:100%;border-collapse:collapse;margin-bottom:16px;font-size:13px;">
-          <tr><td style="width:26%;padding:4px 0;font-weight:bold;">${isDn ? 'To (Client / Insured)' : 'To (Insurer)'}</td><td style="width:3%;">:</td><td><strong>${escapeHtml(isDn ? (note.client_name || '-') : (note.insurer_name || '-'))}</strong></td></tr>
-          <tr><td style="padding:4px 0;font-weight:bold;">Reg No.</td><td>:</td><td>${escapeHtml(note.reg_no || '-')}</td></tr>
-          <tr><td style="padding:4px 0;font-weight:bold;">Policy No.</td><td>:</td><td><strong>${escapeHtml(note.policy_no || '-')}</strong></td></tr>
-          <tr><td style="padding:4px 0;font-weight:bold;">Insured Name</td><td>:</td><td><strong>${escapeHtml(note.client_qq && String(note.client_qq).trim() !== '-' ? `${note.client_name || '-'} QQ ${String(note.client_qq).trim()}` : (note.client_name || '-'))}</strong></td></tr>
-          <tr><td style="padding:4px 0;font-weight:bold;">Issue Date</td><td>:</td><td>${escapeHtml(issuedDate)}</td></tr>
-        </table>
-        <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:24px;">
-          <thead><tr style="background:#f1f5f9;"><th style="padding:6px 8px;border:1px solid #111827;text-align:left;">Description</th><th style="padding:6px 8px;border:1px solid #111827;text-align:right;width:36%;">Amount</th></tr></thead>
-          <tbody>${calcRows}</tbody>
-        </table>
-        <div style="margin-top:40px;text-align:right;">
-          <div>Jakarta, ${escapeHtml(issuedDate)}</div>
-          <div style="font-weight:bold;margin-top:4px;">PT Sinergi Adi Utama Insurance Brokers</div>
-          <div style="height:56px;"></div>
-          <div style="display:inline-block;border-top:1px solid #111827;padding-top:4px;min-width:180px;text-align:center;">Authorized Signatory</div>
-        </div>
-        </div>
-        <div class="print-inline-footer">${buildPrintFooterHtml(reprintRemarkText)}</div>
-      </div>
-        </td></tr></tbody>
-        <tfoot><tr><td><div class="print-footer-space"></div></td></tr></tfoot>
-      </table>
+        <div class="print-inline-footer">${footerHtml}</div>
+      </div></div>
       <script>window.onload=function(){window.print();};</script>
       </body></html>`;
 
@@ -7186,7 +9148,7 @@ async function printBillingNoteDocument(noteId, onAfterPrint = null) {
     }
     w.document.write(html);
     w.document.close();
-    showToast(note.is_reprint ? `${docTitle} ${note.note_number} printed (REPRINT #${note.reprint_number}).` : `${docTitle} ${note.note_number} printed (Original).`);
+    showToast(note.is_reprint ? `${docTitleEn} ${note.note_number} printed (REPRINT #${note.reprint_number}).` : `${docTitleEn} ${note.note_number} printed (Original).`);
     if (typeof onAfterPrint === 'function') await onAfterPrint();
   } catch (err) {
     showToast(`[${err.code}] ${err.message}`, 'error');
@@ -7195,57 +9157,181 @@ async function printBillingNoteDocument(noteId, onAfterPrint = null) {
 
 function openClosingPrintModal(regNo, billingNotes) {
   const dn = billingNotes?.DEBIT_NOTE;
-  const cn = billingNotes?.CREDIT_NOTE;
-  if (!dn && !cn) return;
+  const creditNotes = Array.isArray(billingNotes?.CREDIT_NOTES)
+    ? billingNotes.CREDIT_NOTES
+    : (billingNotes?.CREDIT_NOTE ? [billingNotes.CREDIT_NOTE] : []);
+  if (!dn && creditNotes.length === 0) return;
   const modal = document.getElementById('modal-container');
   if (!modal) return;
+  const previousFocus = document.activeElement;
   modal.innerHTML = `
-    <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
-      <div class="bg-white rounded-xl max-w-lg w-full p-6 shadow-xl">
+    <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50" role="dialog" aria-modal="true" aria-labelledby="closingNotesTitle">
+      <div class="bg-white rounded-xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-6 shadow-xl">
         <div class="flex justify-between items-start border-b pb-3 mb-4">
           <div>
-            <h3 class="text-base font-bold text-emerald-800"><i class="fas fa-check-circle mr-1.5"></i>Production Closed — Print DN & CN</h3>
+            <h3 id="closingNotesTitle" class="text-base font-bold text-emerald-800"><i class="fas fa-check-circle mr-1.5" aria-hidden="true"></i>Production Closed — Print DN & CN</h3>
             <p class="text-xs text-slate-500 mt-0.5">Reg No: <strong class="font-mono">${escapeHtml(regNo || '-')}</strong></p>
           </div>
-          <button type="button" id="btnCloseDnCnModalX" class="text-slate-400 hover:text-slate-700 text-xl font-bold">&times;</button>
+          <button type="button" id="btnCloseDnCnModalX" aria-label="Close print dialog" class="text-slate-400 hover:text-slate-700 text-xl font-bold">&times;</button>
         </div>
         <div class="space-y-2.5 text-xs mb-5">
           ${dn ? `<div class="p-3 rounded-lg bg-blue-50 border border-blue-200 flex justify-between items-center">
             <div><div class="font-bold text-blue-900">Debit Note (Client)</div><div class="font-mono text-slate-700">${escapeHtml(dn.note_number)}</div></div>
             <div class="font-mono font-bold text-blue-900">${escapeHtml(dn.currency_code || 'IDR')} ${formatSlipCommaDecimal(dn.total_amount || 0)}</div>
           </div>` : ''}
-          ${cn ? `<div class="p-3 rounded-lg bg-indigo-50 border border-indigo-200 flex justify-between items-center">
-            <div><div class="font-bold text-indigo-900">Credit Note (Insurer)</div><div class="font-mono text-slate-700">${escapeHtml(cn.note_number)}</div></div>
-            <div class="font-mono font-bold text-indigo-900">${escapeHtml(cn.currency_code || 'IDR')} ${formatSlipCommaDecimal(cn.total_amount || 0)}</div>
-          </div>` : ''}
+          ${creditNotes.map((cn) => `<div class="p-3 rounded-lg bg-indigo-50 border border-indigo-200 flex flex-wrap justify-between items-center gap-3">
+            <div class="min-w-0 break-words"><div class="font-bold text-indigo-900">Credit Note: ${escapeHtml(cn.insurer_name || 'Insurer')}</div><div class="font-mono text-slate-700">${escapeHtml(cn.note_number)}</div></div>
+            <div class="font-mono font-bold text-indigo-900 whitespace-nowrap">${escapeHtml(cn.currency_code || 'IDR')} ${formatSlipCommaDecimal(cn.total_amount || 0)}</div>
+            <button type="button" id="btnModalPrintCn-${cn.id}" aria-label="Print CN for ${escapeHtml(cn.insurer_name || 'Insurer')}" class="min-h-[44px] px-3 py-2 text-xs font-semibold bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg"><i class="fas fa-print mr-1" aria-hidden="true"></i>Print CN</button>
+          </div>`).join('')}
         </div>
         <div class="flex flex-wrap justify-end gap-2 pt-3 border-t">
           ${dn ? `<button type="button" id="btnModalPrintDn" class="px-3 py-2 text-xs font-semibold bg-blue-700 hover:bg-blue-800 text-white rounded-lg"><i class="fas fa-print mr-1"></i>Print DN</button>` : ''}
-          ${cn ? `<button type="button" id="btnModalPrintCn" class="px-3 py-2 text-xs font-semibold bg-indigo-700 hover:bg-indigo-800 text-white rounded-lg"><i class="fas fa-print mr-1"></i>Print CN</button>` : ''}
-          ${(dn && cn) ? `<button type="button" id="btnModalPrintBoth" class="px-3 py-2 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg"><i class="fas fa-print mr-1"></i>Print Both</button>` : ''}
+          ${(dn && creditNotes.length === 1) ? `<button type="button" id="btnModalPrintBoth" class="px-3 py-2 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg"><i class="fas fa-print mr-1"></i>Print Both</button>` : ''}
           <button type="button" id="btnCloseDnCnModal" class="px-3 py-2 text-xs font-semibold border border-slate-300 rounded-lg hover:bg-slate-50">Close</button>
         </div>
       </div>
     </div>
   `;
-  const closeModal = () => { modal.innerHTML = ''; };
+  const closeModal = () => {
+    modal.innerHTML = '';
+    document.removeEventListener('keydown', onDialogKeydown);
+    if (previousFocus && document.contains(previousFocus)) previousFocus.focus();
+  };
+  const onDialogKeydown = (event) => {
+    if (event.key === 'Escape') {
+      closeModal();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const buttons = modal.querySelectorAll('button:not([disabled])');
+    const first = buttons[0];
+    const last = buttons[buttons.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+  document.addEventListener('keydown', onDialogKeydown);
   document.getElementById('btnCloseDnCnModal').onclick = closeModal;
   document.getElementById('btnCloseDnCnModalX').onclick = closeModal;
+  document.getElementById('btnCloseDnCnModalX').focus();
   if (dn && document.getElementById('btnModalPrintDn')) {
     document.getElementById('btnModalPrintDn').onclick = () => printBillingNoteDocument(dn.id);
   }
-  if (cn && document.getElementById('btnModalPrintCn')) {
-    document.getElementById('btnModalPrintCn').onclick = () => printBillingNoteDocument(cn.id);
-  }
-  if (dn && cn && document.getElementById('btnModalPrintBoth')) {
+  creditNotes.forEach((cn) => {
+    const printButton = document.getElementById(`btnModalPrintCn-${cn.id}`);
+    if (printButton) printButton.onclick = () => printBillingNoteDocument(cn.id);
+  });
+  if (dn && creditNotes.length === 1 && document.getElementById('btnModalPrintBoth')) {
     document.getElementById('btnModalPrintBoth').onclick = async () => {
       await printBillingNoteDocument(dn.id);
-      await printBillingNoteDocument(cn.id);
+      await printBillingNoteDocument(creditNotes[0].id);
     };
   }
 }
 
-function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION') {
+const DEFAULT_QUOTATION_WORDING = {
+  territorial: 'Within The Republic of Indonesia',
+  exclude_perils: 'Unless otherwise stated therein, the insurance subject to Standard Policy Exclusions per Polis Standard Asuransi Kendaraan Bermotor Indonesia (PSAKBI)',
+  extended_coverage: `1. Third Party Liability and Passenger Legal Liability — Limit : IDR. 110,000,000 any one occurrence/accident
+2. Personal Accident for Driver and Passenger (a. Accidental Death, b. Accident Disablement for unnamed driver) — Limit IDR 50.000.000 anyone accident person
+3. Medical Expense — Maximum 10% of Personal Accident Limit any one accident for motor vehicle on reimbursement of actual medical expenses
+4. Typhoon, Storm, Flood, Water Damage, Landslide & Earthquake & Volcanic Eruption
+5. Riot, Strike, Civil Commotion, Terrorism & Sabotage
+6. Theft by Own Driver
+7. Taxi Allowance`,
+  deductible: `1. Material Damage : IDR. 150.000 anyone accident
+2. Typhoon, Storm, Flood, Water Damage, Hail, Landslide, Riot, Strike, Civil Commotion : 10% of claim, minimum IDR 500,000 any one accident
+3. Waived Kaidetserse : 5% of recoverable claim amount
+4. No Deductible shall apply for Third Party Liability, Passenger Legal Liability, Personal Accident & Medical Expenses Coverage.`,
+  additional_clauses: `1. 30 days Notice Cancellation Clause
+2. Typhoon, Storm, Flood, Hail & Landslide Extension Coverage
+3. Automatic (Cover) for Additions and Deletion Clause (30 days)
+4. Ambulance Service Allowance (IDR 1.000.000 any one accident) for Comprehensive Cover
+5. Average Relief Clause (85%)
+6. Cover Includes Sun Protection Film as Non - Standard Accessories (maximum 10% of TSI)
+7. Constructive Total Loss Clause (75%) as per ASKBI
+8. Deferred Premium Clause 3 x Installment with 30 days grace period for each instalment (1st: 40% + policy cost, 2nd: 30%, 3rd: 30%)
+9. Error and Omission Clause
+10. Earthquake, Volcanic Eruption, Windstorm, Flood, Landslide and Subsidence.
+11. Important Notice
+12. Loss Notification Clause (30days)
+13. Loss as a consequence of embezzlement (Theft by employee/theft by own driver) with deductible 10% of Sum Insured
+14. Memorandum of Dispute Clause (30 days)
+15. Medical Expenses Clause
+16. New for Old in respect of vehicle(s) in use during the first 6 (six) months from the date of purchase (applicable only for brand new vehicle)
+17. Non Standard Accessories (Automatic cover up to 20% of sum insured and subject to be declared)
+18. Notice Cancellation Clause (30 days)
+19. Personal Accident Clause
+20. Pair & Set Clause
+21. Pro-rata Return Premium Clause (as per ASKBI Wording - subject to no claim reported)
+22. Riots, Strike, Civil Commotion Extension Coverage
+23. Sister Car Clause
+24. Spare part Clause
+25. Paint & Genuine part guarantee Clause
+26. Personal accident clause
+27. Transit extension (including by vessel as per PSAKBI)
+28. Towing Fee 0.5% of Sum Insured any one accident
+29. Wheel & Tire Clause
+30. Waive of Kaditserse document Endorsement, with 5% of recoverable claim amount
+31. Waiver clause (against subsidiary only)`,
+};
+
+function getDefaultQuotationWording() {
+  const dq = (typeof lookups === 'object' && lookups && lookups.default_quotation && typeof lookups.default_quotation === 'object')
+    ? lookups.default_quotation
+    : {};
+  return {
+    territorial: String(dq.territorial_limit || dq.territorial || DEFAULT_QUOTATION_WORDING.territorial),
+    exclude_perils: String(dq.exclude_perils || DEFAULT_QUOTATION_WORDING.exclude_perils),
+    extended_coverage: String(dq.extended_coverage || DEFAULT_QUOTATION_WORDING.extended_coverage),
+    deductible: String(dq.deductible || DEFAULT_QUOTATION_WORDING.deductible),
+    additional_clauses: String(dq.additional_clauses || DEFAULT_QUOTATION_WORDING.additional_clauses),
+  };
+}
+
+function resolveSlipWording(rawWording = {}, fallbackWording = null) {
+  const raw = rawWording && typeof rawWording === 'object' ? rawWording : {};
+  const territorial = String(raw.territorial ?? raw.territorial_limit ?? '').trim();
+  const excludePerils = String(raw.exclude_perils ?? '').trim();
+  const extendedCoverage = String(raw.extended_coverage ?? '').trim();
+  const deductible = String(raw.deductible ?? '').trim();
+  const additionalClauses = String(raw.additional_clauses ?? '').trim();
+
+  const hasAnyTabWordValue = Boolean(
+    territorial || excludePerils || extendedCoverage || deductible || additionalClauses
+  );
+
+  if (hasAnyTabWordValue) {
+    return {
+      territorial,
+      exclude_perils: excludePerils,
+      extended_coverage: extendedCoverage,
+      deductible,
+      additional_clauses: additionalClauses,
+      source: 'tab_word',
+    };
+  }
+
+  const def = fallbackWording && typeof fallbackWording === 'object'
+    ? fallbackWording
+    : getDefaultQuotationWording();
+
+  return {
+    territorial: String(def.territorial ?? def.territorial_limit ?? ''),
+    exclude_perils: String(def.exclude_perils ?? ''),
+    extended_coverage: String(def.extended_coverage ?? ''),
+    deductible: String(def.deductible ?? ''),
+    additional_clauses: String(def.additional_clauses ?? ''),
+    source: 'default_quotation',
+  };
+}
+
+function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION', sigQrDataUrl = '') {
   const activeStage = stageMode || 'CLIENT_QUOTATION';
   const isPlacing = activeStage === 'INSURER_PLACING';
   const showBrokerage = activeStage === 'INSURER_QUOTATION' || activeStage === 'INSURER_PLACING';
@@ -7293,7 +9379,7 @@ function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION') {
   const periodText = incDate && expDate
     ? `${formatSlipPeriodDateEn(incDate)}   to  ${formatSlipPeriodDateEn(expDate)}  (12:00  PM local time on the stated dates.)`
     : (incDate ? `${formatSlipPeriodDateEn(incDate)}  (12:00  PM local time on the stated date.)` : 'T.B.A');
-  const poolLoc = String(rec.address || '').trim() || 'As Above';
+  const insuredAddress = String(rec.address || '').trim() || '-';
 
   const getItemCoverages = (v, idx) => {
     if (Array.isArray(v.coverages) && v.coverages.length > 0) return v.coverages;
@@ -7313,8 +9399,8 @@ function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION') {
         const inspNotesVal = String(v.inspection_notes || '').trim() || '-';
         if (isMotor) {
           return `
-            <div style="border:1px solid #111827;background:rgba(255,255,255,0.92);margin-bottom:10px;">
-              <div style="background:#f1f5f9;font-weight:bold;padding:4px 8px;border-bottom:1px solid #111827;font-size:12px;">Item#${itemNo} - Detail</div>
+            <div style="border:1px solid #111827;background:transparent;margin-bottom:10px;">
+              <div style="background:transparent;font-weight:bold;padding:4px 8px;border-bottom:1px solid #111827;font-size:12px;">Item#${itemNo} - Detail</div>
               <table style="width:100%;border-collapse:collapse;font-size:12px;">
                 <tr><td style="width:28%;padding:2px 8px;border-bottom:1px solid #e2e8f0;">Plate No.</td><td style="width:4%;padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.plate_number || '-')}</td></tr>
                 <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Brand</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.brand_name || '-')}</td></tr>
@@ -7330,8 +9416,8 @@ function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION') {
           `;
         }
         return `
-          <div style="border:1px solid #111827;background:rgba(255,255,255,0.92);margin-bottom:10px;">
-            <div style="background:#f1f5f9;font-weight:bold;padding:4px 8px;border-bottom:1px solid #111827;font-size:12px;">Item#${itemNo} - Detail</div>
+          <div style="border:1px solid #111827;background:transparent;margin-bottom:10px;">
+            <div style="background:transparent;font-weight:bold;padding:4px 8px;border-bottom:1px solid #111827;font-size:12px;">Item#${itemNo} - Detail</div>
             <table style="width:100%;border-collapse:collapse;font-size:12px;">
               <tr><td style="width:28%;padding:2px 8px;border-bottom:1px solid #e2e8f0;">Insured Interest</td><td style="width:4%;padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.unit_desc || '-')}</td></tr>
               <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Sum Insured</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;font-weight:bold;">${escapeHtml(tsiStr)}</td></tr>
@@ -7351,9 +9437,10 @@ function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION') {
         const rowsHtml = itemCovs.length > 0
           ? itemCovs.map((c) => {
               const label = c.coverage_opt || c.coverage_name || c.name || '-';
+              const histProrateFactor = calculateProrateFactor(rec.inception_date, rec.expiry_date || rec.conversion_to, rec.rate_type, 365);
               const covPrem = c.premium !== undefined && c.premium !== null && String(c.premium).trim() !== ''
                 ? parseFormattedNumber(c.premium)
-                : (itemTsi * parseFormattedNumber(c.rate)) / 100;
+                : ((itemTsi * parseFormattedNumber(c.rate)) / 100) * histProrateFactor;
               return `
                 <tr>
                   <td style="width:52%;padding:3px 8px;border-left:1px solid #111827;border-right:1px solid #111827;border-top:none;border-bottom:none;">${escapeHtml(label)}</td>
@@ -7370,9 +9457,9 @@ function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION') {
               </tr>
             `;
         return `
-          <table style="width:100%;border-collapse:collapse;table-layout:fixed;border:1px solid #111827;background:rgba(255,255,255,0.92);margin-bottom:10px;font-size:12px;">
+          <table style="width:100%;border-collapse:collapse;table-layout:fixed;border:1px solid #111827;background:transparent;margin-bottom:10px;font-size:12px;">
             <thead>
-              <tr style="background:#f1f5f9;">
+              <tr style="background:transparent;">
                 <th style="width:52%;padding:4px 8px;border:1px solid #111827;text-align:center;font-weight:normal;">Item#${itemNo} - Coverage</th>
                 <th colspan="2" style="width:48%;padding:4px 8px;border:1px solid #111827;text-align:center;font-weight:normal;">Premium</th>
               </tr>
@@ -7416,11 +9503,20 @@ function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION') {
   const brokPctVal = Number(pd.brokerage_pct ?? 0);
   const totalPremiDue = Number(pd.total_premi ?? (grossPrem - discAmt + polFee + stampDuty));
 
-  const extLines = formatSlipTextBlock(wc.extended_coverage);
-  const dedLines = formatSlipTextBlock(wc.deductible);
-  const clauseLines = formatSlipTextBlock(wc.additional_clauses);
-  const terrLimit = formatSlipTextBlock(wc.territorial_limit || wc.territorial || 'Indonesia');
-  const exclPerils = formatSlipTextBlock(wc.exclude_perils);
+  const resolvedWc = resolveSlipWording(wc, getDefaultQuotationWording());
+  const extLines = formatSlipTextBlock(resolvedWc.extended_coverage);
+  const dedLines = formatSlipTextBlock(resolvedWc.deductible);
+  const clauseLines = formatSlipTextBlock(resolvedWc.additional_clauses);
+  const terrLimit = formatSlipTextBlock(resolvedWc.territorial);
+  const exclPerils = formatSlipTextBlock(resolvedWc.exclude_perils);
+  const hasExcludePerils = Boolean(String(resolvedWc.exclude_perils || '').trim());
+  const excludePerilsRowHtml = hasExcludePerils
+    ? `<tr>
+            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Exclude Perils</td>
+            <td style="padding:5px 2px;vertical-align:top;">:</td>
+            <td style="padding:5px 4px;vertical-align:top;">${exclPerils}</td>
+          </tr>`
+    : '';
   const slipDate = new Date(rec.effective_date || rec.created_at || Date.now()).toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
 
   const brokerageRowHtml = showBrokerage
@@ -7454,6 +9550,11 @@ function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION') {
             <td style="padding:5px 4px;vertical-align:top;text-align:justify;text-justify:inter-word;"><strong>${insuredDisplayName}</strong> and/or their associated and/or affiliated and/or interrelated and/or subsidiary companies and/or corporations and/or other companies owned / operated / managed / controlled by the aforementioned company (ies) as they now are or may hereinafter be created and/or constituted for their respective rights and interest may appear hereinafter known as the Insured.</td>
           </tr>
           <tr>
+            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Address</td>
+            <td style="padding:5px 2px;vertical-align:top;">:</td>
+            <td style="padding:5px 4px;vertical-align:top;">${escapeHtml(insuredAddress)}</td>
+          </tr>
+          <tr>
             <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Period of Insurance</td>
             <td style="padding:5px 2px;vertical-align:top;">:</td>
             <td style="padding:5px 4px;vertical-align:top;">${escapeHtml(periodText)}</td>
@@ -7465,11 +9566,6 @@ function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION') {
               <div style="margin-bottom:6px;">Detail as below:</div>
               ${interestDetailBlocksHtml}
             </td>
-          </tr>
-          <tr>
-            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Pool Location</td>
-            <td style="padding:5px 2px;vertical-align:top;">:</td>
-            <td style="padding:5px 4px;vertical-align:top;">${escapeHtml(poolLoc)}</td>
           </tr>
           <tr>
             <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Coverage</td>
@@ -7499,11 +9595,7 @@ function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION') {
             <td style="padding:5px 2px;vertical-align:top;">:</td>
             <td style="padding:5px 4px;vertical-align:top;">${clauseLines}</td>
           </tr>
-          <tr>
-            <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Exclude Perils</td>
-            <td style="padding:5px 2px;vertical-align:top;">:</td>
-            <td style="padding:5px 4px;vertical-align:top;">${exclPerils}</td>
-          </tr>
+          ${excludePerilsRowHtml}
           <tr>
             <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Premium Rate</td>
             <td style="padding:5px 2px;vertical-align:top;">:</td>
@@ -7521,9 +9613,9 @@ function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION') {
             <td style="padding:5px 2px;vertical-align:top;">:</td>
             <td style="padding:5px 4px;vertical-align:top;">
               <div style="margin-bottom:6px;">Premium calculation summarize as below:</div>
-              <table style="width:100%;border-collapse:collapse;table-layout:fixed;border:1px solid #111827;background:rgba(255,255,255,0.92);font-size:12px;">
+              <table style="width:100%;border-collapse:collapse;table-layout:fixed;border:1px solid #111827;background:transparent;font-size:12px;">
                 <thead>
-                  <tr style="background:#f1f5f9;">
+                  <tr style="background:transparent;">
                     <th colspan="3" style="padding:4px 8px;border:1px solid #111827;text-align:left;">Premium Calculation</th>
                   </tr>
                 </thead>
@@ -7581,7 +9673,7 @@ function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION') {
               <td style="width:12%;"></td>
               <td style="width:44%;padding:0;text-align:center;vertical-align:top;">
                 <div style="font-weight:bold;text-decoration:underline;margin-top:4px;">PT Sinergi Adi Utama Insurance Brokers</div>
-                <div style="height:48px;"></div>
+                ${buildAuthorizedSignatureQrHtml(sigQrDataUrl)}
               </td>
             </tr>
             <tr>
@@ -7591,6 +9683,7 @@ function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION') {
               <td style="width:12%;"></td>
               <td style="width:44%;padding:0;text-align:center;vertical-align:top;">
                 <div style="border-top:1px solid #111827;padding-top:4px;">Authorized Signatory</div>
+                ${buildAuthorizedSecCodeHtml(sigQrDataUrl)}
               </td>
             </tr>
           </table>
@@ -7603,37 +9696,66 @@ function buildFullSlipDocumentHtml(rec, stageMode = 'CLIENT_QUOTATION') {
   `;
 }
 
-function openHistoricalSlipWindow(rec, stageMode) {
+async function openHistoricalSlipWindow(rec, stageMode) {
   const isPlacing = stageMode === 'INSURER_PLACING';
   const docTitle = isPlacing ? 'PLACING SLIP' : 'QUOTATION SLIP';
   const originBase = window.location.origin ? `${window.location.origin}/` : '';
-  const bodyHtml = buildFullSlipDocumentHtml(rec, stageMode);
-  const lhUrl = `assets/letterhead.png?v=${Date.now()}`;
-  const html = `<!DOCTYPE html><html><head><title>${escapeHtml(docTitle)} - ${escapeHtml(rec.reg_no || '-')}</title>
-    ${originBase ? `<base href="${originBase}">` : ''}
-    <style>${buildPrintLetterheadPageCss()}body{font-family:'Times New Roman',Georgia,serif;color:#111827;font-size:13px;line-height:1.45;}</style>
-    </head><body>
-    <img src="${lhUrl}" alt="" class="print-letterhead-page-bg" />
-    <div class="print-page-header-fixed">${buildPrintHeaderHtml()}</div>
-    <div class="print-page-footer-fixed">${buildPrintFooterHtml()}</div>
-    <table class="print-page-frame">
-      <thead><tr><td><div class="print-header-space"></div></td></tr></thead>
-      <tbody><tr><td>${bodyHtml}</td></tr></tbody>
-      <tfoot><tr><td><div class="print-footer-space"></div></td></tr></tfoot>
-    </table>
-    <script>window.onload=function(){window.print();};</script>
-    </body></html>`;
 
+  // Open window synchronously during user click gesture so browser pop-up blocker never blocks preview
   const w = window.open('', '_blank', 'width=900,height=820');
   if (!w) {
     showToast('Pop-up blocked by browser. Please allow pop-ups to preview slip history.', 'error');
     return;
   }
+  w.document.write('<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;padding:24px;color:#334155;">Preparing document preview...</body></html>');
+
+  const histSigBundle = await fetchDocumentSignatureBundle({
+    doc_type: isPlacing ? 'PLACING_SLIP' : 'QUOTATION_SLIP',
+    doc_no: rec.reg_no || '-',
+    policy_no: rec.policy_no || '-',
+    party_name: rec.client_name || '-',
+    currency_code: rec.currency_code || 'IDR',
+    total_amount: Number(rec.premium_details?.total_premi ?? rec.premium_amount ?? 0),
+    doc_year: rec.quotation_year || (rec.inception_date ? String(rec.inception_date).slice(0, 4) : new Date().getFullYear()),
+    version_no: rec.version_no || 1,
+  });
+
+  const bodyHtml = buildFullSlipDocumentHtml(rec, stageMode, histSigBundle);
+  const lhUrl = `assets/letterhead.png?v=${Date.now()}`;
+  const headerHtml = buildPrintHeaderHtml();
+  const footerHtml = buildPrintFooterHtml();
+  const histCobLookup = Array.isArray(lookups?.lobs)
+    ? lookups.lobs.find((c) => String(c.id) === String(rec.cob_id))
+    : null;
+  const histCobName = String(rec.cob_name || histCobLookup?.name || rec.cob_code || histCobLookup?.code || '').trim();
+  const autoSaveTitle = buildDocumentSaveFilename(isPlacing ? 'PS' : 'QS', {
+    cob: histCobName,
+    client: (Array.isArray(lookups?.customers) ? (lookups.customers.find((c) => String(c.id) === String(rec.client_id))?.name || rec.client_name) : rec.client_name) || '',
+    qq: rec.client_qq || '',
+    fallback: `${docTitle} ${rec.reg_no || ''}`,
+  });
+  const html = `<!DOCTYPE html><html><head><title>${escapeHtml(autoSaveTitle)}</title>
+    ${originBase ? `<base href="${originBase}">` : ''}
+    <style>${buildPrintLetterheadPageCss()}body{font-family:'Times New Roman',Georgia,serif;color:#111827;font-size:13px;line-height:1.45;}</style>
+    </head><body>
+    <img src="${lhUrl}" alt="" class="print-letterhead-page-bg" />
+    <div class="print-page-header-fixed">${headerHtml}</div>
+    <div class="print-page-footer-fixed">${footerHtml}</div>
+    <table class="print-page-frame"><thead class="print-page-header-spacer-group"><tr><td class="print-page-header-spacer">&nbsp;</td></tr></thead><tbody><tr><td style="padding:0;border:none;vertical-align:top;">${bodyHtml}</td></tr></tbody><tfoot class="print-page-footer-spacer-group"><tr><td class="print-page-footer-spacer">&nbsp;</td></tr></tfoot></table>
+    <script>window.onload=function(){window.print();};</script>
+    </body></html>`;
+
+  w.document.open();
   w.document.write(html);
   w.document.close();
 }
 
 function openQuotationReadOnlyModal(rec) {
+  if (typeof isReOpenQuotationStatus === 'function' && isReOpenQuotationStatus(rec)) {
+    openReOpenQuotationFullScreen(rec);
+    return;
+  }
+
   const modal = document.getElementById('modal-container');
   if (!modal || !rec) return;
   let activeStage = (rec.closing_status === 'Closed' || String(rec.accept_flag || '').toLowerCase() === 'yes')
@@ -7684,6 +9806,39 @@ function openQuotationReadOnlyModal(rec) {
   };
 
   renderModalContent();
+}
+
+function openSavedQuotationInsurerSlipModal(rec) {
+  const modal = document.getElementById('modal-container');
+  if (!modal || !rec) return;
+  const stageMode = 'INSURER_QUOTATION';
+  modal.innerHTML = `
+    <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 overflow-y-auto">
+      <div class="bg-white rounded-xl max-w-5xl w-full shadow-2xl my-6 overflow-hidden">
+        <div class="px-6 py-4 bg-blue-900 text-white flex flex-wrap justify-between items-center gap-2">
+          <div>
+            <div class="text-[11px] uppercase tracking-wider text-sky-200 font-semibold">Saved Quotation — Quotation Slip (To Insurer)</div>
+            <h3 class="text-base font-bold font-mono">${escapeHtml(rec.reg_no || '-')}</h3>
+          </div>
+          <button type="button" id="btnCloseSavedInsSlipX" class="text-white/80 hover:text-white text-2xl font-bold leading-none">&times;</button>
+        </div>
+        <div class="p-4 bg-slate-200 max-h-[76vh] overflow-y-auto">
+          <div id="savedInsurerSlipPreview" class="shadow-lg mx-auto">${buildFullSlipDocumentHtml(rec, stageMode)}</div>
+        </div>
+        <div class="px-6 py-3.5 bg-slate-50 border-t flex flex-wrap justify-between items-center gap-2">
+          <span class="text-[11px] text-slate-500"><i class="fas fa-check-circle text-emerald-600 mr-1"></i>Quotation saved. Default preview: Quotation Slip to Insurer.</span>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="btnPrintSavedInsSlip" class="px-3.5 py-1.5 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg"><i class="fas fa-print mr-1"></i>Print Quotation Slip</button>
+            <button type="button" id="btnCloseSavedInsSlip" class="px-3.5 py-1.5 text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-100 rounded-lg">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+  const closeModal = () => { modal.innerHTML = ''; };
+  document.getElementById('btnCloseSavedInsSlip').onclick = closeModal;
+  document.getElementById('btnCloseSavedInsSlipX').onclick = closeModal;
+  document.getElementById('btnPrintSavedInsSlip').onclick = () => openHistoricalSlipWindow(rec, stageMode);
 }
 
 function openQuotationFormHistoryModal(rec) {
@@ -7822,9 +9977,10 @@ function openQuotationFormHistoryModal(rec) {
                           </thead>
                           <tbody class="divide-y divide-slate-100">
                             ${covs.map((c) => {
+                              const modalProrateFactor = calculateProrateFactor(rec.inception_date, rec.expiry_date || rec.conversion_to, rec.rate_type, 365);
                               const cPrem = c.premium !== undefined && c.premium !== null && String(c.premium).trim() !== ''
                                 ? parseFormattedNumber(c.premium)
-                                : (parseFormattedNumber(v.sum_insured) * parseFormattedNumber(c.rate)) / 100;
+                                : ((parseFormattedNumber(v.sum_insured) * parseFormattedNumber(c.rate)) / 100) * modalProrateFactor;
                               return `
                                 <tr>
                                   <td class="px-2.5 py-1">${escapeHtml(c.coverage_opt || c.coverage_name || c.name || '-')}</td>
@@ -8029,10 +10185,22 @@ async function renderTxnQueriesView(container) {
     apiRequest('/underwriting/risks'),
     apiRequest('/underwriting/quotations'),
     apiRequest('/underwriting/policies'),
-    apiRequest(`/master/quotation-records?page=1&limit=100&status_filter=ALL_ACTIVE&_ts=${Date.now()}`, { cache: 'no-store' }).catch(() => ({ data: [] })),
+    fetchAllQuotationRecords('ALL_ACTIVE').then((data) => ({ data })).catch(() => ({ data: [] })),
   ]);
-  const allQuotRecords = allQuotRes.data || [];
-  const closedQuotRecords = allQuotRecords.filter((q) => q.closing_status === 'Closed' && q.status === 'Closed');
+  const allQuotRecords = (allQuotRes.data || []).filter((record) => record.transaction_type !== 'ENDORSEMENT');
+  const allQueryRecords = (allQuotRes.data || []).filter((record) =>
+    record.transaction_type !== 'ENDORSEMENT'
+    || (String(record.closing_status || '').toLowerCase() === 'closed'
+      && String(record.status || '').toLowerCase() === 'closed')
+  );
+  const closedQuotRecords = allQueryRecords.filter((q) =>
+    String(q.closing_status || '').toLowerCase() === 'closed'
+    && String(q.status || '').toLowerCase() === 'closed'
+  );
+  const closedQuotationRecords = allQuotRecords.filter((q) =>
+    String(q.closing_status || '').toLowerCase() === 'closed'
+    && String(q.status || '').toLowerCase() === 'closed'
+  );
   const notClosedCount = allQuotRecords.filter((q) => String(q.status || '').toLowerCase() === 'not closed').length;
   const reOpenCount = allQuotRecords.filter((q) => String(q.status || '').toLowerCase() === 're open').length;
 
@@ -8043,6 +10211,10 @@ async function renderTxnQueriesView(container) {
     return base;
   };
 
+  const v209QueryCusts = Array.isArray(lookups?.customers) ? lookups.customers : [];
+  const v209RiskOpts = extractTxnFilterOptions(allQueryRecords, v209QueryCusts);
+  const v209ClosedQOpts = extractTxnFilterOptions(closedQuotRecords, v209QueryCusts);
+  const v209ResolveCustName = (id) => String(v209QueryCusts.find((c) => String(c.id) === String(id))?.name || '').trim();
   container.innerHTML = `
     <div class="mb-6">
       <div class="flex flex-wrap justify-between items-center gap-3">
@@ -8059,7 +10231,7 @@ async function renderTxnQueriesView(container) {
 
     <div class="health-grid mb-6">
       <div class="health-card"><p class="health-label">Total Quotations</p><p class="health-value">${allQuotRecords.length}</p></div>
-      <div class="health-card"><p class="health-label">Closed</p><p class="health-value">${closedQuotRecords.length}</p></div>
+      <div class="health-card"><p class="health-label">Closed</p><p class="health-value">${closedQuotationRecords.length}</p></div>
       <div class="health-card"><p class="health-label">Not Closed</p><p class="health-value">${notClosedCount}</p></div>
       <div class="health-card"><p class="health-label">Re Open</p><p class="health-value">${reOpenCount}</p></div>
       <div class="health-card"><p class="health-label">Legacy Risks / Policies</p><p class="health-value">${risks.length} / ${policies.length}</p></div>
@@ -8070,7 +10242,7 @@ async function renderTxnQueriesView(container) {
         <div class="flex items-center gap-2.5">
           <h3 class="font-bold text-gray-800"><i class="fas fa-search mr-2 text-blue-600"></i>Risk Register & Document Inquiry</h3>
           <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200"><i class="fas fa-lock mr-1"></i>Read-Only</span>
-          <span id="txnQueryCount" class="text-xs font-semibold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full">${allQuotRecords.length} Records</span>
+          <span id="txnQueryCount" class="text-xs font-semibold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full">${allQueryRecords.length} Records</span>
         </div>
         <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <select id="txnQueryStatusFilter" class="form-input py-1.5 text-xs sm:w-36">
@@ -8086,37 +10258,69 @@ async function renderTxnQueriesView(container) {
           </div>
         </div>
       </div>
+      <div id="txnQueryUniformToolbar" class="txn-uniform-toolbar px-6 py-3 border-b bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+        <div id="txnQueryToolbarSearchSlot" class="relative w-full sm:w-80"></div>
+        <div id="txnQueryToolbarFilterSlot" class="flex flex-wrap items-center gap-2">
+          <select id="txnQueryYearFilter" class="form-input py-1.5 text-xs w-28" aria-label="Filter by Year">
+            <option value="">All Years</option>
+            ${v209RiskOpts.years.map((y) => `<option value="${y}">${y}</option>`).join('')}
+          </select>
+          <select id="txnQueryMarketingFilter" class="form-input py-1.5 text-xs w-40" aria-label="Filter by Marketing">
+            <option value="">All Marketing</option>
+            ${v209RiskOpts.marketings.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('')}
+          </select>
+          <select id="txnQueryAgentFilter" class="form-input py-1.5 text-xs w-40" aria-label="Filter by Agent">
+            <option value="">All Agents</option>
+            ${v209RiskOpts.agents.map((a) => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('')}
+          </select>
+          <select id="txnQueryTypeFilter" class="form-input py-1.5 text-xs w-36" aria-label="Filter by Type">
+            <option value="">All Types</option>
+            <option value="New Business">New Business</option>
+            <option value="Renewal">Renewal</option>
+            <option value="Endorsement">Endorsement</option>
+          </select>
+        </div>
+      </div>
       <div class="table-responsive">
         <table class="min-w-full divide-y divide-gray-200 text-sm" id="txnQueryTable">
           <thead class="bg-gray-50">
             <tr>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase w-12">No</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reg No</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Policy No.</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Client</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">COB</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Effective Date</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Quotation Late</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap w-12">No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Reg No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Policy No.</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Client</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">QQ Name</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">COB</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Inception / Effective date</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Expiry date</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Quotation Late</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Status</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Actions</th>
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200" id="txnQueryBody">
-            ${allQuotRecords.length === 0 ? `<tr><td colspan="9" class="px-4 py-6 text-center text-gray-400 text-xs">No quotation records found.</td></tr>` : allQuotRecords.map((q, idx) => {
+            ${allQueryRecords.length === 0 ? `<tr><td colspan="11" class="px-4 py-6 text-center text-gray-400 text-xs">No quotation records found.</td></tr>` : allQueryRecords.map((q, idx) => {
               const clientDisplay = formatClientWithQq(q.client_name, q.client_qq);
+              const qqDisplay = String(q.client_qq || '').trim() || '-';
               const statusNorm = String(q.status || 'Not Closed').trim().toLowerCase();
+              const isEndorsement = q.transaction_type === 'ENDORSEMENT';
+              const incDisplay = (isEndorsement ? q.effective_date : q.inception_date) ? String(isEndorsement ? q.effective_date : q.inception_date).slice(0, 10) : '-';
+              const expDisplay = (q.expiry_date || q.conversion_to) ? String(q.expiry_date || q.conversion_to).slice(0, 10) : '-';
               return `
-                <tr class="hover:bg-slate-50 txn-query-row" data-status="${escapeHtml(statusNorm)}" data-search="${escapeHtml(`${q.reg_no || ''} ${q.policy_no || ''} ${clientDisplay} ${q.cob_name || ''} ${q.cob_code || ''} ${q.status || ''} ${q.dn_number || ''} ${q.cn_number || ''}`).toLowerCase()}">
+                <tr class="hover:bg-slate-50 txn-query-row" data-status="${escapeHtml(statusNorm)}" data-year="${escapeHtml(String(isEndorsement ? q.effective_date || q.created_at : q.inception_date || q.effective_date || q.created_at || '').slice(0, 4))}" data-marketing="${escapeHtml(q.marketing_name || v209ResolveCustName(q.marketing_id))}" data-agent="${escapeHtml(q.agent_name || v209ResolveCustName(q.agent_id))}" data-type="${escapeHtml(classifyTxnBusinessType(q))}" data-search="${escapeHtml(`${q.reg_no || ''} ${q.endorsement_number || ''} ${q.policy_no || ''} ${clientDisplay} ${qqDisplay} ${q.cob_name || ''} ${q.cob_code || ''} ${q.status || ''} ${q.dn_number || ''} ${q.cn_number || ''}`).toLowerCase()}">
                   <td class="px-4 py-3 text-xs text-slate-500 tabular-nums">${idx + 1}</td>
                   <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">
-                    <button type="button" data-edit-query-reg="${q.id}" class="btn-edit-query-reg text-blue-800 hover:text-blue-600 hover:underline" title="Open Quotation Registration for editing">
+                    <button type="button" data-edit-query-reg="${q.id}" class="btn-edit-query-reg text-blue-800 hover:text-blue-600 hover:underline" title="${isEndorsement ? 'View closed endorsement record' : 'Open Quotation Registration for editing'}">
                       ${escapeHtml(q.reg_no || '-')}
                     </button>
+                    ${isEndorsement ? `<span class="mt-1 block font-sans text-[10px] font-semibold text-amber-800">Endorsement No. ${escapeHtml(q.endorsement_number || '-')}</span>` : ''}
                   </td>
                   <td class="px-4 py-3 font-mono text-xs font-semibold text-emerald-800 whitespace-nowrap">${escapeHtml(q.policy_no || '-')}</td>
-                  <td class="px-4 py-3 font-semibold text-slate-800 text-xs">${escapeHtml(clientDisplay)}</td>
+                  <td class="px-4 py-3 font-semibold text-slate-800 text-xs">${escapeHtml(q.client_name || '-')}</td>
+                  <td class="px-4 py-3 text-xs text-slate-700">${escapeHtml(qqDisplay)}</td>
                   <td class="px-4 py-3 text-xs text-slate-700">${escapeHtml(q.cob_name || q.cob_code || '-')}</td>
-                  <td class="px-4 py-3 font-mono text-xs whitespace-nowrap">${String(q.effective_date || '-').slice(0, 10)}</td>
+                  <td class="px-4 py-3 font-mono text-xs whitespace-nowrap">${escapeHtml(incDisplay)}</td>
+                  <td class="px-4 py-3 font-mono text-xs whitespace-nowrap">${escapeHtml(expDisplay)}</td>
                   <td class="px-4 py-3 font-mono text-xs text-amber-800 font-semibold whitespace-nowrap">${escapeHtml(computeQuotationAgeText(q.created_at, q.status, q.closed_at))}</td>
                   <td class="px-4 py-3">${renderStatusBadge(q.status || 'Not Closed')}</td>
                   <td class="px-4 py-3 text-xs whitespace-nowrap">
@@ -8127,7 +10331,7 @@ async function renderTxnQueriesView(container) {
                 </tr>
               `;
             }).join('')}
-            <tr id="txnQueryNoMatchRow" class="hidden"><td colspan="9" class="px-4 py-6 text-center text-gray-400 text-xs">No matching quotation records found.</td></tr>
+            <tr id="txnQueryNoMatchRow" class="hidden"><td colspan="11" class="px-4 py-6 text-center text-gray-400 text-xs">No matching quotation or endorsement records found.</td></tr>
           </tbody>
         </table>
       </div>
@@ -8152,44 +10356,76 @@ async function renderTxnQueriesView(container) {
           <button type="button" id="txnClosedQuerySearchClear" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs" title="Clear search">&times;</button>
         </div>
       </div>
+      <div id="txnClosedQueryUniformToolbar" class="txn-uniform-toolbar px-6 py-3 border-b bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+        <div id="txnClosedQueryToolbarSearchSlot" class="relative w-full sm:w-80"></div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="txnClosedQueryYearFilter" class="form-input py-1.5 text-xs w-28" aria-label="Filter by Year">
+            <option value="">All Years</option>
+            ${v209ClosedQOpts.years.map((y) => `<option value="${y}">${y}</option>`).join('')}
+          </select>
+          <select id="txnClosedQueryMarketingFilter" class="form-input py-1.5 text-xs w-40" aria-label="Filter by Marketing">
+            <option value="">All Marketing</option>
+            ${v209ClosedQOpts.marketings.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('')}
+          </select>
+          <select id="txnClosedQueryAgentFilter" class="form-input py-1.5 text-xs w-40" aria-label="Filter by Agent">
+            <option value="">All Agents</option>
+            ${v209ClosedQOpts.agents.map((a) => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('')}
+          </select>
+          <select id="txnClosedQueryTypeFilter" class="form-input py-1.5 text-xs w-36" aria-label="Filter by Type">
+            <option value="">All Types</option>
+            <option value="New Business">New Business</option>
+            <option value="Renewal">Renewal</option>
+            <option value="Endorsement">Endorsement</option>
+          </select>
+        </div>
+      </div>
       <div class="table-responsive">
         <table class="min-w-full divide-y divide-gray-200 text-xs" id="txnClosedQueryTable">
           <thead class="bg-gray-50">
             <tr>
-              <th class="px-4 py-3 text-center font-medium text-gray-500 uppercase w-12">No.</th>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Reg No.</th>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Policy No.</th>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Client</th>
-              <th class="px-4 py-3 text-right font-medium text-gray-500 uppercase">TSI</th>
-              <th class="px-4 py-3 text-right font-medium text-gray-500 uppercase">Premium</th>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Debit Note (Client)</th>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Credit Note (Insurer)</th>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Status</th>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Slip History</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase whitespace-nowrap w-12">No</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase whitespace-nowrap">Reg No</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase whitespace-nowrap">Policy No.</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase whitespace-nowrap">Client</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase whitespace-nowrap">QQ Name</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase whitespace-nowrap">COB</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase whitespace-nowrap">Inception / Effective date</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase whitespace-nowrap">Expiry date</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase whitespace-nowrap">Status</th>
+              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase whitespace-nowrap">Actions</th>
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200" id="txnClosedQueryBody">
-            ${closedQuotRecords.length === 0 ? `<tr><td colspan="10" class="px-4 py-6 text-center text-gray-400">No closed quotations recorded as production yet.</td></tr>` : closedQuotRecords.map((cq, cqIndex) => `
-              <tr class="hover:bg-slate-50 txn-closed-query-row" data-search="${escapeHtml(`${cq.reg_no} ${cq.policy_no || ''} ${cq.client_name || ''} ${cq.client_qq || ''} ${cq.cob_name || ''} ${cq.cob_code || ''} ${cq.dn_number || ''} ${cq.cn_number || ''}`).toLowerCase()}">
-                <td class="px-4 py-3 text-center text-xs text-slate-500 tabular-nums txn-closed-query-no">${cqIndex + 1}</td>
+            ${closedQuotRecords.length === 0 ? `<tr><td colspan="10" class="px-4 py-6 text-center text-gray-400">No closed quotations recorded as production yet.</td></tr>` : closedQuotRecords.map((cq, idx) => {
+              const qqDisplay = String(cq.client_qq || '').trim() || '-';
+              const isEndorsement = cq.transaction_type === 'ENDORSEMENT';
+              const incDisplay = (isEndorsement ? cq.effective_date : cq.inception_date) ? String(isEndorsement ? cq.effective_date : cq.inception_date).slice(0, 10) : '-';
+              const expDisplay = (cq.expiry_date || cq.conversion_to) ? String(cq.expiry_date || cq.conversion_to).slice(0, 10) : '-';
+              return `
+              <tr class="hover:bg-slate-50 txn-closed-query-row" data-year="${escapeHtml(String(cq.effective_date || cq.inception_date || cq.created_at || '').slice(0, 4))}" data-marketing="${escapeHtml(cq.marketing_name || v209ResolveCustName(cq.marketing_id))}" data-agent="${escapeHtml(cq.agent_name || v209ResolveCustName(cq.agent_id))}" data-type="${escapeHtml(classifyTxnBusinessType(cq))}" data-search="${escapeHtml(`${cq.reg_no} ${cq.endorsement_number || ''} ${cq.policy_no || ''} ${cq.client_name || ''} ${cq.client_qq || ''} ${cq.cob_name || ''} ${cq.cob_code || ''} ${cq.dn_number || ''} ${cq.cn_number || ''}`).toLowerCase()}">
+                <td class="px-4 py-3 text-slate-500 tabular-nums txn-closed-query-no">${idx + 1}</td>
                 <td class="px-4 py-3 font-mono font-bold whitespace-nowrap">
                   <button type="button" data-closed-reg-id="${cq.id}" class="btn-closed-reg-history text-blue-800 hover:text-blue-600 hover:underline text-left font-mono font-bold" title="View Quotation Registration Form History">
                     <i class="fas fa-history mr-1 text-[10px] text-blue-500"></i>${escapeHtml(cq.reg_no)}
                   </button>
+                  ${isEndorsement ? `<span class="mt-1 block font-sans text-[10px] font-semibold text-amber-800">Endorsement No. ${escapeHtml(cq.endorsement_number || '-')}</span>` : ''}
                 </td>
                 <td class="px-4 py-3 font-mono font-semibold text-emerald-800 whitespace-nowrap">${escapeHtml(cq.policy_no || '-')}</td>
-                <td class="px-4 py-3">${escapeHtml(formatClientWithQq(cq.client_name, cq.client_qq))}</td>
-                <td class="px-4 py-3 text-right font-mono tabular-nums">${formatCurrency(cq.tsi_amount, cq.currency_code)}</td>
-                <td class="px-4 py-3 text-right font-mono tabular-nums">${formatCurrency(cq.premium_amount, cq.currency_code)}</td>
-                <td class="px-4 py-3 font-mono text-blue-800 whitespace-nowrap">${escapeHtml(cq.dn_number || '-')}</td>
-                <td class="px-4 py-3 font-mono text-indigo-800 whitespace-nowrap">${escapeHtml(cq.cn_number || '-')}</td>
+                <td class="px-4 py-3 font-semibold text-slate-800">${escapeHtml(cq.client_name || '-')}</td>
+                <td class="px-4 py-3 text-slate-700">${escapeHtml(qqDisplay)}</td>
+                <td class="px-4 py-3 text-slate-700">${escapeHtml(cq.cob_name || cq.cob_code || '-')}</td>
+                <td class="px-4 py-3 font-mono whitespace-nowrap">${escapeHtml(incDisplay)}</td>
+                <td class="px-4 py-3 font-mono whitespace-nowrap">${escapeHtml(expDisplay)}</td>
                 <td class="px-4 py-3">${renderStatusBadge('Closed')}</td>
                 <td class="px-4 py-3 space-x-1.5 whitespace-nowrap">
-                  <button type="button" data-hist-qslip="${cq.id}" class="btn-hist-qslip text-blue-700 hover:underline font-semibold"><i class="fas fa-file-alt mr-0.5"></i>Quotation Slip</button>
-                  <button type="button" data-hist-pslip="${cq.id}" class="btn-hist-pslip text-emerald-700 hover:underline font-semibold"><i class="fas fa-file-signature mr-0.5"></i>Placing Slip</button>
+                ${isEndorsement
+                  ? `<button type="button" data-query-closed-endorsement="${cq.id}" class="btn-query-closed-endorsement inline-flex min-h-11 cursor-pointer items-center px-2 text-blue-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 font-semibold"><i class="fas fa-file-signature mr-0.5"></i>Endorsement</button>`
+                  : `<button type="button" data-hist-qslip="${cq.id}" class="btn-hist-qslip text-blue-700 hover:underline font-semibold"><i class="fas fa-file-alt mr-0.5"></i>Quotation Slip</button>
+                     <button type="button" data-hist-pslip="${cq.id}" class="btn-hist-pslip text-emerald-700 hover:underline font-semibold"><i class="fas fa-file-signature mr-0.5"></i>Placing Slip</button>`}
                 </td>
               </tr>
-            `).join('')}
+              `;
+            }).join('')}
             <tr id="txnClosedQueryNoMatchRow" class="hidden"><td colspan="10" class="px-4 py-6 text-center text-gray-400">No matching Closed Quotations found.</td></tr>
           </tbody>
         </table>
@@ -8209,12 +10445,23 @@ async function renderTxnQueriesView(container) {
   });
   document.querySelectorAll('.btn-view-quot-ro').forEach((btn) => {
     btn.onclick = () => {
-      const rec = allQuotRecords.find((x) => String(x.id) === String(btn.dataset.viewQuotRo));
-      if (rec) openQuotationReadOnlyModal(rec);
+      const rec = allQueryRecords.find((x) => String(x.id) === String(btn.dataset.viewQuotRo));
+      if (!rec) return;
+      if (rec.transaction_type === 'ENDORSEMENT') printRegisteredEndorsementV2250(rec);
+      else openQuotationReadOnlyModal(rec);
     };
   });
   document.querySelectorAll('.btn-edit-query-reg').forEach((btn) => {
     btn.onclick = async () => {
+      const rec = allQueryRecords.find((x) => String(x.id) === String(btn.dataset.editQueryReg));
+      if (rec?.transaction_type === 'ENDORSEMENT') {
+        openQuotationFormHistoryModal(rec);
+        return;
+      }
+      if (isClosedQuotationLocked(rec)) {
+        openQuotationFormHistoryModal(rec);
+        return;
+      }
       pendingQuotationEditId = String(btn.dataset.editQueryReg);
       activeView = 'quotations';
       await renderUnderwritingShell();
@@ -8239,7 +10486,12 @@ async function renderTxnQueriesView(container) {
       if (rec) openHistoricalSlipWindow(rec, 'INSURER_PLACING');
     };
   });
-
+  document.querySelectorAll('.btn-query-closed-endorsement').forEach((btn) => {
+    btn.onclick = () => {
+      const registration = closedQuotRecords.find((row) => String(row.id) === String(btn.dataset.queryClosedEndorsement));
+      if (registration) printRegisteredEndorsementV2250(registration);
+    };
+  });
   const qSearchInput = document.getElementById('txnQuerySearch');
   const qSearchClear = document.getElementById('txnQuerySearchClear');
   const qStatusFilter = document.getElementById('txnQueryStatusFilter');
@@ -8366,6 +10618,53 @@ async function renderTxnQueriesView(container) {
 
   applyTxnQueryFilter();
   applyClosedQueryFilter();
+
+  // v2.09 Uniform toolbar alignment & 4-filter wiring for Queries tables
+  (() => {
+    const riskSearch = document.getElementById('txnQuerySearch');
+    const riskStatus = document.getElementById('txnQueryStatusFilter');
+    const riskSearchSlot = document.getElementById('txnQueryToolbarSearchSlot');
+    const riskFilterSlot = document.getElementById('txnQueryToolbarFilterSlot');
+    if (riskSearch && riskSearchSlot) {
+      const wrap = riskSearch.closest('.relative') || riskSearch;
+      riskSearchSlot.replaceWith(wrap);
+    }
+    if (riskStatus && riskFilterSlot) {
+      riskFilterSlot.prepend(riskStatus);
+    }
+    wireQueriesTableUniformFilters({
+      tableId: 'txnQueryTable',
+      rowSelector: '.txn-query-row',
+      noMatchId: 'txnQueryNoMatchRow',
+      paginationId: 'txnQueryPagination',
+      searchId: 'txnQuerySearch',
+      statusId: 'txnQueryStatusFilter',
+      yearId: 'txnQueryYearFilter',
+      marketingId: 'txnQueryMarketingFilter',
+      agentId: 'txnQueryAgentFilter',
+      typeId: 'txnQueryTypeFilter',
+      pageSize: 10,
+    });
+
+    const cqSearch = document.getElementById('txnClosedQuerySearch');
+    const cqSearchSlot = document.getElementById('txnClosedQueryToolbarSearchSlot');
+    if (cqSearch && cqSearchSlot) {
+      const wrap = cqSearch.closest('.relative') || cqSearch;
+      cqSearchSlot.replaceWith(wrap);
+    }
+    wireQueriesTableUniformFilters({
+      tableId: 'txnClosedQueryTable',
+      rowSelector: '.txn-closed-query-row',
+      noMatchId: 'txnClosedQueryNoMatchRow',
+      paginationId: 'txnClosedQueryPagination',
+      searchId: 'txnClosedQuerySearch',
+      yearId: 'txnClosedQueryYearFilter',
+      marketingId: 'txnClosedQueryMarketingFilter',
+      agentId: 'txnClosedQueryAgentFilter',
+      typeId: 'txnClosedQueryTypeFilter',
+      pageSize: 10,
+    });
+  })();
 }
 
 // ==================== QUOTATION MANAGEMENT (GIBSYSNET 8 TABS + QUOTATION SLIP PRINT OUTPUT) ====================
@@ -8491,7 +10790,39 @@ function normalizeInstallmentRowLabels(rows) {
   }));
 }
 let quotCoinsRows = [];
+let quotationDiscountAmountManualOverride = false;
 let quotAttachments = [];
+
+function createFreshQuotationObjectRow() {
+  return {
+    object_key: 'MOTOR_DTL_1',
+    unit_desc: '',
+    plate_number: '',
+    chassis_number: '',
+    engine_number: '',
+    manufacture_year: '',
+    brand_name: '',
+    model_name: '',
+    type_name: '',
+    series_name: '',
+    sub_series_name: '',
+    color: '',
+    usage_type: 'COMMERCIAL',
+    region_code: 'REGION_2',
+    inspection_notes: '',
+    qty: 1,
+    sum_insured: '',
+    coverages: [],
+  };
+}
+
+function resetAllQuotationDraftState() {
+  quotObjectRows = [createFreshQuotationObjectRow()];
+  quotInstallmentRows = [{ label: 'Installment 100% premium', due_date: '', amount: 0 }];
+  quotCoinsRows = [];
+  quotationDiscountAmountManualOverride = false;
+  quotAttachments = [];
+}
 
 function parseFormattedNumber(val) {
   if (val === null || val === undefined || String(val).trim() === '') return 0;
@@ -8611,6 +10942,35 @@ function addOneYearToIsoDate(isoDateStr) {
   return `${y}-${m}-${d}`;
 }
 
+function calculateProrateDetails(inceptionDateStr, expiryDateStr, rateType = 'Flat', yearDays = 365) {
+  const normalizedType = String(rateType || 'Flat').trim().toLowerCase();
+  const divisor = Number(yearDays) > 0 ? Number(yearDays) : 365;
+  if (normalizedType !== 'prorate') {
+    return { rateType: 'Flat', days: divisor, yearDays: divisor, factor: 1 };
+  }
+  const incMatch = String(inceptionDateStr || '').slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const expMatch = String(expiryDateStr || '').slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!incMatch || !expMatch) {
+    return { rateType: 'Prorate', days: divisor, yearDays: divisor, factor: 1 };
+  }
+  const incUtc = Date.UTC(Number(incMatch[1]), Number(incMatch[2]) - 1, Number(incMatch[3]));
+  const expUtc = Date.UTC(Number(expMatch[1]), Number(expMatch[2]) - 1, Number(expMatch[3]));
+  if (expUtc < incUtc) {
+    return { rateType: 'Prorate', days: 0, yearDays: divisor, factor: 0 };
+  }
+  const inclusiveDays = Math.round((expUtc - incUtc) / 86400000) + 1;
+  return {
+    rateType: 'Prorate',
+    days: inclusiveDays,
+    yearDays: divisor,
+    factor: inclusiveDays / divisor,
+  };
+}
+
+function calculateProrateFactor(inceptionDateStr, expiryDateStr, rateType = 'Flat', yearDays = 365) {
+  return calculateProrateDetails(inceptionDateStr, expiryDateStr, rateType, yearDays).factor;
+}
+
 function detectMainCoverType(labelOrCode) {
   const s = String(labelOrCode || '').toLowerCase();
   if (s.includes('comprehensive') || s.includes('all risk') || s.includes('all risks') || / comp /.test(s)) {
@@ -8623,6 +10983,7 @@ function detectMainCoverType(labelOrCode) {
 }
 
 async function renderTxnRegistrationQuotationView(container) {
+  resetAllQuotationDraftState();
   const [{ data: rows, meta }, lookupsRes] = await Promise.all([
     apiRequest(`/master/quotation-records?page=${quotMgmtPage}&limit=10&status_filter=OPEN_LIST&search=${encodeURIComponent(quotMgmtSearch)}&_ts=${Date.now()}`, { cache: 'no-store' }),
     apiRequest(`/master/lookups?_ts=${Date.now()}`, { cache: 'no-store' }).catch(() => ({ data: null })),
@@ -8995,7 +11356,7 @@ async function renderTxnRegistrationQuotationView(container) {
                     <label class="form-label" for="rateType">Rate Type</label>
                     <select id="rateType" name="rate_type" class="form-input">
                       <option value="Flat">Flat</option>
-                      <option value="Progressive">Progressive</option>
+                      <option value="Prorate">Prorate</option>
                     </select>
                   </div>
                   <div>
@@ -9213,7 +11574,6 @@ async function renderTxnRegistrationQuotationView(container) {
                   <thead class="bg-slate-50">
                     <tr>
                       <th class="px-3 py-2 text-left">Insurance Company</th>
-                      <th class="px-3 py-2 text-right w-32">Share (%)</th>
                       <th class="px-3 py-2 text-center w-28">Role</th>
                       <th class="px-3 py-2 text-center w-12"></th>
                     </tr>
@@ -9231,13 +11591,26 @@ async function renderTxnRegistrationQuotationView(container) {
                   <div><label class="form-label" for="insBiayaPolis">Policy Fee (Biaya Polis)</label><input type="text" inputmode="decimal" id="insBiayaPolis" class="ins-calc-field fmt-num-input form-input font-mono text-right" value="50,000.00"></div>
                   <div><label class="form-label" for="insMaterai">Stamp Duty (Materai)</label><input type="text" inputmode="decimal" id="insMaterai" class="ins-calc-field fmt-num-input form-input font-mono text-right" value="10,000.00"></div>
                 </div>
-                <div class="grid grid-cols-2 gap-2">
-                  <div><label class="form-label" for="insDiskonPct">Discount (%)</label><input type="text" inputmode="decimal" id="insDiskonPct" class="ins-calc-field fmt-num-input form-input font-mono text-right" value="0.00"></div>
-                  <div><label class="form-label" for="insDiskon">Discount Amount</label><input type="text" id="insDiskon" readonly class="form-input bg-slate-50 font-mono text-right" value="0.00"></div>
+                <div id="singleDiscountRateRow" class="grid grid-cols-2 gap-2">
+                  <div id="singleDiscountPctField"><label class="form-label" for="insDiskonPct">Discount (%)</label><input type="text" inputmode="decimal" id="insDiskonPct" class="ins-calc-field fmt-num-input form-input font-mono text-right" value="0.00"></div>
+                  <div>
+                    <div class="flex items-center justify-between gap-2">
+                      <label class="form-label" for="insDiskon">Discount Amount</label>
+                      <span id="discountAmountSource" class="text-[10px] text-slate-500" aria-live="polite">Insurer total</span>
+                    </div>
+                    <div class="flex flex-col sm:flex-row items-start sm:items-center gap-2">
+                      <input type="text" inputmode="decimal" id="insDiskon" readonly class="fmt-num-input form-input w-full min-w-0 font-mono text-right sm:flex-1 sm:w-auto" value="0.00">
+                      <button type="button" id="recalculateDiscountFromInsurers" class="btn-secondary py-1 px-2 text-xs whitespace-nowrap hidden">Recalculate from insurers</button>
+                    </div>
+                  </div>
                 </div>
-                <div class="grid grid-cols-2 gap-2">
-                  <div><label class="form-label" for="insBrokeragePct">Brokerage (%)</label><input type="text" inputmode="decimal" id="insBrokeragePct" class="ins-calc-field fmt-num-input form-input font-mono text-right" value="15.00"></div>
+                <div id="singleBrokerageRateRow" class="grid grid-cols-2 gap-2">
+                  <div id="singleBrokeragePctField"><label class="form-label" for="insBrokeragePct">Brokerage (%)</label><input type="text" inputmode="decimal" id="insBrokeragePct" class="ins-calc-field fmt-num-input form-input font-mono text-right" value="15.00"></div>
                   <div><label class="form-label" for="insBrokerage">Brokerage Amount</label><input type="text" id="insBrokerage" readonly class="form-input bg-slate-50 font-mono text-right" value="0.00"></div>
+                </div>
+                <div id="singleAgentCommissionRateRow" class="grid grid-cols-2 gap-2">
+                  <div id="singleAgentCommissionPctField"><label class="form-label" for="insAcqCostPct">Agent Commission (%)</label><input type="text" inputmode="decimal" id="insAcqCostPct" class="ins-calc-field fmt-num-input form-input font-mono text-right" value="" placeholder="Optional"></div>
+                  <div><label class="form-label" for="insAcqCostAmt">Agent Commission Amount</label><input type="text" inputmode="decimal" id="insAcqCostAmt" class="ins-calc-field fmt-num-input form-input font-mono text-right" value="0.00"></div>
                 </div>
               </div>
               <div class="space-y-3">
@@ -9263,6 +11636,7 @@ async function renderTxnRegistrationQuotationView(container) {
                 </div>
               </div>
             </div>
+            <div id="coInsurancePremiumPanelsContainer" class="hidden mt-4 space-y-4"></div>
           </div>
 
           <!-- TAB 3: INSTALLMENT -->
@@ -9471,44 +11845,92 @@ async function renderTxnRegistrationQuotationView(container) {
     <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
       <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
         <h3 class="font-bold text-gray-800"><i class="fas fa-list mr-2 text-blue-600"></i>Quotation List</h3>
-        <input type="text" id="searchInput" value="${escapeHtml(quotMgmtSearch)}" class="form-input sm:w-64" placeholder="Search quotations...">
+      </div>
+      <div id="quotListUniformToolbar" class="txn-uniform-toolbar px-6 py-4 border-b bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+        <div id="quotListSearchSlot" class="relative w-full sm:w-80">
+          <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+          <input type="text" id="searchInput" value="${escapeHtml(quotMgmtSearch)}" class="form-input pl-8 pr-8 py-1.5 text-xs w-full" placeholder="Search Reg No, Policy No., Client, QQ, COB..." />
+          <button type="button" id="quotListSearchClear" class="${quotMgmtSearch ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs" title="Clear search">&times;</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="quotListYearFilter" class="form-input py-1.5 text-xs w-28" aria-label="Filter by Year">
+            <option value="">All Years</option>
+            ${extractTxnFilterOptions(rows, allCustomers).years.map((y) => `<option value="${y}" ${String(quotMgmtYear) === String(y) ? 'selected' : ''}>${y}</option>`).join('')}
+          </select>
+          <select id="quotListMarketingFilter" class="form-input py-1.5 text-xs w-40" aria-label="Filter by Marketing">
+            <option value="">All Marketing</option>
+            ${extractTxnFilterOptions(rows, allCustomers).marketings.map((m) => `<option value="${escapeHtml(m)}" ${quotMgmtMarketing === m ? 'selected' : ''}>${escapeHtml(m)}</option>`).join('')}
+          </select>
+          <select id="quotListAgentFilter" class="form-input py-1.5 text-xs w-40" aria-label="Filter by Agent">
+            <option value="">All Agents</option>
+            ${extractTxnFilterOptions(rows, allCustomers).agents.map((a) => `<option value="${escapeHtml(a)}" ${quotMgmtAgent === a ? 'selected' : ''}>${escapeHtml(a)}</option>`).join('')}
+          </select>
+          <select id="quotListTypeFilter" class="form-input py-1.5 text-xs w-36" aria-label="Filter by Type">
+            <option value="">All Types</option>
+            <option value="New Business" ${quotMgmtType === 'New Business' ? 'selected' : ''}>New Business</option>
+            <option value="Renewal" ${quotMgmtType === 'Renewal' ? 'selected' : ''}>Renewal</option>
+            <option value="Endorsement" ${quotMgmtType === 'Endorsement' ? 'selected' : ''}>Endorsement</option>
+          </select>
+        </div>
       </div>
       <div class="table-responsive">
         <table class="min-w-full divide-y divide-gray-200 text-sm" id="quotationTable">
           <thead class="bg-gray-50">
             <tr>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase w-12">No</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reg No</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Client</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">COB</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Effective Date</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Quotation Late</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Actions</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap w-12">No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Reg No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Policy No.</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Client</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">QQ Name</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">COB</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Inception date</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Expiry date</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Quotation Late</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Status</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Actions</th>
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200" id="quotationTableBody">
             ${rows.length === 0 ? `
-              <tr><td colspan="7" class="px-4 py-6 text-center text-gray-400 text-xs">No quotation records saved yet.</td></tr>
+              <tr><td colspan="11" class="px-4 py-6 text-center text-gray-400 text-xs">No quotation records saved yet.</td></tr>
             ` : rows.map((q, idx) => {
-              const rowNum = (quotMgmtPage - 1) * 10 + idx + 1;
+              const rowNum = (quotMgmtPage - 1) * Number(meta.limit || 10) + idx + 1;
               const isAct = Number(q.is_active) === 1;
+              const isEndorsement = q.transaction_type === 'ENDORSEMENT';
+              const qqDisplay = String(q.client_qq || '').trim() || '-';
+              const incDisplay = q.inception_date ? String(q.inception_date).slice(0, 10) : '-';
+              const expDisplay = (q.expiry_date || q.conversion_to) ? String(q.expiry_date || q.conversion_to).slice(0, 10) : '-';
+              const endorsementType = q.premium_details?.endorsement_type || q.endorsement_type;
               return `
                 <tr class="hover:bg-slate-50 ${!isAct ? 'opacity-60 bg-red-50/30' : ''}">
                   <td class="px-4 py-3 text-xs text-slate-500 tabular-nums">${rowNum}</td>
-                  <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">${escapeHtml(q.reg_no)}</td>
-                  <td class="px-4 py-3 font-semibold text-slate-800">${escapeHtml(q.client_name || '-')}</td>
+                  <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">
+                    ${escapeHtml(q.reg_no)}
+                    ${isEndorsement ? `<span class="mt-1 block font-sans text-[10px] font-semibold uppercase tracking-wide text-amber-800">${escapeHtml(endorsementType || 'Endorsement')}</span>` : ''}
+                  </td>
+                  <td class="px-4 py-3 font-mono text-xs font-semibold text-emerald-800 whitespace-nowrap">${escapeHtml(q.policy_no || '-')}</td>
+                  <td class="px-4 py-3 font-semibold text-slate-800 text-xs">${escapeHtml(q.client_name || '-')}</td>
+                  <td class="px-4 py-3 text-xs text-slate-700">${escapeHtml(qqDisplay)}</td>
                   <td class="px-4 py-3 text-xs text-slate-700">${escapeHtml(q.cob_name || q.cob_code || '-')}</td>
-                  <td class="px-4 py-3 font-mono text-xs">${String(q.effective_date || '').slice(0, 10)}</td>
-                  <td class="px-4 py-3 font-mono text-xs text-amber-800 font-semibold">${escapeHtml(computeQuotationAgeText(q.created_at, q.status, q.closed_at))}</td>
+                  <td class="px-4 py-3 font-mono text-xs whitespace-nowrap">${escapeHtml(incDisplay)}</td>
+                  <td class="px-4 py-3 font-mono text-xs whitespace-nowrap">${escapeHtml(expDisplay)}</td>
+                  <td class="px-4 py-3 font-mono text-xs text-amber-800 font-semibold whitespace-nowrap">${escapeHtml(computeQuotationAgeText(q.created_at, q.status, q.closed_at))}</td>
                   <td class="px-4 py-3">${renderStatusBadge(isAct ? q.status : 'DELETED')}</td>
                   <td class="px-4 py-3 text-xs space-x-2 whitespace-nowrap">
-                    <button type="button" data-edit-quot="${q.id}" class="btn-edit-quot text-blue-700 hover:underline font-semibold">Edit</button>
-                    <button type="button" data-slip-quot="${q.id}" class="btn-slip-quot text-emerald-700 hover:underline font-semibold"><i class="fas fa-print mr-0.5"></i>Slip</button>
-                    ${isAct ? `
-                      <button type="button" data-del-quot="${q.id}" class="btn-del-quot text-red-600 hover:underline font-semibold">Delete</button>
+                    ${isEndorsement ? `
+                      ${isAct && String(q.status || '').toLowerCase() !== 'closed' ? `<button type="button" data-edit-endorsement="${q.id}" class="btn-edit-endorsement inline-flex min-h-11 cursor-pointer items-center px-2 text-blue-700 hover:underline active:text-blue-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 font-semibold">Edit</button>` : ''}
+                      <button type="button" data-print-endorsement="${q.id}" class="btn-print-endorsement inline-flex min-h-11 cursor-pointer items-center px-2 text-blue-700 hover:underline active:text-blue-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 font-semibold"><i class="fas fa-print mr-0.5"></i>Print</button>
+                      ${isAct && String(q.status || '').toLowerCase() !== 'closed' ? `<button type="button" data-close-endorsement="${q.endorsement_id}" title="Close after the insurer returns the endorsement" class="btn-close-endorsement inline-flex min-h-11 cursor-pointer items-center px-2 text-emerald-700 hover:underline active:text-emerald-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 font-semibold">Close</button>` : ''}
+                      ${isAct && String(q.status || '').toLowerCase() !== 'closed' && !isReOpenQuotationStatus(q) ? `<button type="button" data-del-endorsement="${q.id}" data-endorsement-id="${q.endorsement_id || ''}" class="btn-del-endorsement inline-flex min-h-11 cursor-pointer items-center px-2 text-red-600 hover:underline active:text-red-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 font-semibold">Delete</button>` : ''}
+                      ${isAct && isReOpenQuotationStatus(q) ? `<button type="button" disabled title="Re Open endorsements cannot be deleted. Complete re-closing instead." class="text-slate-400 cursor-not-allowed opacity-50 font-semibold">Delete</button>` : ''}
                     ` : `
-                      <button type="button" data-restore-quot="${q.id}" class="btn-restore-quot text-emerald-700 hover:underline font-semibold">Restore</button>
+                      <button type="button" data-edit-quot="${q.id}" class="btn-edit-quot text-blue-700 hover:underline font-semibold">Edit</button>
+                      <button type="button" data-slip-quot="${q.id}" class="btn-slip-quot text-emerald-700 hover:underline font-semibold"><i class="fas fa-print mr-0.5"></i>Slip</button>
+                      ${isAct && !isReOpenQuotationStatus(q) ? `
+                        <button type="button" data-del-quot="${q.id}" class="btn-del-quot text-red-600 hover:underline font-semibold">Delete</button>
+                      ` : `
+                        <button type="button" disabled title="Re Open quotations cannot be deleted. Complete re-closing instead." class="text-slate-400 cursor-not-allowed opacity-50 font-semibold">Delete</button>
+                      `}
                     `}
                   </td>
                 </tr>
@@ -9546,6 +11968,24 @@ async function renderTxnRegistrationQuotationView(container) {
   let wpcClientManual = false;
   let wpcInsManual = false;
   let installmentManualEdited = false;
+
+  const defaultWordingValues = {
+    territorial: document.getElementById('wqTerritorial')?.value || '',
+    exclude_perils: document.getElementById('wqExcludePerils')?.value || '',
+    extended_coverage: document.getElementById('wqExtendedCoverage')?.value || '',
+    deductible: document.getElementById('wqDeductible')?.value || '',
+    additional_clauses: document.getElementById('wqAdditionalClauses')?.value || '',
+  };
+
+  // Prevent accidental implicit form submit when pressing Enter on inputs across tabs
+  const quotFormEl = document.getElementById('quotationForm');
+  if (quotFormEl) {
+    quotFormEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target && e.target.tagName === 'INPUT') {
+        e.preventDefault();
+      }
+    });
+  }
 
   const getCurrentCobId = () => document.getElementById('cob').value;
 
@@ -9588,7 +12028,10 @@ async function renderTxnRegistrationQuotationView(container) {
   const wpcClientEl = document.getElementById('wpcClient');
   const wpcInsEl = document.getElementById('wpcInsurance');
 
-  expiryEl.onchange = () => { expiryManual = true; };
+  expiryEl.onchange = () => {
+    expiryManual = true;
+    recalcFromObjectsAndCoverages();
+  };
   wpcClientEl.onchange = () => { wpcClientManual = true; };
   wpcInsEl.onchange = () => { wpcInsManual = true; };
 
@@ -9598,7 +12041,15 @@ async function renderTxnRegistrationQuotationView(container) {
     if (!expiryManual) expiryEl.value = addOneYearToIsoDate(incVal);
     if (!wpcClientManual) wpcClientEl.value = addDaysToIsoDate(incVal, 15);
     if (!wpcInsManual) wpcInsEl.value = addDaysToIsoDate(incVal, 30);
+    recalcFromObjectsAndCoverages();
   };
+
+  const rateTypeEl = document.getElementById('rateType');
+  if (rateTypeEl) {
+    rateTypeEl.onchange = () => {
+      recalcFromObjectsAndCoverages();
+    };
+  }
 
   document.getElementById('status').onchange = (e) => {
     document.getElementById('closingStatus').value = e.target.value;
@@ -9747,13 +12198,52 @@ async function renderTxnRegistrationQuotationView(container) {
     applyCobTrigger(currentCob, true);
   };
 
+  const syncTabWordFromMasterDefaultQuotationV2280 = async (cobIdVal, subCobIdVal) => {
+    const fallback = typeof getDefaultQuotationWording === 'function' ? getDefaultQuotationWording() : DEFAULT_QUOTATION_WORDING;
+    const applyWordingToTab = (w, isMasterRecord = false) => {
+      const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val ?? ''; };
+      if (isMasterRecord) {
+        setVal('wqTerritorial', w.territorial_limit || '');
+        setVal('wqExcludePerils', w.exclude_perils || '');
+        setVal('wqExtendedCoverage', w.extended_coverage || '');
+        setVal('wqDeductible', w.deductible || '');
+        setVal('wqAdditionalClauses', w.additional_clauses || '');
+      } else {
+        setVal('wqTerritorial', w.territorial_limit ?? w.territorial ?? fallback.territorial);
+        setVal('wqExcludePerils', w.exclude_perils ?? fallback.exclude_perils);
+        setVal('wqExtendedCoverage', w.extended_coverage ?? fallback.extended_coverage);
+        setVal('wqDeductible', w.deductible ?? fallback.deductible);
+        setVal('wqAdditionalClauses', w.additional_clauses ?? fallback.additional_clauses);
+      }
+    };
+    if (!cobIdVal || !subCobIdVal) {
+      applyWordingToTab(fallback);
+      return;
+    }
+    try {
+      const res = await apiRequest(`/master/default-quotations/by-cob?cob_id=${encodeURIComponent(cobIdVal)}&sub_cob_id=${encodeURIComponent(subCobIdVal)}&_ts=${Date.now()}`, { cache: 'no-store' });
+      if (res?.data) {
+        applyWordingToTab(res.data, true);
+        showToast('Tab Word automatically updated from Master Default Quotation.');
+      } else {
+        applyWordingToTab(fallback);
+      }
+    } catch {
+      applyWordingToTab(fallback);
+    }
+  };
+
   document.getElementById('cob').onchange = (e) => {
     applyCobTrigger(e.target.value, true);
+    const subVal = document.getElementById('subCob')?.value || '';
+    syncTabWordFromMasterDefaultQuotationV2280(e.target.value, subVal);
   };
 
   document.getElementById('subCob').onchange = (e) => {
     const opt = e.target.selectedOptions[0];
     document.getElementById('subCobName').value = opt && opt.value ? (opt.dataset.name || '') : '';
+    const cobVal = document.getElementById('cob')?.value || '';
+    syncTabWordFromMasterDefaultQuotationV2280(cobVal, e.target.value);
   };
 
   document.getElementById('client').onchange = (e) => {
@@ -9851,6 +12341,13 @@ async function renderTxnRegistrationQuotationView(container) {
 
   const recalcFromObjectsAndCoverages = () => {
     const cobId = getCurrentCobId();
+    const activeRateType = document.getElementById('rateType')?.value || 'Flat';
+    const prorateFactor = calculateProrateFactor(
+      document.getElementById('periode')?.value,
+      document.getElementById('conversionTo')?.value,
+      activeRateType,
+      365
+    );
     let totalTsi = 0;
     let totalPremiumAllItems = 0;
     let sumRatesAllItems = 0;
@@ -9861,7 +12358,7 @@ async function renderTxnRegistrationQuotationView(container) {
       const itemCovs = ensureItemCoverages(item, cobId);
       const itemRateSum = itemCovs.reduce((acc, c) => acc + parseFormattedNumber(c.rate), 0);
       totalTsi += itemTsi;
-      totalPremiumAllItems += (itemTsi * itemRateSum) / 100;
+      totalPremiumAllItems += ((itemTsi * itemRateSum) / 100) * prorateFactor;
       itemCovs.forEach((c) => {
         sumRatesAllItems += parseFormattedNumber(c.rate);
         countRatesAllItems += 1;
@@ -9872,7 +12369,7 @@ async function renderTxnRegistrationQuotationView(container) {
     const actTsi = parseFormattedNumber(actObj.sum_insured || 0);
     const actCovs = ensureItemCoverages(actObj, cobId);
     const actRateSum = actCovs.reduce((acc, c) => acc + parseFormattedNumber(c.rate), 0);
-    const actPrem = (actTsi * actRateSum) / 100;
+    const actPrem = ((actTsi * actRateSum) / 100) * prorateFactor;
     const headerAvgRate = countRatesAllItems > 0 ? sumRatesAllItems / countRatesAllItems : 0;
 
     document.getElementById('tsi').value = formatEnglishDecimal(totalTsi);
@@ -10391,15 +12888,79 @@ async function renderTxnRegistrationQuotationView(container) {
     const brokPct = parseFormattedNumber(document.getElementById('insBrokeragePct').value || 0);
     const pphPct = parseFormattedNumber(document.getElementById('insPphPct').value || 0);
     const ppnPct = parseFormattedNumber(document.getElementById('insPpnPct').value || 0);
+    const acqPct = parseFormattedNumber(document.getElementById('insAcqCostPct')?.value || 0);
+    const acqAmtEl = document.getElementById('insAcqCostAmt');
+    const acqPctEl = document.getElementById('insAcqCostPct');
+    const isCoInsurance = document.getElementById('coInsurance').value === 'Yes';
+    const discountAmountEl = document.getElementById('insDiskon');
+    const discountSourceEl = document.getElementById('discountAmountSource');
+    const recalculateDiscountEl = document.getElementById('recalculateDiscountFromInsurers');
+    const calculation = calculateCoInsurancePanelsV2240({
+      is_co_insurance: isCoInsurance,
+      gross_premium: gross,
+      policy_fee: fee,
+      stamp_duty: stamp,
+      discount_pct: discPct,
+      brokerage_pct: brokPct,
+      agent_commission_pct: acqPct,
+      agent_commission_amount: acqAmtEl ? parseFormattedNumber(acqAmtEl.value || 0) : 0,
+      wht_pct: pphPct,
+      vat_pct: ppnPct,
+    }, quotCoinsRows);
 
-    const discAmt = (gross * discPct) / 100;
-    const afterDisc = gross - discAmt;
-    const totalPremi = afterDisc + fee + stamp;
-    const brokAmt = (afterDisc * brokPct) / 100;
-    const pphAmt = (brokAmt * pphPct) / 100;
-    const ppnAmt = (brokAmt * ppnPct) / 100;
-    const totalPayable = totalPremi;
-    const netToInsurer = totalPayable - brokAmt + pphAmt - ppnAmt;
+    let discAmt;
+    let brokAmt;
+    let pphAmt;
+    let ppnAmt;
+    let totalPremi;
+    let totalPayable;
+    let netToInsurer;
+    let acqAmt;
+    if (isCoInsurance) {
+      discAmt = quotationDiscountAmountManualOverride
+        ? parseFormattedNumber(discountAmountEl.value)
+        : calculation.dnSummary.discount_amount;
+      brokAmt = calculation.dnSummary.brokerage_amount;
+      pphAmt = calculation.dnSummary.wht_amount;
+      ppnAmt = calculation.dnSummary.vat_amount;
+      totalPremi = Number((gross - discAmt + fee + stamp).toFixed(2));
+      totalPayable = totalPremi;
+      acqAmt = calculation.dnSummary.agent_commission_amount;
+      netToInsurer = calculation.dnSummary.total_payable_by_client - brokAmt + pphAmt - ppnAmt;
+      if (acqAmtEl) {
+        acqAmtEl.value = formatEnglishDecimal(acqAmt);
+        acqAmtEl.readOnly = true;
+      }
+    } else {
+      const afterDisc = gross - (gross * discPct) / 100;
+      totalPremi = afterDisc + fee + stamp;
+      brokAmt = (afterDisc * brokPct) / 100;
+      pphAmt = (brokAmt * pphPct) / 100;
+      ppnAmt = (brokAmt * ppnPct) / 100;
+      discAmt = (gross * discPct) / 100;
+      if (acqAmtEl && acqPctEl && acqAmtEl.dataset.manual !== 'true') {
+        acqAmtEl.value = formatEnglishDecimal(acqPct > 0 ? (brokAmt * acqPct) / 100 : 0);
+      }
+      acqAmt = acqAmtEl ? parseFormattedNumber(acqAmtEl.value || 0) : 0;
+      totalPayable = totalPremi;
+      netToInsurer = totalPayable - brokAmt + pphAmt - ppnAmt;
+      if (acqAmtEl) acqAmtEl.readOnly = false;
+    }
+    discountAmountEl.readOnly = !isCoInsurance;
+    discountAmountEl.classList.toggle('bg-slate-50', !isCoInsurance);
+    recalculateDiscountEl.classList.toggle('hidden', !isCoInsurance || !quotationDiscountAmountManualOverride);
+    discountSourceEl.textContent = isCoInsurance && quotationDiscountAmountManualOverride
+      ? 'Manual total; insurer CNs unchanged'
+      : 'Insurer total';
+
+    for (const id of ['singleDiscountRateRow', 'singleBrokerageRateRow', 'singleAgentCommissionRateRow']) {
+      const row = document.getElementById(id);
+      row.classList.toggle('grid-cols-1', isCoInsurance);
+      row.classList.toggle('grid-cols-2', !isCoInsurance);
+    }
+    for (const id of ['singleDiscountPctField', 'singleBrokeragePctField', 'singleAgentCommissionPctField']) {
+      document.getElementById(id).classList.toggle('hidden', isCoInsurance);
+    }
 
     document.getElementById('insDiskon').value = formatEnglishDecimal(discAmt);
     document.getElementById('insBrokerage').value = formatEnglishDecimal(brokAmt);
@@ -10409,8 +12970,42 @@ async function renderTxnRegistrationQuotationView(container) {
     document.getElementById('insTotalPayable').value = formatEnglishDecimal(totalPayable);
     document.getElementById('insPremiNet').value = formatEnglishDecimal(netToInsurer);
     if (gross > 0) document.getElementById('premium').value = formatEnglishDecimal(gross);
+    renderCoInsurancePremiumPanelsV2241({
+      co_insurance: document.getElementById('coInsurance').value,
+      gross_premium: gross,
+      policy_fee: fee,
+      stamp_duty: stamp,
+      discount_pct: discPct,
+      brokerage_pct: brokPct,
+      agent_commission_pct: acqPct,
+      agent_commission_amount: acqAmt,
+      wht_pct: pphPct,
+      vat_pct: ppnPct,
+      insurers: quotCoinsRows,
+      calculation,
+    });
   };
-  document.querySelectorAll('.ins-calc-field').forEach((el) => { el.oninput = recalcInsurance; });
+  document.querySelectorAll('.ins-calc-field').forEach((el) => {
+    el.oninput = () => {
+      if (el.id === 'insAcqCostPct') {
+        const amountEl = document.getElementById('insAcqCostAmt');
+        if (amountEl) amountEl.dataset.manual = 'false';
+      }
+      if (el.id === 'insAcqCostAmt') {
+        el.dataset.manual = 'true';
+      }
+      recalcInsurance();
+    };
+  });
+  document.getElementById('insDiskon').onchange = () => {
+    if (document.getElementById('coInsurance').value !== 'Yes') return;
+    quotationDiscountAmountManualOverride = true;
+    recalcInsurance();
+  };
+  document.getElementById('recalculateDiscountFromInsurers').onclick = () => {
+    quotationDiscountAmountManualOverride = false;
+    recalcInsurance();
+  };
   recalcFromObjectsAndCoverages();
 
   const getTotalInsuranceSharePct = () => {
@@ -10444,49 +13039,51 @@ async function renderTxnRegistrationQuotationView(container) {
               ${allInsurers.map((ins) => `<option value="${ins.id}" ${String(ins.id) === String(c.insurer_id) ? 'selected' : ''} ${otherIns.has(String(ins.id)) ? 'disabled' : ''}>${escapeHtml(ins.name)}</option>`).join('')}
             </select>
           </td>
-          <td class="px-3 py-2"><input type="text" inputmode="decimal" data-cidx="${i}" data-cfield="share_pct" value="${formatEnglishDecimal(c.share_pct)}" class="c-inp form-input text-xs text-right font-mono"></td>
           <td class="px-3 py-2 text-center">${i === 0 ? '<span class="px-2 py-0.5 bg-blue-100 text-blue-800 rounded font-semibold">Leader</span>' : 'Member'}</td>
           <td class="px-3 py-2 text-center"><button type="button" data-cdel="${i}" class="btn-cdel text-red-600">&times;</button></td>
         </tr>
       `;
     }).join('');
     tbody.querySelectorAll('.c-inp').forEach((inp) => {
-      inp.oninput = () => {
-        const idx = Number(inp.dataset.cidx);
-        const fld = inp.dataset.cfield;
-        if (fld === 'share_pct') {
-          quotCoinsRows[idx].share_pct = parseFormattedNumber(inp.value);
-          updateCoinsTotalShareBadge();
-        }
-      };
       inp.onchange = () => {
         const idx = Number(inp.dataset.cidx);
-        const fld = inp.dataset.cfield;
-        quotCoinsRows[idx][fld] = fld === 'share_pct' ? parseFormattedNumber(inp.value) : inp.value;
-        if (fld === 'insurer_id') {
-          const foundIns = allInsurers.find((ins) => String(ins.id) === String(inp.value));
-          quotCoinsRows[idx].insurer_name = foundIns ? foundIns.name : '';
-          renderCoinsRows();
-        } else {
-          updateCoinsTotalShareBadge();
+        const row = quotCoinsRows[idx];
+        if (!row) return;
+        if (String(row.insurer_id || '') !== String(inp.value || '')) {
+          delete row.discount_pct;
+          delete row.brokerage_pct;
+          delete row.agent_commission_pct;
         }
-      };
-      inp.onblur = () => {
-        const idx = Number(inp.dataset.cidx);
-        if (inp.dataset.cfield === 'share_pct') {
-          inp.value = formatEnglishDecimal(quotCoinsRows[idx].share_pct);
-          updateCoinsTotalShareBadge();
-        }
+        row.insurer_id = inp.value;
+        const foundIns = allInsurers.find((ins) => String(ins.id) === String(inp.value));
+        row.insurer_name = foundIns ? foundIns.name : '';
+        renderCoinsRows();
       };
     });
     tbody.querySelectorAll('.btn-cdel').forEach((btn) => {
       btn.onclick = () => { quotCoinsRows.splice(Number(btn.dataset.cdel), 1); renderCoinsRows(); };
     });
     updateCoinsTotalShareBadge();
+    recalcInsurance();
   };
+
+  document.getElementById('coInsurancePremiumPanelsContainer').addEventListener('change', (event) => {
+    const input = event.target;
+    if (!input || input.tagName !== 'INPUT' || !input.dataset.panelField) return;
+    const index = Number(input.dataset.panelIndex);
+    const insurer = quotCoinsRows[index];
+    if (!insurer) return;
+    const field = input.dataset.panelField;
+    if (!['share_pct', 'discount_pct', 'brokerage_pct', 'agent_commission_pct'].includes(field)) return;
+    const value = parseFormattedNumber(input.value);
+    insurer[field] = value;
+    if (field === 'share_pct') updateCoinsTotalShareBadge();
+    recalcInsurance();
+  });
 
   document.getElementById('coInsurance').onchange = (e) => {
     const isMulti = e.target.value === 'Yes';
+    if (!isMulti) quotationDiscountAmountManualOverride = false;
     document.getElementById('multiInsuranceSection').classList.toggle('hidden', !isMulti);
     document.getElementById('singleInsurerCol').classList.toggle('hidden', isMulti);
     document.getElementById('singleShareCol').classList.toggle('hidden', isMulti);
@@ -10494,6 +13091,7 @@ async function renderTxnRegistrationQuotationView(container) {
       quotCoinsRows = [{ insurer_id: '', insurer_name: '', share_pct: 60 }, { insurer_id: '', insurer_name: '', share_pct: 40 }];
       renderCoinsRows();
     }
+    recalcInsurance();
   };
   document.getElementById('addCoinsuranceRow').onclick = () => {
     quotCoinsRows.push({ insurer_id: '', insurer_name: '', share_pct: 0 });
@@ -10610,8 +13208,15 @@ async function renderTxnRegistrationQuotationView(container) {
     }
   };
 
-  const buildQuotationSlipHtml = (overrideStage = null) => {
+  const buildQuotationSlipHtml = (overrideStage = null, sigQrDataUrl = '') => {
+    if (overrideStage && (typeof overrideStage === 'object' || (typeof overrideStage === 'string' && (overrideStage.startsWith('data:image/') || overrideStage.startsWith('assets/'))))) {
+      sigQrDataUrl = overrideStage;
+      overrideStage = null;
+    }
+
     commitActiveVehicleFormToState();
+    recalcFromObjectsAndCoverages();
+    recalcInsurance();
 
     const { stageVal } = getSlipStageState();
     const activeStage = overrideStage || stageVal;
@@ -10633,31 +13238,20 @@ async function renderTxnRegistrationQuotationView(container) {
       ? `${escapeHtml(clientNameRaw)} QQ ${escapeHtml(qqVal)}`
       : escapeHtml(clientNameRaw);
     const activeInsurerFromTab = (() => {
-      if (document.getElementById('coInsurance')?.value !== 'Yes') {
+      const isCoIns = document.getElementById('coInsurance')?.value === 'Yes';
+      if (!isCoIns) {
         const singleOpt = document.getElementById('insCompanySingle')?.selectedOptions?.[0];
         if (singleOpt?.value) {
           const singleName = String(singleOpt.textContent || '').trim();
           if (singleName && singleName !== '-- Select Company --') return singleName;
         }
+        return '';
       }
-      if (typeof quotCoinsRows !== 'undefined' && Array.isArray(quotCoinsRows) && quotCoinsRows.length > 0) {
+      if (Array.isArray(quotCoinsRows) && quotCoinsRows.length > 0) {
         const leader = quotCoinsRows[0] || {};
         const foundLeader = allInsurers.find((ins) => String(ins.id) === String(leader.insurer_id));
         const leaderName = String(foundLeader?.name || leader.insurer_name || '').trim();
         if (leaderName) return leaderName;
-      }
-      const insSelects = Array.from(document.querySelectorAll('#insuranceTableBody select, [data-insurer-select], #quotInsuranceBody select, select[name="insurer_id"], select[id^="insurer"]'));
-      for (const sel of insSelects) {
-        const opt = sel.selectedOptions && sel.selectedOptions[0];
-        if (opt && opt.value) {
-          const txt = String(opt.textContent || '').replace(/^[A-Z0-9-]+\s+—\s+/, '').trim();
-          if (txt && txt !== '-- Select --') return txt;
-        }
-      }
-      if (typeof quotInsurerRows !== 'undefined' && Array.isArray(quotInsurerRows) && quotInsurerRows.length > 0) {
-        const r = quotInsurerRows[0] || {};
-        const nm = String(r.insurance_name || r.insurer_name || r.name || '').trim();
-        if (nm) return nm;
       }
       return '';
     })();
@@ -10679,7 +13273,7 @@ async function renderTxnRegistrationQuotationView(container) {
     const periodText = incDate && expDate
       ? `${formatSlipPeriodDateEn(incDate)}   to  ${formatSlipPeriodDateEn(expDate)}  (12:00  PM local time on the stated dates.)`
       : (incDate ? `${formatSlipPeriodDateEn(incDate)}  (12:00  PM local time on the stated date.)` : 'T.B.A');
-    const poolLoc = document.getElementById('address').value.trim() || 'As Above';
+    const insuredAddress = document.getElementById('address').value.trim() || '-';
     const currCode = document.getElementById('currency').value || 'IDR';
     const cobId = getCurrentCobId();
     const isMotor = isMotorCobSelected(cobId);
@@ -10694,8 +13288,8 @@ async function renderTxnRegistrationQuotationView(container) {
           const inspNotesVal = String(v.inspection_notes || '').trim() || '-';
           if (isMotor) {
             return `
-              <div style="border:1px solid #111827;background:rgba(255,255,255,0.92);margin-bottom:10px;">
-                <div style="background:#f1f5f9;font-weight:bold;padding:4px 8px;border-bottom:1px solid #111827;font-size:12px;">Item#${itemNo} - Detail</div>
+              <div style="border:1px solid #111827;background:transparent;margin-bottom:10px;">
+                <div style="background:transparent;font-weight:bold;padding:4px 8px;border-bottom:1px solid #111827;font-size:12px;">Item#${itemNo} - Detail</div>
                 <table style="width:100%;border-collapse:collapse;font-size:12px;">
                   <tr><td style="width:28%;padding:2px 8px;border-bottom:1px solid #e2e8f0;">Plate No.</td><td style="width:4%;padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.plate_number || '-')}</td></tr>
                   <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Brand</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.brand_name || '-')}</td></tr>
@@ -10711,8 +13305,8 @@ async function renderTxnRegistrationQuotationView(container) {
             `;
           }
           return `
-            <div style="border:1px solid #111827;background:rgba(255,255,255,0.92);margin-bottom:10px;">
-              <div style="background:#f1f5f9;font-weight:bold;padding:4px 8px;border-bottom:1px solid #111827;font-size:12px;">Item#${itemNo} - Detail</div>
+            <div style="border:1px solid #111827;background:transparent;margin-bottom:10px;">
+              <div style="background:transparent;font-weight:bold;padding:4px 8px;border-bottom:1px solid #111827;font-size:12px;">Item#${itemNo} - Detail</div>
               <table style="width:100%;border-collapse:collapse;font-size:12px;">
                 <tr><td style="width:28%;padding:2px 8px;border-bottom:1px solid #e2e8f0;">Insured Interest</td><td style="width:4%;padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">${escapeHtml(v.unit_desc || '-')}</td></tr>
                 <tr><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;">Sum Insured</td><td style="padding:2px 4px;border-bottom:1px solid #e2e8f0;">:</td><td style="padding:2px 8px;border-bottom:1px solid #e2e8f0;font-weight:bold;">${escapeHtml(tsiStr)}</td></tr>
@@ -10724,13 +13318,15 @@ async function renderTxnRegistrationQuotationView(container) {
         }).join('')
       : '';
 
+    const slipRateType = document.getElementById('rateType')?.value || 'Flat';
+    const slipProrateFactor = calculateProrateFactor(incDate, expDate, slipRateType, 365);
     const coverageDetailBlocksHtml = quotObjectRows.map((v, idx) => {
       const itemNo = idx + 1;
       const itemTsi = parseFormattedNumber(v.sum_insured);
       const itemCovs = ensureItemCoverages(v, cobId).filter((c) => c.coverage_opt);
       const rowsHtml = itemCovs.length > 0
         ? itemCovs.map((c) => {
-            const covPrem = (itemTsi * parseFormattedNumber(c.rate)) / 100;
+            const covPrem = ((itemTsi * parseFormattedNumber(c.rate)) / 100) * slipProrateFactor;
             return `
               <tr>
                 <td style="width:52%;padding:3px 8px;border-left:1px solid #111827;border-right:1px solid #111827;border-top:none;border-bottom:none;">${escapeHtml(c.coverage_opt)}</td>
@@ -10747,9 +13343,9 @@ async function renderTxnRegistrationQuotationView(container) {
             </tr>
           `;
       return `
-        <table style="width:100%;border-collapse:collapse;table-layout:fixed;border:1px solid #111827;background:rgba(255,255,255,0.92);margin-bottom:10px;font-size:12px;">
+        <table style="width:100%;border-collapse:collapse;table-layout:fixed;border:1px solid #111827;background:transparent;margin-bottom:10px;font-size:12px;">
           <thead>
-            <tr style="background:#f1f5f9;">
+            <tr style="background:transparent;">
               <th style="width:52%;padding:4px 8px;border:1px solid #111827;text-align:center;font-weight:normal;">Item#${itemNo} - Coverage</th>
               <th colspan="2" style="width:48%;padding:4px 8px;border:1px solid #111827;text-align:center;font-weight:normal;">Premium</th>
             </tr>
@@ -10796,11 +13392,27 @@ async function renderTxnRegistrationQuotationView(container) {
     const brokPctVal = parseFormattedNumber(document.getElementById('insBrokeragePct').value || 0);
     const totalPremiDue = parseFormattedNumber(document.getElementById('insTotalPremi').value || (grossPrem - discAmt + polFee + stampDuty));
 
-    const extLines = formatSlipTextBlock(document.getElementById('wqExtendedCoverage').value);
-    const dedLines = formatSlipTextBlock(document.getElementById('wqDeductible').value);
-    const clauseLines = formatSlipTextBlock(document.getElementById('wqAdditionalClauses').value);
-    const terrLimit = formatSlipTextBlock(document.getElementById('wqTerritorial').value);
-    const exclPerils = formatSlipTextBlock(document.getElementById('wqExcludePerils').value);
+    const tabWordValues = {
+      territorial: document.getElementById('wqTerritorial')?.value || '',
+      exclude_perils: document.getElementById('wqExcludePerils')?.value || '',
+      extended_coverage: document.getElementById('wqExtendedCoverage')?.value || '',
+      deductible: document.getElementById('wqDeductible')?.value || '',
+      additional_clauses: document.getElementById('wqAdditionalClauses')?.value || '',
+    };
+    const resolvedTabWord = resolveSlipWording(tabWordValues, getDefaultQuotationWording());
+    const extLines = formatSlipTextBlock(resolvedTabWord.extended_coverage);
+    const dedLines = formatSlipTextBlock(resolvedTabWord.deductible);
+    const clauseLines = formatSlipTextBlock(resolvedTabWord.additional_clauses);
+    const terrLimit = formatSlipTextBlock(resolvedTabWord.territorial);
+    const exclPerils = formatSlipTextBlock(resolvedTabWord.exclude_perils);
+    const hasExcludePerils = Boolean(String(resolvedTabWord.exclude_perils || '').trim());
+    const excludePerilsRowHtml = hasExcludePerils
+      ? `<tr>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Exclude Perils</td>
+              <td style="padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;vertical-align:top;">${exclPerils}</td>
+            </tr>`
+      : '';
     const slipDate = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
 
 
@@ -10848,6 +13460,11 @@ async function renderTxnRegistrationQuotationView(container) {
               <td style="padding:5px 4px;vertical-align:top;text-align:justify;text-justify:inter-word;"><strong>${insuredDisplayName}</strong> and/or their associated and/or affiliated and/or interrelated and/or subsidiary companies and/or corporations and/or other companies owned / operated / managed / controlled by the aforementioned company (ies) as they now are or may hereinafter be created and/or constituted for their respective rights and interest may appear hereinafter known as the Insured.</td>
             </tr>
             <tr>
+              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Address</td>
+              <td style="padding:5px 2px;vertical-align:top;">:</td>
+              <td style="padding:5px 4px;vertical-align:top;">${escapeHtml(insuredAddress)}</td>
+            </tr>
+            <tr>
               <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Period of Insurance</td>
               <td style="padding:5px 2px;vertical-align:top;">:</td>
               <td style="padding:5px 4px;vertical-align:top;">${escapeHtml(periodText)}</td>
@@ -10859,11 +13476,6 @@ async function renderTxnRegistrationQuotationView(container) {
                 <div style="margin-bottom:6px;">Detail as below:</div>
                 ${interestDetailBlocksHtml}
               </td>
-            </tr>
-            <tr>
-              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Pool Location</td>
-              <td style="padding:5px 2px;vertical-align:top;">:</td>
-              <td style="padding:5px 4px;vertical-align:top;">${escapeHtml(poolLoc)}</td>
             </tr>
             <tr>
               <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Coverage</td>
@@ -10893,11 +13505,7 @@ async function renderTxnRegistrationQuotationView(container) {
               <td style="padding:5px 2px;vertical-align:top;">:</td>
               <td style="padding:5px 4px;vertical-align:top;">${clauseLines}</td>
             </tr>
-            <tr>
-              <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Exclude Perils</td>
-              <td style="padding:5px 2px;vertical-align:top;">:</td>
-              <td style="padding:5px 4px;vertical-align:top;">${exclPerils}</td>
-            </tr>
+            ${excludePerilsRowHtml}
             <tr>
               <td style="padding:5px 4px;font-weight:bold;vertical-align:top;">Premium Rate</td>
               <td style="padding:5px 2px;vertical-align:top;">:</td>
@@ -10915,9 +13523,9 @@ async function renderTxnRegistrationQuotationView(container) {
               <td style="padding:5px 2px;vertical-align:top;">:</td>
               <td style="padding:5px 4px;vertical-align:top;">
                 <div style="margin-bottom:6px;">Premium calculation summarize as below:</div>
-                <table style="width:100%;border-collapse:collapse;table-layout:fixed;border:1px solid #111827;background:rgba(255,255,255,0.92);font-size:12px;">
+                <table style="width:100%;border-collapse:collapse;table-layout:fixed;border:1px solid #111827;background:transparent;font-size:12px;">
                   <thead>
-                    <tr style="background:#f1f5f9;">
+                    <tr style="background:transparent;">
                       <th colspan="3" style="padding:4px 8px;border:1px solid #111827;text-align:left;">Premium Calculation</th>
                     </tr>
                   </thead>
@@ -10975,7 +13583,7 @@ async function renderTxnRegistrationQuotationView(container) {
                 <td style="width:12%;"></td>
                 <td style="width:44%;padding:0;text-align:center;vertical-align:top;">
                   <div style="font-weight:bold;text-decoration:underline;margin-top:4px;">PT Sinergi Adi Utama Insurance Brokers</div>
-                  <div style="height:48px;"></div>
+                  ${buildAuthorizedSignatureQrHtml(sigQrDataUrl)}
                 </td>
               </tr>
               <tr>
@@ -10985,6 +13593,7 @@ async function renderTxnRegistrationQuotationView(container) {
                 <td style="width:12%;"></td>
                 <td style="width:44%;padding:0;text-align:center;vertical-align:top;">
                   <div style="border-top:1px solid #111827;padding-top:4px;">Authorized Signatory</div>
+                  ${buildAuthorizedSecCodeHtml(sigQrDataUrl)}
                 </td>
               </tr>
             </table>
@@ -11014,9 +13623,29 @@ async function renderTxnRegistrationQuotationView(container) {
       }
       box.innerHTML = buildQuotationSlipHtml();
     }
-  };
+  
+    if (box) {
+      const { stageVal } = typeof getSlipStageState === 'function' ? getSlipStageState() : { stageVal: 'INSURER_QUOTATION' };
+      fetchDocumentSignatureBundle({
+        doc_type: stageVal === 'INSURER_PLACING' ? 'PLACING_SLIP' : 'QUOTATION_SLIP',
+        doc_no: document.getElementById('regNo')?.value || '-',
+        policy_no: document.getElementById('policyNo')?.value || '-',
+        party_name: document.getElementById('client')?.selectedOptions?.[0]?.textContent || '-',
+        currency_code: document.getElementById('currency')?.value || 'IDR',
+        total_amount: parseFormattedNumber(document.getElementById('insTotalPremi')?.value || document.getElementById('premium')?.value || 0),
+        doc_year: document.getElementById('quotationYear')?.value || new Date().getFullYear(),
+        version_no: 1,
+      }).then((sigBundle) => {
+        if (!sigBundle) return;
+        const imgEl = box.querySelector('.authorized-sig-qr-img');
+        const codeEl = box.querySelector('.authorized-sig-seccode');
+        if (imgEl && sigBundle.qr_data_url) imgEl.src = sigBundle.qr_data_url;
+        if (codeEl && sigBundle.security_code) codeEl.textContent = `Sec. Code: ${sigBundle.security_code}`;
+      }).catch(() => {});
+    }
+};
 
-  const openPrintWindowForSlip = () => {
+  const openPrintWindowForSlip = async () => {
     const check = validateSlipDispatchAllowed();
     if (!check.allowed) {
       showToast(check.message, 'error');
@@ -11024,18 +13653,68 @@ async function renderTxnRegistrationQuotationView(container) {
       return;
     }
     const { stageVal } = getSlipStageState();
-    const slipHtml = buildQuotationSlipHtml();
     const docTitle = stageVal === 'INSURER_PLACING'
       ? 'Placing Slip - Motor Vehicle Insurance'
       : 'Quotation Slip - Motor Vehicle Insurance';
     const originBase = window.location.origin ? `${window.location.origin}/` : '';
+
+    // Open window synchronously during user click gesture so browser pop-up blocker never blocks preview
     const w = window.open('', '_blank', 'width=920,height=800');
     if (!w) {
       showToast('Pop-up blocked by browser. Use tab "6. Quot. Client" to preview.', 'error');
       return;
     }
+    w.document.write('<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;padding:24px;color:#334155;">Preparing document preview...</body></html>');
+
+    const liveSigBundle = await fetchDocumentSignatureBundle({
+      doc_type: stageVal === 'INSURER_PLACING' ? 'PLACING_SLIP' : 'QUOTATION_SLIP',
+      doc_no: document.getElementById('regNo')?.value || '-',
+      policy_no: document.getElementById('policyNo')?.value || '-',
+      party_name: document.getElementById('client')?.selectedOptions?.[0]?.textContent || '-',
+      currency_code: document.getElementById('currency')?.value || 'IDR',
+      total_amount: parseFormattedNumber(document.getElementById('insTotalPremi')?.value || document.getElementById('premium')?.value || 0),
+      doc_year: document.getElementById('quotationYear')?.value || new Date().getFullYear(),
+      version_no: 1,
+    });
+    const slipHtml = buildQuotationSlipHtml(null, liveSigBundle);
     const lhUrl = `assets/letterhead.png?v=${Date.now()}`;
-    w.document.write(`<!DOCTYPE html><html><head><title>${escapeHtml(docTitle)}</title>${originBase ? `<base href="${originBase}">` : ''}<style>${buildPrintLetterheadPageCss()}</style></head><body><img src="${lhUrl}" alt="" class="print-letterhead-page-bg" /><div class="print-page-header-fixed">${buildPrintHeaderHtml()}</div><div class="print-page-footer-fixed">${buildPrintFooterHtml()}</div><table class="print-page-frame"><thead><tr><td><div class="print-header-space"></div></td></tr></thead><tbody><tr><td>${slipHtml}</td></tr></tbody><tfoot><tr><td><div class="print-footer-space"></div></td></tr></tfoot></table><script>window.onload=function(){window.print();};</script></body></html>`);
+    const headerHtml = buildPrintHeaderHtml();
+    const footerHtml = buildPrintFooterHtml();
+    const liveCobId = typeof getCurrentCobId === 'function'
+      ? getCurrentCobId()
+      : (document.getElementById('cob')?.value || document.getElementById('cobId')?.value || '');
+    const liveCobLookup = Array.isArray(lookups?.lobs)
+      ? lookups.lobs.find((c) => String(c.id) === String(liveCobId))
+      : null;
+    const liveCobName = String(
+      liveCobLookup?.name
+      || document.getElementById('cob')?.selectedOptions?.[0]?.textContent
+      || document.getElementById('cobId')?.selectedOptions?.[0]?.textContent
+      || ''
+    ).trim();
+    const liveClientId = document.getElementById('client')?.value || '';
+    const liveClientLookup = (Array.isArray(allCustomers) ? allCustomers : (lookups?.customers || []))
+      .find((c) => String(c.id) === String(liveClientId));
+    const liveClientName = String(
+      liveClientLookup?.name
+      || document.getElementById('client')?.selectedOptions?.[0]?.textContent
+      || ''
+    ).trim();
+    const liveQqName = String(
+      document.getElementById('clientQq')?.value
+      || document.getElementById('qq')?.value
+      || document.getElementById('clientQQ')?.value
+      || document.querySelector('[name="client_qq"]')?.value
+      || ''
+    ).trim();
+    const autoSaveTitle = buildDocumentSaveFilename(stageVal === 'INSURER_PLACING' ? 'PS' : 'QS', {
+      cob: liveCobName,
+      client: liveClientName,
+      qq: liveQqName,
+      fallback: docTitle,
+    });
+    w.document.open();
+    w.document.write(`<!DOCTYPE html><html><head><title>${escapeHtml(autoSaveTitle)}</title>${originBase ? `<base href="${originBase}">` : ''}<style>${buildPrintLetterheadPageCss()}</style></head><body><img src="${lhUrl}" alt="" class="print-letterhead-page-bg" /><div class="print-page-header-fixed">${headerHtml}</div><div class="print-page-footer-fixed">${footerHtml}</div><table class="print-page-frame"><thead class="print-page-header-spacer-group"><tr><td class="print-page-header-spacer">&nbsp;</td></tr></thead><tbody><tr><td style="padding:0;border:none;vertical-align:top;">${slipHtml}</td></tr></tbody><tfoot class="print-page-footer-spacer-group"><tr><td class="print-page-footer-spacer">&nbsp;</td></tr></tfoot></table><script>window.onload=function(){window.print();};</script></body></html>`);
     w.document.close();
   };
 
@@ -11101,6 +13780,7 @@ async function renderTxnRegistrationQuotationView(container) {
   });
 
   const activateTab = (tabId) => {
+    commitActiveVehicleFormToState();
     document.querySelectorAll('.quot-tab-panel').forEach((p) => p.classList.add('hidden'));
     const target = document.getElementById(tabId);
     if (target) target.classList.remove('hidden');
@@ -11117,7 +13797,19 @@ async function renderTxnRegistrationQuotationView(container) {
     if (activeBtn) {
       activeBtn.className = 'tab-item active px-3.5 py-2 rounded-lg text-xs font-bold bg-blue-700 text-white';
     }
-    if (tabId === 'tab-quotclient') {
+    if (tabId === 'tab-risk') {
+      updateMotorVehicleDetailForm();
+      bindMotorFieldListeners();
+      renderInsuredObjects();
+      renderCoverageBreakdown();
+      recalcFromObjectsAndCoverages();
+    } else if (tabId === 'tab-insurance') {
+      recalcInsurance();
+    } else if (tabId === 'tab-installment') {
+      renderInstallmentRows();
+    } else if (tabId === 'tab-attachment') {
+      renderAttachmentsList();
+    } else if (tabId === 'tab-quotclient') {
       renderSlipPreviewFresh();
     }
   };
@@ -11145,6 +13837,15 @@ async function renderTxnRegistrationQuotationView(container) {
           insurer_id: c.insurer_id,
           insurer_name: found ? found.name : (c.insurer_name || ''),
           share_pct: parseFormattedNumber(c.share_pct),
+          discount_pct: c.discount_pct === undefined || c.discount_pct === null
+            ? parseFormattedNumber(document.getElementById('insDiskonPct').value)
+            : parseFormattedNumber(c.discount_pct),
+          brokerage_pct: c.brokerage_pct === undefined || c.brokerage_pct === null
+            ? parseFormattedNumber(document.getElementById('insBrokeragePct').value)
+            : parseFormattedNumber(c.brokerage_pct),
+          agent_commission_pct: c.agent_commission_pct === undefined || c.agent_commission_pct === null
+            ? parseFormattedNumber(document.getElementById('insAcqCostPct')?.value || 0)
+            : parseFormattedNumber(c.agent_commission_pct),
         };
       });
     }
@@ -11158,6 +13859,16 @@ async function renderTxnRegistrationQuotationView(container) {
   };
 
   const submitQuotationForm = async (forceStatus = null) => {
+    if (document.getElementById('coInsurance').value === 'Yes' && quotationDiscountAmountManualOverride) {
+      const manualDiscount = parseFormattedNumber(document.getElementById('insDiskon').value);
+      const grossPremium = parseFormattedNumber(document.getElementById('insPremi').value);
+      if (manualDiscount < 0 || manualDiscount > grossPremium) {
+        activateTab('tab-insurance');
+        document.getElementById('insDiskon').focus();
+        showToast('Manual Discount Amount must be between 0 and Gross Premium.', 'error');
+        return;
+      }
+    }
     const totalSharePct = getTotalInsuranceSharePct();
     if (Math.abs(totalSharePct - 100) >= 0.001) {
       activateTab('tab-insurance');
@@ -11234,6 +13945,36 @@ async function renderTxnRegistrationQuotationView(container) {
       amount: parseFormattedNumber(r.amount),
     }));
 
+    const isCoInsurance = document.getElementById('coInsurance').value === 'Yes';
+    const normalizedInsurers = buildNormalizedInsurersPayload();
+    const currentPremiumCalculation = calculateCoInsurancePanelsV2240({
+      is_co_insurance: isCoInsurance,
+      gross_premium: parseFormattedNumber(document.getElementById('insPremi').value),
+      policy_fee: parseFormattedNumber(document.getElementById('insBiayaPolis').value),
+      stamp_duty: parseFormattedNumber(document.getElementById('insMaterai').value),
+      discount_pct: parseFormattedNumber(document.getElementById('insDiskonPct').value),
+      brokerage_pct: parseFormattedNumber(document.getElementById('insBrokeragePct').value),
+      agent_commission_pct: parseFormattedNumber(document.getElementById('insAcqCostPct')?.value || 0),
+      agent_commission_amount: parseFormattedNumber(document.getElementById('insAcqCostAmt')?.value || 0),
+      wht_pct: parseFormattedNumber(document.getElementById('insPphPct').value),
+      vat_pct: parseFormattedNumber(document.getElementById('insPpnPct').value),
+    }, normalizedInsurers);
+    const aggregateGross = currentPremiumCalculation.dnSummary.gross_premium;
+    const aggregateDiscount = isCoInsurance && quotationDiscountAmountManualOverride
+      ? parseFormattedNumber(document.getElementById('insDiskon').value)
+      : currentPremiumCalculation.dnSummary.discount_amount;
+    const aggregateBrokerage = currentPremiumCalculation.dnSummary.brokerage_amount;
+    const aggregateAgentCommission = currentPremiumCalculation.dnSummary.agent_commission_amount;
+    const aggregateDiscountPct = isCoInsurance && aggregateGross > 0
+      ? aggregateDiscount / aggregateGross * 100
+      : parseFormattedNumber(document.getElementById('insDiskonPct').value);
+    const aggregateBrokeragePct = isCoInsurance && aggregateGross > aggregateDiscount
+      ? aggregateBrokerage / (aggregateGross - aggregateDiscount) * 100
+      : parseFormattedNumber(document.getElementById('insBrokeragePct').value);
+    const aggregateAgentCommissionPct = isCoInsurance && aggregateBrokerage > 0
+      ? aggregateAgentCommission / aggregateBrokerage * 100
+      : parseFormattedNumber(document.getElementById('insAcqCostPct')?.value || 0);
+
     const editId = document.getElementById('quotationId').value;
     const payload = {
       reg_no: document.getElementById('regNo').value,
@@ -11269,16 +14010,37 @@ async function renderTxnRegistrationQuotationView(container) {
       coverage_breakdown: flattenedCoverages,
       installments: normalizedInstallments,
       co_insurance: document.getElementById('coInsurance').value,
-      insurers: buildNormalizedInsurersPayload(),
+      insurers: normalizedInsurers,
       premium_details: {
         gross_premium: parseFormattedNumber(document.getElementById('insPremi').value),
         policy_fee: parseFormattedNumber(document.getElementById('insBiayaPolis').value),
         stamp_duty: parseFormattedNumber(document.getElementById('insMaterai').value),
         total_premi: parseFormattedNumber(document.getElementById('insTotalPremi').value),
-        discount_pct: parseFormattedNumber(document.getElementById('insDiskonPct').value),
-        brokerage_pct: parseFormattedNumber(document.getElementById('insBrokeragePct').value),
+        discount_amount: aggregateDiscount,
+        discount_amount_override: isCoInsurance && quotationDiscountAmountManualOverride ? 1 : 0,
+        discount_pct: aggregateDiscountPct,
+        brokerage_pct: aggregateBrokeragePct,
         pph_pct: parseFormattedNumber(document.getElementById('insPphPct').value),
         ppn_pct: parseFormattedNumber(document.getElementById('insPpnPct').value),
+        agent_commission_pct: aggregateAgentCommissionPct,
+        agent_commission_amount: isCoInsurance
+          ? aggregateAgentCommission
+          : parseFormattedNumber(document.getElementById('insAcqCostAmt')?.value || 0),
+        acquisition_cost_pct: aggregateAgentCommissionPct,
+        acquisition_cost_amount: isCoInsurance
+          ? aggregateAgentCommission
+          : parseFormattedNumber(document.getElementById('insAcqCostAmt')?.value || 0),
+        acquisition_cost_is_override: !isCoInsurance && ((
+          document.getElementById('insAcqCostPct')?.value?.trim() ||
+          document.getElementById('insAcqCostAmt')?.dataset.manual === 'true'
+        )) ? 1 : 0,
+        manual_acquisition_cost_pct: aggregateAgentCommissionPct,
+        manual_acquisition_cost_amount: isCoInsurance
+          ? aggregateAgentCommission
+          : parseFormattedNumber(document.getElementById('insAcqCostAmt')?.value || 0),
+        agent_commission: isCoInsurance
+          ? aggregateAgentCommission
+          : parseFormattedNumber(document.getElementById('insAcqCostAmt')?.value || 0),
       },
       wording_clauses: {
         insurer_approval: document.getElementById('insurerApproval')?.value || '',
@@ -11295,30 +14057,66 @@ async function renderTxnRegistrationQuotationView(container) {
     try {
       let closedRegNo = null;
       let closedBillingNotes = null;
+      let createdRecordForInsurerSlip = null;
+      const clientOptSaved = document.getElementById('client')?.selectedOptions?.[0];
+      const clientNameSaved = clientOptSaved && clientOptSaved.value
+        ? clientOptSaved.textContent.replace(/^CUS-\d+\s+—\s+/, '')
+        : '';
+      const cobNameSaved = document.getElementById('cobName')?.value || '';
+      const cobCodeSaved = document.getElementById('cob')?.selectedOptions?.[0]?.dataset?.code || '';
+
       if (editId) {
         const res = await apiRequest(`/master/quotation-records/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
         const bn = res.data?.billing_notes;
-        if (bn?.DEBIT_NOTE && bn?.CREDIT_NOTE) {
+        const cnNumbers = (bn?.CREDIT_NOTES || (bn?.CREDIT_NOTE ? [bn.CREDIT_NOTE] : [])).map((cn) => cn.note_number).join(', ');
+        if (bn?.DEBIT_NOTE && cnNumbers) {
           closedRegNo = res.data?.reg_no || payload.reg_no;
           closedBillingNotes = bn;
-          showToast(`Quotation closed as production. Issued DN: ${bn.DEBIT_NOTE.note_number} & CN: ${bn.CREDIT_NOTE.note_number}.`);
+          showToast(`Quotation closed as production. Issued DN: ${bn.DEBIT_NOTE.note_number} & CN: ${cnNumbers}.`);
         } else {
           showToast('Quotation updated successfully.');
         }
       } else {
         const res = await apiRequest('/master/quotation-records', { method: 'POST', body: JSON.stringify(payload) });
         const bn = res.data?.billing_notes;
-        if (bn?.DEBIT_NOTE && bn?.CREDIT_NOTE) {
+        const cnNumbers = (bn?.CREDIT_NOTES || (bn?.CREDIT_NOTE ? [bn.CREDIT_NOTE] : [])).map((cn) => cn.note_number).join(', ');
+        if (bn?.DEBIT_NOTE && cnNumbers) {
           closedRegNo = res.data?.reg_no || payload.reg_no;
           closedBillingNotes = bn;
-          showToast(`Quotation closed (${res.data.reg_no}). Issued DN: ${bn.DEBIT_NOTE.note_number} & CN: ${bn.CREDIT_NOTE.note_number}.`);
+          showToast(`Quotation closed (${res.data.reg_no}). Issued DN: ${bn.DEBIT_NOTE.note_number} & CN: ${cnNumbers}.`);
         } else {
           showToast(`Quotation saved successfully (${res.data.reg_no}).`);
+          createdRecordForInsurerSlip = {
+            ...(res.data || {}),
+            reg_no: res.data?.reg_no || payload.reg_no,
+            cob_code: res.data?.cob_code || cobCodeSaved,
+            cob_name: res.data?.cob_name || cobNameSaved,
+            client_name: res.data?.client_name || clientNameSaved,
+            client_qq: payload.client_qq,
+            address: payload.address,
+            currency_code: payload.currency,
+            inception_date: payload.periode,
+            expiry_date: payload.conversion_to,
+            effective_date: payload.effective_date,
+            rate_pct: payload.rate,
+            rate_type: payload.rate_type,
+            tsi_amount: payload.tsi_num,
+            premium_amount: payload.premium_num,
+            risk_type: payload.risk_type,
+            vehicle_breakdown: payload.vehicle_breakdown,
+            coverage_breakdown: payload.coverage_breakdown,
+            insurers: payload.insurers,
+            premium_details: payload.premium_details,
+            wording_clauses: payload.wording_clauses,
+          };
         }
       }
+      resetAllQuotationDraftState();
       await renderTxnRegistrationQuotationView(container);
       if (closedBillingNotes) {
         openClosingPrintModal(closedRegNo, closedBillingNotes);
+      } else if (createdRecordForInsurerSlip) {
+        openSavedQuotationInsurerSlipModal(createdRecordForInsurerSlip);
       }
     } catch (err) {
       showToast(`[${err.code}] ${err.message}`, 'error');
@@ -11337,6 +14135,11 @@ async function renderTxnRegistrationQuotationView(container) {
   document.getElementById('btnDeleteQuotationAction').onclick = async () => {
     const editId = document.getElementById('quotationId').value;
     if (!editId) { showToast('Please select a quotation from the list first.', 'error'); return; }
+    const currentStatus = document.getElementById('status')?.value || '';
+    if (isReOpenQuotationStatus(currentStatus)) {
+      showToast('Quotation with status Re Open cannot be deleted.', 'error');
+      return;
+    }
     try {
       await apiRequest(`/master/quotation-records/${editId}/soft-delete`, { method: 'PATCH' });
       showToast('Quotation soft-deleted successfully.');
@@ -11347,6 +14150,11 @@ async function renderTxnRegistrationQuotationView(container) {
   };
 
   const loadQuotationRecordIntoForm = (item, openSlipAfter = false) => {
+    if (isClosedQuotationLocked(item)) {
+      showToast('Quotation berstatus Closed bersifat Read-Only. Gunakan menu Transactions — Rollback terlebih dahulu untuk mengubah data.', 'error');
+      openQuotationFormHistoryModal(item);
+      return;
+    }
     expiryManual = true;
     wpcClientManual = true;
     wpcInsManual = true;
@@ -11384,7 +14192,7 @@ async function renderTxnRegistrationQuotationView(container) {
     document.getElementById('status').value = item.status || 'Not Closed';
     document.getElementById('premium').value = formatEnglishDecimal(item.premium_amount || 0);
     document.getElementById('tsi').value = formatEnglishDecimal(item.tsi_amount || 0);
-    document.getElementById('rateType').value = item.rate_type || 'Flat';
+    document.getElementById('rateType').value = String(item.rate_type || '').toLowerCase() === 'prorate' ? 'Prorate' : 'Flat';
     document.getElementById('endorsNota').value = item.endors_nota || '';
     document.getElementById('wpcInsurance').value = item.wpc_insurance ? String(item.wpc_insurance).slice(0, 10) : defaultWpcInsIso;
 
@@ -11401,6 +14209,10 @@ async function renderTxnRegistrationQuotationView(container) {
           coverages: itemSpecificCovs.length > 0 ? itemSpecificCovs : makeDefaultCoverageRowForCob(item.cob_id),
         };
       });
+    } else {
+      const freshObj = createFreshQuotationObjectRow();
+      freshObj.coverages = makeDefaultCoverageRowForCob(item.cob_id);
+      quotObjectRows = [freshObj];
     }
 
     activeVehicleIdx = 0;
@@ -11415,8 +14227,12 @@ async function renderTxnRegistrationQuotationView(container) {
         due_date: r.due_date || '',
         amount: parseFormattedNumber(r.amount),
       }));
-      renderInstallmentRows();
+    } else {
+      quotInstallmentRows = [{ label: 'Installment 100% premium', due_date: '', amount: Number(item.premium_amount || 0) }];
     }
+    renderInstallmentRows();
+    quotAttachments = Array.isArray(item.attachments) ? item.attachments.map((a) => ({ ...a })) : [];
+    renderAttachmentsList();
 
     document.getElementById('coInsurance').value = item.co_insurance || 'No';
     if (item.co_insurance === 'Yes' && Array.isArray(item.insurers)) {
@@ -11426,6 +14242,9 @@ async function renderTxnRegistrationQuotationView(container) {
           insurer_id: ins.insurer_id || '',
           insurer_name: foundIns ? foundIns.name : (ins.insurer_name || ''),
           share_pct: parseFormattedNumber(ins.share_pct),
+          discount_pct: ins.discount_pct === undefined || ins.discount_pct === null ? undefined : parseFormattedNumber(ins.discount_pct),
+          brokerage_pct: ins.brokerage_pct === undefined || ins.brokerage_pct === null ? undefined : parseFormattedNumber(ins.brokerage_pct),
+          agent_commission_pct: ins.agent_commission_pct === undefined || ins.agent_commission_pct === null ? undefined : parseFormattedNumber(ins.agent_commission_pct),
         };
       });
       document.getElementById('multiInsuranceSection').classList.remove('hidden');
@@ -11433,6 +14252,7 @@ async function renderTxnRegistrationQuotationView(container) {
       document.getElementById('singleShareCol').classList.add('hidden');
       renderCoinsRows();
     } else {
+      quotCoinsRows = [];
       document.getElementById('multiInsuranceSection').classList.add('hidden');
       document.getElementById('singleInsurerCol').classList.remove('hidden');
       document.getElementById('singleShareCol').classList.remove('hidden');
@@ -11454,9 +14274,22 @@ async function renderTxnRegistrationQuotationView(container) {
     document.getElementById('insBiayaPolis').value = formatEnglishDecimal(pd.policy_fee ?? 50000);
     document.getElementById('insMaterai').value = formatEnglishDecimal(pd.stamp_duty ?? 10000);
     document.getElementById('insDiskonPct').value = formatEnglishDecimal(pd.discount_pct ?? 0);
+    quotationDiscountAmountManualOverride = document.getElementById('coInsurance').value === 'Yes'
+      && Number(pd.discount_amount_override || 0) === 1;
+    if (quotationDiscountAmountManualOverride) {
+      document.getElementById('insDiskon').value = formatEnglishDecimal(pd.discount_amount ?? 0);
+    }
     document.getElementById('insBrokeragePct').value = formatEnglishDecimal(pd.brokerage_pct ?? 15);
     document.getElementById('insPphPct').value = formatEnglishDecimal(pd.pph_pct ?? 2);
     document.getElementById('insPpnPct').value = formatEnglishDecimal(pd.ppn_pct ?? 2.2);
+    if (document.getElementById('insAcqCostPct')) {
+      document.getElementById('insAcqCostPct').value = formatEnglishDecimal(pd.agent_commission_pct ?? pd.acquisition_cost_pct ?? item.acquisition_cost_pct ?? 0);
+    }
+    if (document.getElementById('insAcqCostAmt')) {
+      const acqAmount = pd.agent_commission_amount ?? pd.acquisition_cost_amount ?? pd.agent_commission ?? item.acquisition_cost_amount ?? 0;
+      document.getElementById('insAcqCostAmt').value = formatEnglishDecimal(acqAmount);
+      document.getElementById('insAcqCostAmt').dataset.manual = String(Number(acqAmount) > 0 || Number(pd.acquisition_cost_is_override ?? item.acquisition_cost_is_override ?? 0) > 0);
+    }
     recalcInsurance();
 
     const wc = item.wording_clauses || {};
@@ -11471,11 +14304,12 @@ async function renderTxnRegistrationQuotationView(container) {
       }
     }
     updateSlipWorkflowBanner();
-    if (wc.territorial) document.getElementById('wqTerritorial').value = wc.territorial;
-    if (wc.exclude_perils) document.getElementById('wqExcludePerils').value = wc.exclude_perils;
-    if (wc.extended_coverage) document.getElementById('wqExtendedCoverage').value = wc.extended_coverage;
-    if (wc.deductible) document.getElementById('wqDeductible').value = wc.deductible;
-    if (wc.additional_clauses) document.getElementById('wqAdditionalClauses').value = wc.additional_clauses;
+    const loadedWording = resolveSlipWording(wc, defaultWordingValues);
+    document.getElementById('wqTerritorial').value = loadedWording.territorial;
+    document.getElementById('wqExcludePerils').value = loadedWording.exclude_perils;
+    document.getElementById('wqExtendedCoverage').value = loadedWording.extended_coverage;
+    document.getElementById('wqDeductible').value = loadedWording.deductible;
+    document.getElementById('wqAdditionalClauses').value = loadedWording.additional_clauses;
 
     document.getElementById('userEntry').value = item.user_entry_name || '-';
     document.getElementById('userUpdate').value = item.user_update_name || '-';
@@ -11495,21 +14329,30 @@ async function renderTxnRegistrationQuotationView(container) {
     } else {
       document.getElementById('quotationForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-  };
+  
+    const isReOpenItem = isReOpenQuotationStatus(item);
+    const isFullyClosedItem = !isReOpenItem && item.closing_status === 'Closed' && item.status === 'Closed';
+    setQuotationFormReadOnlyMode(isFullyClosedItem);
+    syncReOpenDeleteGuardUi(item.status || '');
+    if (isReOpenItem) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (typeof activateTab === 'function') activateTab('tab-risk');
+    }
+};
 
   const fetchLatestRecordAndLoad = async (quotId, openSlipAfter) => {
+    const cachedItem = quotMgmtRowsCache.find((x) => String(x.id) === String(quotId));
     try {
       const res = await apiRequest(`/master/quotation-records?page=1&limit=100&_ts=${Date.now()}`, { cache: 'no-store' });
       const freshRows = res.data || [];
-      quotMgmtRowsCache = freshRows;
       const freshItem = freshRows.find((x) => String(x.id) === String(quotId));
       if (freshItem) {
+        quotMgmtRowsCache = freshRows;
         loadQuotationRecordIntoForm(freshItem, openSlipAfter);
         return;
       }
     } catch {}
-    const cached = quotMgmtRowsCache.find((x) => String(x.id) === String(quotId));
-    if (cached) loadQuotationRecordIntoForm(cached, openSlipAfter);
+    if (cachedItem) loadQuotationRecordIntoForm(cachedItem, openSlipAfter);
   };
 
   if (pendingQuotationEditId) {
@@ -11600,12 +14443,79 @@ async function renderTxnRegistrationQuotationView(container) {
     };
   });
 
+  document.querySelectorAll('.btn-edit-endorsement').forEach((btn) => {
+    btn.onclick = () => {
+      const registration = rows.find((row) => String(row.id) === String(btn.dataset.editEndorsement));
+      if (!registration) return;
+      const details = registration.endorsement_details || {};
+      const snap = details.policy_snapshot || {};
+      const eType = String(registration.endorsement_type || '').toUpperCase();
+      const fType = String(registration.endorsement_financial_type || '').toUpperCase();
+      const mode = fType === 'CANCELLATION' ? 'CANCELLATION' : (eType === 'NON_FINANCIAL' ? 'NON_FINANCIAL' : 'FINANCIAL');
+      const policyForEdit = {
+        id: registration.policy_id || snap.policy_id || snap.id || null,
+        policy_number: registration.policy_no || snap.policy_number || '',
+        customer_name: details.insured_name || registration.client_name || '',
+        client_qq: details.client_qq || registration.client_qq || '',
+        customer_address: details.correspondence_address || registration.address || '',
+        cob_name: details.cob_name || registration.cob_name || '',
+        sub_cob_name: details.sub_cob_name || registration.sub_cob_name || '',
+        inception_date: registration.inception_date_iso || registration.inception_date || snap.inception_date || '',
+        expiry_date: registration.expiry_date_iso || registration.expiry_date || snap.expiry_date || '',
+        sum_insured: snap.sum_insured ?? registration.tsi_amount ?? 0,
+        gross_premium: snap.gross_premium ?? registration.premium_details?.gross_premium ?? registration.premium_amount ?? 0,
+        rate_pct: details.rate_pct ?? registration.rate_pct ?? 0,
+        currency_code: registration.currency_code || 'IDR',
+        insurers: registration.insurers || snap.insurers || [],
+        premium_details: {
+          discount_pct: details.discount_pct ?? registration.premium_details?.discount_pct ?? 0,
+          policy_fee: details.policy_fee ?? registration.premium_details?.policy_fee ?? 0,
+          stamp_duty: details.stamp_duty ?? registration.premium_details?.stamp_duty ?? 0,
+        },
+      };
+      openEndorsementModalV2250(policyForEdit, mode, () => renderTxnRegistrationQuotationView(container), registration);
+    };
+  });
+
+  document.querySelectorAll('.btn-print-endorsement').forEach((btn) => {
+    btn.onclick = () => {
+      const registration = rows.find((row) => String(row.id) === String(btn.dataset.printEndorsement));
+      if (registration) printRegisteredEndorsementV2250(registration);
+    };
+  });
+
+  document.querySelectorAll('.btn-del-endorsement').forEach((btn) => {
+    btn.onclick = () => {
+      const registration = rows.find((row) => String(row.id) === String(btn.dataset.delEndorsement));
+      const label = registration?.endorsement_number || registration?.reg_no || '';
+      openDeleteQuotationReasonModal(btn.dataset.delEndorsement, label, async () => {
+        await renderTxnRegistrationQuotationView(container);
+      });
+    };
+  });
+
+  document.querySelectorAll('.btn-close-endorsement').forEach((btn) => {
+    btn.onclick = async () => {
+      const registration = rows.find((row) => String(row.endorsement_id) === String(btn.dataset.closeEndorsement));
+      const endorsementNo = registration?.endorsement_number || 'this endorsement';
+      if (!window.confirm(`Confirm the insurer has returned ${endorsementNo}? Closing will apply its policy and financial changes.`)) return;
+      try {
+        await apiRequest(`/underwriting/endorsements/${btn.dataset.closeEndorsement}/close`, { method: 'POST' });
+        showToast(`Endorsement ${endorsementNo} closed successfully.`);
+        await renderTxnRegistrationQuotationView(container);
+      } catch (err) {
+        showToast(`[${err.code || 'ERROR'}] ${err.message || 'Endorsement could not be closed.'}`, 'error');
+      }
+    };
+  });
+
   document.querySelectorAll('.btn-del-quot').forEach((btn) => {
     btn.onclick = async () => {
       try {
-        await apiRequest(`/master/quotation-records/${btn.dataset.delQuot}/soft-delete`, { method: 'PATCH' });
-        showToast('Quotation soft-deleted successfully.');
+        const delRec = rows.find((r) => String(r.id) === String(btn.dataset.delQuot));
+      openDeleteQuotationReasonModal(btn.dataset.delQuot, delRec?.reg_no || '', async () => {
         await renderTxnRegistrationQuotationView(container);
+      });
       } catch (err) {
         showToast(`[${err.code}] ${err.message}`, 'error');
       }
@@ -11626,27 +14536,7 @@ async function renderTxnRegistrationQuotationView(container) {
 
   const resetQuotationStateAndView = () => {
     installmentManualEdited = false;
-    quotInstallmentRows = [{ label: 'Installment 100% premium', due_date: '', amount: 0 }];
-    quotObjectRows = [{
-      object_key: '',
-      unit_desc: '',
-      qty: 1,
-      sum_insured: '',
-      plate_number: '',
-      chassis_number: '',
-      engine_number: '',
-      manufacture_year: '',
-      brand_name: '',
-      model_name: '',
-      type_name: '',
-      series_name: '',
-      sub_series_name: '',
-      color: '',
-      usage_type: 'COMMERCIAL',
-      region_code: 'REGION_2',
-      inspection_notes: '',
-      coverages: [],
-    }];
+    resetAllQuotationDraftState();
     renderTxnRegistrationQuotationView(container);
   };
 
@@ -11671,6 +14561,551 @@ async function renderTxnRegistrationQuotationView(container) {
   };
 }
 
+// ==================== UNIFORM TXN FILTER & TOOLBAR HELPERS (v2.09) ====================
+let txnQueryYearFilter = '';
+let txnQueryMarketingFilter = '';
+let txnQueryAgentFilter = '';
+let txnQueryTypeFilter = '';
+let txnQueryPageV209 = 1;
+
+let txnClosedQueryYearFilter = '';
+let txnClosedQueryMarketingFilter = '';
+let txnClosedQueryAgentFilter = '';
+let txnClosedQueryTypeFilter = '';
+let txnClosedQueryPageV209 = 1;
+
+let quotMgmtYear = '';
+let quotMgmtMarketing = '';
+let quotMgmtAgent = '';
+let quotMgmtType = '';
+
+let renewalSubmitSearchV209 = '';
+let renewalSubmitYearFilter = '';
+let renewalSubmitMarketingFilter = '';
+let renewalSubmitAgentFilter = '';
+let renewalSubmitTypeFilter = '';
+
+let renewalSchedSearchV209 = '';
+let renewalSchedYearFilter = '';
+let renewalSchedMarketingFilter = '';
+let renewalSchedAgentFilter = '';
+let renewalSchedTypeFilter = '';
+
+let closedTableSearch = '';
+let closedTableYearFilter = '';
+let closedTableMarketingFilter = '';
+let closedTableAgentFilter = '';
+let closedTableTypeFilter = '';
+
+let deletedTableSearch = '';
+let deletedTableYearFilter = '';
+let deletedTableMarketingFilter = '';
+let deletedTableAgentFilter = '';
+let deletedTableTypeFilter = '';
+
+function classifyTxnBusinessType(rec) {
+  if (!rec) return 'New Business';
+  if (rec.transaction_type === 'ENDORSEMENT') return 'Endorsement';
+  const endorsVal = String(rec.endors || '').trim().toUpperCase();
+  const hasRenId = rec.renewal_source_id !== null && rec.renewal_source_id !== undefined && String(rec.renewal_source_id).trim() !== '';
+  const hasRenReg = String(rec.renewal_source_reg_no || '').trim() !== '';
+  if (endorsVal === 'RENEWAL' || hasRenId || hasRenReg || Boolean(rec.is_renewal)) {
+    return 'Renewal';
+  }
+  return 'New Business';
+}
+
+function extractTxnFilterOptions(records = [], customersMaster = []) {
+  const custById = new Map();
+  (Array.isArray(customersMaster) ? customersMaster : []).forEach((c) => {
+    if (c && c.id !== undefined && c.id !== null) custById.set(String(c.id), c);
+  });
+  const years = new Set();
+  const marketings = new Set();
+  const agents = new Set();
+
+  (Array.isArray(records) ? records : []).forEach((r) => {
+    const dateValue = r.transaction_type === 'ENDORSEMENT'
+      ? r.effective_date || r.inception_date || r.created_at
+      : r.inception_date || r.effective_date || r.created_at;
+    const y = String(dateValue || '').slice(0, 4);
+    if (/^\d{4}$/.test(y)) years.add(y);
+    const m = String(r.marketing_name || custById.get(String(r.marketing_id))?.name || '').trim();
+    if (m) marketings.add(m);
+    const a = String(r.agent_name || custById.get(String(r.agent_id))?.name || '').trim();
+    if (a) agents.add(a);
+  });
+
+  // Also include master marketing & agent lists so dropdowns are always populated
+  (Array.isArray(customersMaster) ? customersMaster : []).forEach((c) => {
+    if (c?.category === 'marketing' && c.name) marketings.add(String(c.name).trim());
+    if (c?.category === 'agent' && c.name) agents.add(String(c.name).trim());
+  });
+
+  return {
+    years: Array.from(years).sort((a, b) => Number(b) - Number(a)),
+    marketings: Array.from(marketings).sort(),
+    agents: Array.from(agents).sort(),
+  };
+}
+
+function filterTxnRecordsUniform(records = [], customersMaster = [], filters = {}) {
+  const { search = '', year = '', marketing = '', agent = '', type = '' } = filters;
+  const custById = new Map();
+  (Array.isArray(customersMaster) ? customersMaster : []).forEach((c) => {
+    if (c && c.id !== undefined && c.id !== null) custById.set(String(c.id), c);
+  });
+  const qNorm = String(search || '').trim().toLowerCase();
+
+  return (Array.isArray(records) ? records : []).filter((r) => {
+    const dateValue = r.transaction_type === 'ENDORSEMENT'
+      ? r.effective_date || r.inception_date || r.created_at
+      : r.inception_date || r.effective_date || r.created_at;
+    const recYear = String(dateValue || '').slice(0, 4);
+    const mktName = String(r.marketing_name || custById.get(String(r.marketing_id))?.name || '').trim();
+    const agtName = String(r.agent_name || custById.get(String(r.agent_id))?.name || '').trim();
+    const bizType = classifyTxnBusinessType(r);
+
+    if (year && recYear !== String(year)) return false;
+    if (marketing && mktName !== String(marketing)) return false;
+    if (agent && agtName !== String(agent)) return false;
+    if (type && bizType !== String(type)) return false;
+
+    if (qNorm) {
+      const hay = [
+        r.reg_no, r.policy_no, r.policy_number, r.client_name, r.customer_name,
+        r.client_qq, r.cob_name, r.cob_code, r.lob_name, r.lob_code,
+        r.status, r.delete_reason, mktName, agtName, bizType,
+      ].map((v) => String(v || '')).join(' ').toLowerCase();
+      if (!hay.includes(qNorm)) return false;
+    }
+    return true;
+  });
+}
+
+function buildUniformTxnToolbarHtml(cfg) {
+  const {
+    toolbarId = '',
+    searchId,
+    clearId,
+    searchVal = '',
+    searchPlaceholder = 'Search Reg No, Policy No., Client, QQ, COB...',
+    yearId,
+    yearVal = '',
+    yearOptions = [],
+    marketingId,
+    marketingVal = '',
+    marketingOptions = [],
+    agentId,
+    agentVal = '',
+    agentOptions = [],
+    typeId,
+    typeVal = '',
+    extraRightHtml = '',
+  } = cfg;
+
+  return `
+      <div ${toolbarId ? `id="${toolbarId}"` : ''} class="txn-uniform-toolbar px-6 py-4 border-b bg-slate-50/70 flex flex-col gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="relative w-full sm:w-80">
+            <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+            <input type="text" id="${searchId}" value="${escapeHtml(searchVal)}" class="form-input pl-8 pr-8 py-1.5 text-xs w-full" placeholder="${escapeHtml(searchPlaceholder)}" />
+            <button type="button" id="${clearId}" class="${searchVal ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs" title="Clear search">&times;</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            ${extraRightHtml}
+            <select id="${yearId}" class="form-input py-1.5 text-xs w-28" aria-label="Filter by Year">
+              <option value="">All Years</option>
+              ${yearOptions.map((y) => `<option value="${y}" ${String(yearVal) === String(y) ? 'selected' : ''}>${y}</option>`).join('')}
+            </select>
+            <select id="${marketingId}" class="form-input py-1.5 text-xs w-40" aria-label="Filter by Marketing">
+              <option value="">All Marketing</option>
+              ${marketingOptions.map((m) => `<option value="${escapeHtml(m)}" ${marketingVal === m ? 'selected' : ''}>${escapeHtml(m)}</option>`).join('')}
+            </select>
+            <select id="${agentId}" class="form-input py-1.5 text-xs w-40" aria-label="Filter by Agent">
+              <option value="">All Agents</option>
+              ${agentOptions.map((a) => `<option value="${escapeHtml(a)}" ${agentVal === a ? 'selected' : ''}>${escapeHtml(a)}</option>`).join('')}
+            </select>
+            <select id="${typeId}" class="form-input py-1.5 text-xs w-36" aria-label="Filter by Type">
+              <option value="">All Types</option>
+              <option value="New Business" ${typeVal === 'New Business' ? 'selected' : ''}>New Business</option>
+              <option value="Renewal" ${typeVal === 'Renewal' ? 'selected' : ''}>Renewal</option>
+              <option value="Endorsement" ${typeVal === 'Endorsement' ? 'selected' : ''}>Endorsement</option>
+            </select>
+          </div>
+        </div>
+      </div>`;
+}
+
+function wireQueriesTableUniformFilters(cfg) {
+  const {
+    tableId, rowSelector, noMatchId, paginationId,
+    yearId, marketingId, agentId, typeId,
+    searchId, statusId, pageSize = 10,
+  } = cfg;
+  const tbl = document.getElementById(tableId);
+  if (!tbl) return;
+  const rows = Array.from(tbl.querySelectorAll(rowSelector));
+  const noMatchRow = document.getElementById(noMatchId);
+  const pagEl = document.getElementById(paginationId);
+  let curPage = 1;
+
+  const applyAll = () => {
+    const q = String(document.getElementById(searchId)?.value || '').trim().toLowerCase();
+    const st = statusId ? String(document.getElementById(statusId)?.value || '').trim().toLowerCase() : '';
+    const yr = String(document.getElementById(yearId)?.value || '').trim();
+    const mkt = String(document.getElementById(marketingId)?.value || '').trim().toLowerCase();
+    const agt = String(document.getElementById(agentId)?.value || '').trim().toLowerCase();
+    const typ = String(document.getElementById(typeId)?.value || '').trim().toLowerCase();
+
+    const matched = rows.filter((tr) => {
+      if (q && !String(tr.dataset.search || '').includes(q)) return false;
+      if (st && st !== 'all' && String(tr.dataset.status || '').toLowerCase() !== st) return false;
+      if (yr && String(tr.dataset.year || '') !== yr) return false;
+      if (mkt && String(tr.dataset.marketing || '').toLowerCase() !== mkt) return false;
+      if (agt && String(tr.dataset.agent || '').toLowerCase() !== agt) return false;
+      if (typ && String(tr.dataset.type || '').toLowerCase() !== typ) return false;
+      return true;
+    });
+
+    const total = matched.length;
+    const totalPages = Math.max(Math.ceil(total / pageSize), 1);
+    if (curPage > totalPages) curPage = totalPages;
+    if (curPage < 1) curPage = 1;
+    const start = (curPage - 1) * pageSize;
+    const end = start + pageSize;
+
+    rows.forEach((tr) => { tr.style.display = 'none'; });
+    matched.forEach((tr, idx) => {
+      if (idx >= start && idx < end) {
+        tr.style.display = '';
+        const noCell = tr.querySelector('td:first-child');
+        if (noCell) noCell.textContent = String(idx + 1);
+      }
+    });
+
+    if (noMatchRow) noMatchRow.classList.toggle('hidden', !(rows.length > 0 && total === 0));
+    if (pagEl) {
+      const from = total === 0 ? 0 : start + 1;
+      const to = Math.min(end, total);
+      pagEl.innerHTML = `
+        <span>Showing ${from}-${to} of ${total} records</span>
+        <div class="flex items-center gap-2">
+          <button type="button" data-qpag-prev="${tableId}" ${curPage <= 1 ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Previous</button>
+          <span>Page ${curPage} of ${totalPages}</span>
+          <button type="button" data-qpag-next="${tableId}" ${curPage >= totalPages ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Next</button>
+        </div>
+      `;
+      pagEl.querySelector(`[data-qpag-prev="${tableId}"]`)?.addEventListener('click', () => {
+        if (curPage > 1) { curPage -= 1; applyAll(); }
+      });
+      pagEl.querySelector(`[data-qpag-next="${tableId}"]`)?.addEventListener('click', () => {
+        if (curPage < totalPages) { curPage += 1; applyAll(); }
+      });
+    }
+  };
+
+  [yearId, marketingId, agentId, typeId, statusId].filter(Boolean).forEach((id) => {
+    document.getElementById(id)?.addEventListener('change', () => { curPage = 1; applyAll(); });
+  });
+  if (searchId) {
+    document.getElementById(searchId)?.addEventListener('input', () => { curPage = 1; applyAll(); });
+  }
+  applyAll();
+}
+
+let closedChartYearFilter = '';
+let closedChartMarketingFilter = '';
+let closedChartAgentFilter = '';
+let closedChartMetricMode = 'COUNT';
+
+function isClosedQuotationLocked(rec) {
+  if (!rec) return false;
+  const status = String(rec.status || '').trim().toLowerCase();
+  if (status === 're open' || status === 'reopen' || status === 're-open') return false;
+  return status === 'closed'
+    || String(rec.closing_status || '').trim().toLowerCase() === 'closed';
+}
+
+function isRenewalActionEnabled(dueDays) {
+  return dueDays !== null && dueDays !== undefined && !Number.isNaN(Number(dueDays)) && Number(dueDays) < 90;
+}
+
+function normalizeClientSegmentCategory(clientTypeRaw, clientNameRaw = '') {
+  const raw = String(clientTypeRaw || '').trim().toUpperCase();
+  if (raw.includes('GOV') || raw.includes('PEMERINTAH') || raw.includes('INSTANSI') || raw.includes('BUMN')) return 'Government';
+  if (raw.includes('INDIV') || raw.includes('PERSON') || raw.includes('PRIBADI')) return 'Individual';
+  if (raw.includes('CORP') || raw.includes('COMPANY') || raw.includes('BADAN') || raw.includes('PT') || raw.includes('CV')) return 'Corporate';
+
+  const nm = String(clientNameRaw || '').trim().toUpperCase();
+  if (/\b(KEMENTERIAN|PEMDA|PEMKOT|PEMKAB|DINAS|BADAN|INSTANSI|GOVERNMENT|MINISTRY|BUMN)\b/.test(nm)) return 'Government';
+  if (/^(PT\.?|CV\.?|UD\.?|FIRMA|YAYASAN|KOPERASI|BANK|PERUM|PD\.?)\s+/.test(nm)) return 'Corporate';
+  if (raw === '' && nm) return 'Others';
+  return 'Others';
+}
+
+function getProductionPremiumAmount(record = {}) {
+  const premiumDetails = record.premium_details || {};
+  if (record.transaction_type === 'ENDORSEMENT') {
+    return Number(premiumDetails.calculation?.gross_delta ?? 0);
+  }
+  return Number(premiumDetails.gross_premium ?? record.premium_amount ?? 0);
+}
+
+function getProductionSumInsuredAmount(record = {}) {
+  if (record.transaction_type === 'ENDORSEMENT') {
+    const calculation = record.premium_details?.calculation || {};
+    const previousSumInsured = Number(record.endorsement_details?.policy_snapshot?.sum_insured ?? 0);
+    return Number(calculation.new_sum_insured ?? previousSumInsured) - previousSumInsured;
+  }
+  return Number(record.tsi_amount ?? record.premium_details?.sum_insured ?? 0);
+}
+
+function buildClosedQuotationChartStats(records = [], customersMaster = [], filters = {}) {
+  const { year = '', marketing = '', agent = '', metric = 'COUNT' } = filters;
+  const custById = new Map();
+  (Array.isArray(customersMaster) ? customersMaster : []).forEach((c) => {
+    if (c && c.id !== undefined && c.id !== null) custById.set(String(c.id), c);
+  });
+
+  const filtered = (Array.isArray(records) ? records : []).filter((r) => {
+    if (r.transaction_type === 'ENDORSEMENT') return false;
+    const recYear = String(r.inception_date || r.effective_date || r.created_at || '').slice(0, 4);
+    const mktName = String(r.marketing_name || custById.get(String(r.marketing_id))?.name || '').trim();
+    const agtName = String(r.agent_name || custById.get(String(r.agent_id))?.name || '').trim();
+    if (year && recYear !== String(year)) return false;
+    if (marketing && mktName !== String(marketing)) return false;
+    if (agent && agtName !== String(agent)) return false;
+    return true;
+  });
+
+  const cobMap = new Map();
+  const segMap = new Map([
+    ['Corporate', { label: 'Corporate', count: 0, premium: 0 }],
+    ['Individual', { label: 'Individual', count: 0, premium: 0 }],
+    ['Government', { label: 'Government', count: 0, premium: 0 }],
+    ['Others', { label: 'Others', count: 0, premium: 0 }],
+  ]);
+
+  filtered.forEach((r) => {
+    const pd = r.premium_details || {};
+    const grossPrem = Number(pd.gross_premium ?? r.premium_amount ?? r.gross_premium ?? 0) || 0;
+    const cobLabel = String(r.cob_name || r.cob_code || r.lob_name || r.lob_code || 'Other COB').trim() || 'Other COB';
+    if (!cobMap.has(cobLabel)) cobMap.set(cobLabel, { label: cobLabel, count: 0, premium: 0 });
+    const cobEntry = cobMap.get(cobLabel);
+    cobEntry.count += 1;
+    cobEntry.premium += grossPrem;
+
+    const cust = custById.get(String(r.client_id));
+    const segKey = normalizeClientSegmentCategory(r.client_type || cust?.customer_type || cust?.type, r.client_name || r.customer_name || '');
+    const segEntry = segMap.get(segKey) || segMap.get('Others');
+    segEntry.count += 1;
+    segEntry.premium += grossPrem;
+  });
+
+  const valueKey = metric === 'PREMIUM' ? 'premium' : 'count';
+  const cobSeries = Array.from(cobMap.values()).sort((a, b) => b[valueKey] - a[valueKey]);
+  const segmentSeries = Array.from(segMap.values());
+
+  return {
+    filteredCount: filtered.length,
+    totalPremium: filtered.reduce((acc, r) => acc + (Number((r.premium_details || {}).gross_premium ?? r.premium_amount ?? r.gross_premium ?? 0) || 0), 0),
+    cobSeries,
+    segmentSeries,
+  };
+}
+
+function renderClosedQuotationPieSvg(series = [], metric = 'COUNT', palette = null) {
+  const colors = palette || ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4', '#ec4899', '#64748b'];
+  const valueKey = metric === 'PREMIUM' ? 'premium' : 'count';
+  const nonZero = series.filter((s) => Number(s[valueKey] || 0) > 0);
+  const total = nonZero.reduce((acc, s) => acc + Number(s[valueKey] || 0), 0);
+
+  if (total <= 0) {
+    return `<div class="flex flex-col items-center justify-center py-8 text-xs text-slate-400">
+      <div class="w-32 h-32 rounded-full border-8 border-slate-100 flex items-center justify-center mb-2">No Data</div>
+      <span>No closed quotation data for selected filters.</span>
+    </div>`;
+  }
+
+  let cumulative = 0;
+  const radius = 56;
+  const cx = 72;
+  const cy = 72;
+  const slices = nonZero.map((item, idx) => {
+    const val = Number(item[valueKey] || 0);
+    const pct = val / total;
+    const startAngle = cumulative * 2 * Math.PI - Math.PI / 2;
+    cumulative += pct;
+    const endAngle = cumulative * 2 * Math.PI - Math.PI / 2;
+    const color = colors[idx % colors.length];
+    if (pct >= 0.9999) {
+      return `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="${color}"><title>${escapeHtml(item.label)}: 100%</title></circle>`;
+    }
+    const x1 = cx + radius * Math.cos(startAngle);
+    const y1 = cy + radius * Math.sin(startAngle);
+    const x2 = cx + radius * Math.cos(endAngle);
+    const y2 = cy + radius * Math.sin(endAngle);
+    const largeArc = pct > 0.5 ? 1 : 0;
+    return `<path d="M ${cx} ${cy} L ${x1.toFixed(2)} ${y1.toFixed(2)} A ${radius} ${radius} 0 ${largeArc} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} Z" fill="${color}" stroke="#ffffff" stroke-width="1.5"><title>${escapeHtml(item.label)}: ${(pct * 100).toFixed(1)}%</title></path>`;
+  }).join('');
+
+  const legendHtml = series.map((item, idx) => {
+    const val = Number(item[valueKey] || 0);
+    const pct = total > 0 ? ((val / total) * 100).toFixed(1) : '0.0';
+    const color = colors[idx % colors.length];
+    const displayVal = metric === 'PREMIUM' ? formatCurrency(val, 'IDR') : `${val} policy${val === 1 ? '' : 's'}`;
+    return `
+      <div class="flex items-center justify-between gap-2 text-xs py-1 border-b border-slate-100 last:border-b-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${color};"></span>
+          <span class="text-slate-700 font-medium truncate" title="${escapeHtml(item.label)}">${escapeHtml(item.label)}</span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0 font-mono text-[11px]">
+          <span class="text-slate-600">${escapeHtml(displayVal)}</span>
+          <span class="font-bold text-slate-800 w-12 text-right">${pct}%</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="flex flex-col sm:flex-row items-center gap-5">
+      <svg viewBox="0 0 144 144" class="w-36 h-36 shrink-0" role="img" aria-label="Closed Quotation Pie Chart">
+        ${slices}
+        <circle cx="${cx}" cy="${cy}" r="26" fill="#ffffff"></circle>
+        <text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#1e293b">${metric === 'PREMIUM' ? 'PREM' : total}</text>
+      </svg>
+      <div class="flex-1 w-full max-h-44 overflow-y-auto pr-1">
+        ${legendHtml}
+      </div>
+    </div>
+  `;
+}
+
+function openDeleteQuotationReasonModal(quotId, regNoLabel, onDeletedCallback) {
+  const modal = document.getElementById('modal-container');
+  if (!modal) return;
+  modal.innerHTML = `
+    <div class="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+      <div class="bg-white rounded-xl max-w-md w-full shadow-2xl overflow-hidden">
+        <div class="px-5 py-3.5 bg-red-700 text-white flex justify-between items-center">
+          <h3 class="text-sm font-bold"><i class="fas fa-trash-alt mr-2"></i>Delete Quotation — Mandatory Reason</h3>
+          <button type="button" id="btnCloseDelReasonX" class="text-white/80 hover:text-white text-xl font-bold leading-none">&times;</button>
+        </div>
+        <div class="p-5 space-y-3">
+          <p class="text-xs text-slate-600">Quotation <strong class="font-mono text-slate-800">${escapeHtml(regNoLabel || '#' + quotId)}</strong> akan dipindahkan ke <strong>Transactions — Deleted Quotation</strong>. Wajib masukkan alasan penghapusan untuk jejak audit:</p>
+          <div>
+            <label class="form-label" for="deleteQuotationReasonInput">Reason for Deletion *</label>
+            <textarea id="deleteQuotationReasonInput" rows="3" class="form-input text-xs w-full" placeholder="Contoh: Salah input data tertanggung / dibatalkan oleh nasabah..."></textarea>
+            <p id="deleteQuotationReasonErr" class="hidden text-[11px] text-red-600 mt-1">Alasan penghapusan wajib diisi.</p>
+          </div>
+        </div>
+        <div class="px-5 py-3 bg-slate-50 border-t flex justify-end gap-2">
+          <button type="button" id="btnCancelDelReason" class="px-3.5 py-1.5 text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-100 rounded-lg">Cancel</button>
+          <button type="button" id="btnConfirmDelReason" class="px-3.5 py-1.5 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white rounded-lg"><i class="fas fa-trash mr-1"></i>Confirm Delete</button>
+        </div>
+      </div>
+    </div>
+  `;
+  const closeModal = () => { modal.innerHTML = ''; };
+  document.getElementById('btnCloseDelReasonX').onclick = closeModal;
+  document.getElementById('btnCancelDelReason').onclick = closeModal;
+  document.getElementById('btnConfirmDelReason').onclick = async () => {
+    const reasonVal = String(document.getElementById('deleteQuotationReasonInput')?.value || '').trim();
+    const errEl = document.getElementById('deleteQuotationReasonErr');
+    if (!reasonVal) {
+      if (errEl) errEl.classList.remove('hidden');
+      return;
+    }
+    try {
+      await apiRequest(`/master/quotation-records/${quotId}/soft-delete`, {
+        method: 'PATCH',
+        body: JSON.stringify({ reason: reasonVal }),
+      });
+      closeModal();
+      showToast('Quotation deleted with audit reason recorded.');
+      if (typeof onDeletedCallback === 'function') await onDeletedCallback();
+    } catch (err) {
+      showToast(`[${err.code}] ${err.message}`, 'error');
+    }
+  };
+}
+
+function calculateRenewalDueDays(expiryDateStr, currentDate = new Date()) {
+  const match = String(expiryDateStr || '').slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  const now = currentDate instanceof Date ? currentDate : new Date(currentDate);
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const expiryUtc = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const diffDays = Math.round((expiryUtc - todayUtc) / 86400000);
+  // Inclusive of both current date and expiry date when not yet lapsed
+  return diffDays >= 0 ? diffDays + 1 : diffDays;
+}
+
+function formatRenewalDueText(dueDays) {
+  if (dueDays === null || dueDays === undefined || Number.isNaN(Number(dueDays))) return '-';
+  const n = Number(dueDays);
+  if (n < 0) {
+    const abs = Math.abs(n);
+    return `${abs} ${abs === 1 ? 'day' : 'days'} overdue`;
+  }
+  return `${n} ${n === 1 ? 'day' : 'days'} left`;
+}
+
+function splitRenewalSchedulePolicies(policies = [], currentDate = new Date()) {
+  const enriched = (Array.isArray(policies) ? policies : []).map((pol) => {
+    const exp = pol.expiry_date || pol.conversion_to || pol.end_date || pol.due_date || null;
+    const dueDays = calculateRenewalDueDays(exp, currentDate);
+    return {
+      ...pol,
+      days_until_due: dueDays,
+    };
+  });
+  const sortByDueAsc = (a, b) => {
+    if (a.days_until_due === null && b.days_until_due === null) return 0;
+    if (a.days_until_due === null) return 1;
+    if (b.days_until_due === null) return -1;
+    return a.days_until_due - b.days_until_due;
+  };
+  const submitToInsurerRows = enriched
+    .filter((pol) => pol.days_until_due !== null && pol.days_until_due < 45)
+    .sort(sortByDueAsc);
+  const renewalScheduleRows = enriched
+    .filter((pol) => pol.days_until_due === null || pol.days_until_due >= 45)
+    .sort(sortByDueAsc);
+  return { submitToInsurerRows, renewalScheduleRows };
+
+  // v2.09 Uniform toolbar alignment & 4-filter wiring for Quotation List
+  (() => {
+    document.getElementById('quotListSearchClear')?.addEventListener('click', () => {
+      quotMgmtSearch = '';
+      quotMgmtPage = 1;
+      renderTxnRegistrationQuotationView(container);
+    });
+    document.getElementById('quotListYearFilter')?.addEventListener('change', (e) => {
+      quotMgmtYear = e.target.value;
+      quotMgmtPage = 1;
+      renderTxnRegistrationQuotationView(container);
+    });
+    document.getElementById('quotListMarketingFilter')?.addEventListener('change', (e) => {
+      quotMgmtMarketing = e.target.value;
+      quotMgmtPage = 1;
+      renderTxnRegistrationQuotationView(container);
+    });
+    document.getElementById('quotListAgentFilter')?.addEventListener('change', (e) => {
+      quotMgmtAgent = e.target.value;
+      quotMgmtPage = 1;
+      renderTxnRegistrationQuotationView(container);
+    });
+    document.getElementById('quotListTypeFilter')?.addEventListener('change', (e) => {
+      quotMgmtType = e.target.value;
+      quotMgmtPage = 1;
+      renderTxnRegistrationQuotationView(container);
+    });
+  })();
+}
+
 async function renderTxnRenewalQuotationView(container) {
   const [policiesRes, placementsRes, closedQuotRes] = await Promise.all([
     apiRequest('/underwriting/policies').catch(() => ({ data: [] })),
@@ -11686,11 +15121,16 @@ async function renderTxnRenewalQuotationView(container) {
     const policyNo = String(pol.policy_number || '').trim();
     if (!policyNo) continue;
     renewalPolicyMap.set(policyNo.toUpperCase(), {
+      reg_no: pol.reg_no || '-',
       policy_number: policyNo,
       policy_no: policyNo,
       customer_name: pol.customer_name || '-',
+      client_qq: pol.client_qq || '-',
       lob_name: pol.lob_name || pol.lob_code || '-',
+      inception_date: pol.inception_date || null,
       expiry_date: pol.expiry_date,
+      created_at: pol.created_at || null,
+      closed_at: pol.closed_at || null,
       gross_premium: pol.gross_premium || 0,
       currency_code: pol.currency_code || 'IDR',
       status: pol.status || '-',
@@ -11699,17 +15139,23 @@ async function renderTxnRenewalQuotationView(container) {
   }
 
   for (const rec of closedQuotRecords) {
+    if (rec.transaction_type === 'ENDORSEMENT') continue;
     const policyNo = String(rec.policy_no || '').trim();
     if (!policyNo || policyNo === '-') continue;
     const key = policyNo.toUpperCase();
     const pd = rec.premium_details || {};
     const grossPremium = Number(pd.gross_premium ?? rec.premium_amount ?? 0);
     renewalPolicyMap.set(key, {
+      reg_no: rec.reg_no || '-',
       policy_number: policyNo,
       policy_no: policyNo,
       customer_name: rec.client_name || '-',
+      client_qq: rec.client_qq || '-',
       lob_name: rec.cob_name || rec.cob_code || '-',
+      inception_date: rec.inception_date || null,
       expiry_date: rec.expiry_date || rec.conversion_to,
+      created_at: rec.created_at || null,
+      closed_at: rec.closed_at || null,
       gross_premium: grossPremium,
       currency_code: rec.currency_code || 'IDR',
       status: 'Closed',
@@ -11717,6 +15163,14 @@ async function renderTxnRenewalQuotationView(container) {
       is_active: rec.is_active === 0 || rec.is_active === '0' ? 0 : 1,
       source_quotation_id: rec.id,
       source_quotation: rec,
+      marketing_id: rec.marketing_id || null,
+      marketing_name: rec.marketing_name || '',
+      agent_id: rec.agent_id || null,
+      agent_name: rec.agent_name || '',
+      endors: rec.endors || '',
+      renewal_source_id: rec.renewal_source_id || null,
+      renewal_source_reg_no: rec.renewal_source_reg_no || '',
+      has_renewal_draft: Boolean(Number(rec.has_renewal_draft || 0)),
     });
   }
 
@@ -11730,11 +15184,37 @@ async function renderTxnRenewalQuotationView(container) {
     : renewalPolicies.filter((pol) => pol.days_until_due !== null && pol.days_until_due < 45);
   const placementSearch = renewalPlacementSearch.trim().toLowerCase();
   const scheduleSearch = renewalScheduleSearch.trim().toLowerCase();
-  const filteredPlacementCandidates = renewalPlacementCandidates.filter((pol) =>
-    !placementSearch || `${pol.policy_number || ''} ${pol.customer_name || ''} ${pol.lob_name || pol.lob_code || ''} ${pol.expiry_date || ''} ${pol.status || ''} ${isLapsedRenewal(pol) ? 'Lapsed' : ''}`.toLowerCase().includes(placementSearch)
+    const { submitToInsurerRows: v206SubmitRows, renewalScheduleRows: v206ScheduleRows } = splitRenewalSchedulePolicies(Array.from(renewalPolicyMap.values()));
+const v209RenCusts = Array.isArray(lookups?.customers) ? lookups.customers : [];
+  const v209SubmitOpts = extractTxnFilterOptions(v206SubmitRows, v209RenCusts);
+  const v209SchedOpts = extractTxnFilterOptions(v206ScheduleRows, v209RenCusts);
+  const v207ActiveSubmitRows = filterTxnRecordsUniform(
+    v206SubmitRows.filter((pol) => !pol.has_renewal_draft),
+    v209RenCusts,
+    {
+      search: renewalSubmitSearchV209,
+      year: renewalSubmitYearFilter,
+      marketing: renewalSubmitMarketingFilter,
+      agent: renewalSubmitAgentFilter,
+      type: renewalSubmitTypeFilter,
+    }
   );
-  const filteredRenewalPolicies = renewalPolicies.filter((pol) =>
-    !scheduleSearch || `${pol.policy_number || ''} ${pol.customer_name || ''} ${pol.lob_name || pol.lob_code || ''} ${pol.expiry_date || ''} ${pol.status || ''}`.toLowerCase().includes(scheduleSearch)
+  const v209FilteredScheduleSource = filterTxnRecordsUniform(
+    v206ScheduleRows,
+    v209RenCusts,
+    {
+      search: renewalSchedSearchV209,
+      year: renewalSchedYearFilter,
+      marketing: renewalSchedMarketingFilter,
+      agent: renewalSchedAgentFilter,
+      type: renewalSchedTypeFilter,
+    }
+  );
+  const filteredPlacementCandidates = v207ActiveSubmitRows.filter((pol) =>
+    !placementSearch || `${pol.reg_no || ''} ${pol.policy_number || ''} ${pol.customer_name || ''} ${pol.client_qq || ''} ${pol.lob_name || pol.lob_code || ''} ${pol.expiry_date || ''} ${pol.status || ''} ${isLapsedRenewal(pol) ? 'Lapsed' : ''}`.toLowerCase().includes(placementSearch)
+  );
+  const filteredRenewalPolicies = v209FilteredScheduleSource.filter((pol) =>
+    !scheduleSearch || `${pol.reg_no || ''} ${pol.policy_number || ''} ${pol.customer_name || ''} ${pol.client_qq || ''} ${pol.lob_name || pol.lob_code || ''} ${pol.expiry_date || ''} ${pol.status || ''}`.toLowerCase().includes(scheduleSearch)
   );
   const renewalPageSize = 10;
   const renewalPlacementTotalPages = Math.max(1, Math.ceil(filteredPlacementCandidates.length / renewalPageSize));
@@ -11754,56 +15234,90 @@ async function renderTxnRenewalQuotationView(container) {
 
     <div class="bg-white rounded-lg shadow p-5 mb-6">
       <div class="flex flex-wrap justify-between items-center gap-2 border-b pb-3 mb-4">
-        <h3 class="font-bold text-gray-800"><i class="fas fa-handshake mr-2 text-emerald-600"></i>Ajukan Insurance Placement (Single / Co-Insurance)</h3>
+        <h3 class="font-bold text-gray-800"><i class="fas fa-handshake mr-2 text-emerald-600"></i>Submit Renewal Quotation to Insurer</h3>
         <div class="flex flex-wrap items-center gap-2">
           <span class="text-xs text-slate-500">Total insurer share must equal <strong>100.00%</strong></span>
-          <div class="relative">
-            <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
-            <input type="text" id="renewalPlacementSearch" value="${escapeHtml(renewalPlacementSearch)}" class="form-input pl-8 py-1.5 text-xs w-64" placeholder="Search placement policies...">
-          </div>
+          
         </div>
       </div>
       ${filteredPlacementCandidates.length > 0 ? `
         <div class="table-responsive mb-4">
+          ${buildUniformTxnToolbarHtml({
+        toolbarId: 'renewalSubmitUniformToolbar', // v210-single-search-toolbar
+        searchId: 'renewalSubmitSearchInput',
+        clearId: 'renewalSubmitSearchClear',
+        searchVal: renewalSubmitSearchV209,
+        yearId: 'renewalSubmitYearFilter',
+        yearVal: renewalSubmitYearFilter,
+        yearOptions: v209SubmitOpts.years,
+        marketingId: 'renewalSubmitMarketingFilter',
+        marketingVal: renewalSubmitMarketingFilter,
+        marketingOptions: v209SubmitOpts.marketings,
+        agentId: 'renewalSubmitAgentFilter',
+        agentVal: renewalSubmitAgentFilter,
+        agentOptions: v209SubmitOpts.agents,
+        typeId: 'renewalSubmitTypeFilter',
+        typeVal: renewalSubmitTypeFilter,
+      })}
           <table class="min-w-full divide-y divide-gray-200 text-xs">
             <thead class="bg-gray-100">
               <tr>
-                <th class="px-4 py-3 text-center font-bold text-gray-700 uppercase w-12">No.</th>
-                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase">Policy No.</th>
-                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase">Insured</th>
-                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase">COB</th>
-                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase">Expiry Date</th>
-                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase">Ageing</th>
-                <th class="px-4 py-3 text-right font-bold text-gray-700 uppercase">Gross Premium</th>
-                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase">Status</th>
+                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase whitespace-nowrap w-12">No</th>
+                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase whitespace-nowrap">Reg No</th>
+                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase whitespace-nowrap">Policy No.</th>
+                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase whitespace-nowrap">Client</th>
+                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase whitespace-nowrap">QQ Name</th>
+                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase whitespace-nowrap">COB</th>
+                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase whitespace-nowrap">Inception date</th>
+                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase whitespace-nowrap">Expiry date</th>
+                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase whitespace-nowrap">Renewal Due</th>
+                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase whitespace-nowrap">Status</th>
+                <th class="px-4 py-3 text-left font-bold text-gray-700 uppercase whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-gray-200">
-              ${renewalPlacementPageRows.map((pol, index) => `
+              ${renewalPlacementPageRows.map((pol, idx) => {
+                const rowNo = (typeof renewalPlacementPage !== 'undefined' ? (renewalPlacementPage - 1) * 10 : 0) + idx + 1;
+                const dueDays = calculateRenewalDueDays(pol.expiry_date || pol.conversion_to);
+                const isLapsed = dueDays !== null && dueDays < 0;
+                const qqDisplay = String(pol.client_qq || '').trim() || '-';
+                const incDisplay = pol.inception_date ? String(pol.inception_date).slice(0, 10) : '-';
+                const expDisplay = pol.expiry_date ? String(pol.expiry_date).slice(0, 10) : '-';
+                const dueDisplay = formatRenewalDueText(dueDays);
+                return `
                 <tr class="bg-gray-50 hover:bg-gray-100">
-                  <td class="px-4 py-2.5 text-center text-xs text-slate-500 tabular-nums">${(renewalPlacementPage - 1) * renewalPageSize + index + 1}</td>
-                  <td class="px-4 py-2.5 font-mono font-bold text-blue-900">
-                    <button type="button" data-renewal-policy="${escapeHtml(pol.policy_number)}" data-renewal-source-id="${escapeHtml(pol.source_quotation_id || '')}" data-renewal-expiry="${escapeHtml(String(pol.expiry_date || '').slice(0, 10))}" class="btn-renewal-policy hover:underline">
+                  <td class="px-4 py-2.5 text-slate-500 tabular-nums">${rowNo}</td>
+                  <td class="px-4 py-2.5 font-mono font-bold text-blue-900 whitespace-nowrap">
+                    <button type="button" data-renewal-policy="${escapeHtml(pol.policy_number)}" data-renewal-source-id="${escapeHtml(pol.source_quotation_id || '')}" data-renewal-expiry="${escapeHtml(expDisplay)}" class="btn-renewal-policy text-blue-800 hover:underline font-mono font-bold" title="Initiate Renewal Quotation Draft">
+                      ${escapeHtml(pol.reg_no || '-')}
+                    </button>
+                  </td>
+                  <td class="px-4 py-2.5 font-mono font-bold text-blue-900 whitespace-nowrap">
+                    <button type="button" data-renewal-policy="${escapeHtml(pol.policy_number)}" data-renewal-source-id="${escapeHtml(pol.source_quotation_id || '')}" data-renewal-expiry="${escapeHtml(expDisplay)}" class="btn-renewal-policy hover:underline">
                       ${escapeHtml(pol.policy_number)}
                     </button>
                   </td>
-                  <td class="px-4 py-2.5">${escapeHtml(pol.customer_name)}</td>
+                  <td class="px-4 py-2.5 font-semibold text-slate-800">${escapeHtml(pol.customer_name)}</td>
+                  <td class="px-4 py-2.5 text-slate-700">${escapeHtml(qqDisplay)}</td>
                   <td class="px-4 py-2.5">${escapeHtml(pol.lob_name || pol.lob_code || '-')}</td>
-                  <td class="px-4 py-2.5 font-mono">${String(pol.expiry_date).slice(0, 10)}</td>
-                  <td class="px-4 py-2.5 font-mono font-semibold ${(typeof isLapsedRenewal === 'function' ? isLapsedRenewal(pol) : pol.days_until_due !== null && pol.days_until_due < 1) ? 'text-red-700' : 'text-amber-700'}">
-                    ${pol.days_until_due < 0 ? `${Math.abs(pol.days_until_due)} days overdue` : pol.days_until_due === 0 ? '0 days (Due Today)' : `${pol.days_until_due} days left`}
-                  </td>
-                  <td class="px-4 py-2.5 text-right font-mono tabular-nums">${formatCurrency(pol.gross_premium, pol.currency_code)}</td>
-                  <td class="px-4 py-2.5">
-                    ${(typeof isLapsedRenewal === 'function' ? isLapsedRenewal(pol) : pol.days_until_due !== null && pol.days_until_due < 1) ? `
-                      ${renderStatusBadge('Lapsed')}
-                      <button type="button" data-renewal-policy="${escapeHtml(pol.policy_number)}" data-renewal-source-id="${escapeHtml(pol.source_quotation_id || '')}" data-renewal-expiry="${escapeHtml(String(pol.expiry_date || '').slice(0, 10))}" class="btn-renewal-restore ml-1.5 inline-flex items-center px-2 py-1 rounded border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs font-semibold hover:bg-emerald-100">
+                  <td class="px-4 py-2.5 font-mono whitespace-nowrap">${escapeHtml(incDisplay)}</td>
+                  <td class="px-4 py-2.5 font-mono whitespace-nowrap">${escapeHtml(expDisplay)}</td>
+                  <td class="px-4 py-2.5 font-mono font-semibold whitespace-nowrap ${isLapsed ? 'text-red-700' : 'text-amber-700'}">${escapeHtml(dueDisplay)}</td>
+                  <td class="px-4 py-2.5">${isLapsed ? renderStatusBadge('Lapsed') : renderStatusBadge(pol.status)}</td>
+                  <td class="px-4 py-2.5 whitespace-nowrap">
+                    ${isLapsed ? `
+                      <button type="button" data-renewal-policy="${escapeHtml(pol.policy_number)}" data-renewal-source-id="${escapeHtml(pol.source_quotation_id || '')}" data-renewal-expiry="${escapeHtml(expDisplay)}" class="btn-renewal-restore inline-flex items-center px-2 py-1 rounded border border-emerald-200 bg-emerald-50 text-emerald-700 text-xs font-semibold hover:bg-emerald-100">
                         <i class="fas fa-undo mr-1"></i>Restore
                       </button>
-                    ` : renderStatusBadge(pol.status)}
+                    ` : `
+                      <button type="button" data-renewal-policy="${escapeHtml(pol.policy_number)}" data-renewal-source-id="${escapeHtml(pol.source_quotation_id || '')}" data-renewal-expiry="${escapeHtml(expDisplay)}" class="btn-renewal-policy inline-flex items-center px-2 py-1 rounded border border-blue-200 bg-blue-50 text-blue-700 text-xs font-semibold hover:bg-blue-100">
+                        <i class="fas fa-sync-alt mr-1"></i>Renewal
+                      </button>
+                    `}
                   </td>
                 </tr>
-              `).join('')}
+              `;
+              }).join('')}
             </tbody>
           </table>
         </div>
@@ -11841,40 +15355,76 @@ async function renderTxnRenewalQuotationView(container) {
     <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
       <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
         <h3 class="font-bold text-gray-800"><i class="fas fa-sync-alt mr-2 text-blue-600"></i>Policies & Renewal Schedule (Renewal Schedule)</h3>
-        <div class="relative">
-          <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
-          <input type="text" id="renewalScheduleSearch" value="${escapeHtml(renewalScheduleSearch)}" class="form-input pl-8 py-1.5 text-xs w-64" placeholder="Search renewal policies...">
-        </div>
+        
       </div>
       <div class="table-responsive">
+        ${buildUniformTxnToolbarHtml({
+        toolbarId: 'renewalSchedUniformToolbar',
+        searchId: 'renewalSchedSearchInput',
+        clearId: 'renewalSchedSearchClear',
+        searchVal: renewalSchedSearchV209,
+        yearId: 'renewalSchedYearFilter',
+        yearVal: renewalSchedYearFilter,
+        yearOptions: v209SchedOpts.years,
+        marketingId: 'renewalSchedMarketingFilter',
+        marketingVal: renewalSchedMarketingFilter,
+        marketingOptions: v209SchedOpts.marketings,
+        agentId: 'renewalSchedAgentFilter',
+        agentVal: renewalSchedAgentFilter,
+        agentOptions: v209SchedOpts.agents,
+        typeId: 'renewalSchedTypeFilter',
+        typeVal: renewalSchedTypeFilter,
+      })}
         <table class="min-w-full divide-y divide-gray-200 text-sm">
           <thead class="bg-gray-100">
             <tr>
-              <th class="px-4 py-3 text-center text-xs font-bold text-gray-700 uppercase w-12">No.</th>
-              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Policy No.</th>
-              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Insured</th>
-              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">COB</th>
-              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Expiry Date</th>
-              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Ageing</th>
-              <th class="px-4 py-3 text-right text-xs font-bold text-gray-700 uppercase">Gross Premium</th>
-              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase">Status</th>
+              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase whitespace-nowrap w-12">No</th>
+              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase whitespace-nowrap">Reg No</th>
+              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase whitespace-nowrap">Policy No.</th>
+              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase whitespace-nowrap">Client</th>
+              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase whitespace-nowrap">QQ Name</th>
+              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase whitespace-nowrap">COB</th>
+              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase whitespace-nowrap">Inception date</th>
+              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase whitespace-nowrap">Expiry date</th>
+              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase whitespace-nowrap">Renewal Due</th>
+              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase whitespace-nowrap">Status</th>
+              <th class="px-4 py-3 text-left text-xs font-bold text-gray-700 uppercase whitespace-nowrap">Actions</th>
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200">
-            ${renewalSchedulePageRows.length === 0 ? `<tr><td colspan="8" class="px-4 py-6 text-center text-gray-400 text-xs">No closed policies recorded for renewal.</td></tr>` : renewalSchedulePageRows.map((pol, index) => `
+            ${renewalSchedulePageRows.length === 0 ? `<tr><td colspan="11" class="px-4 py-6 text-center text-gray-400 text-xs">No closed policies recorded for renewal.</td></tr>` : renewalSchedulePageRows.map((pol, idx) => {
+              const rowNo = (typeof renewalSchedulePage !== 'undefined' ? (renewalSchedulePage - 1) * 10 : 0) + idx + 1;
+              const dueDays = calculateRenewalDueDays(pol.expiry_date || pol.conversion_to);
+              const qqDisplay = String(pol.client_qq || '').trim() || '-';
+              const incDisplay = pol.inception_date ? String(pol.inception_date).slice(0, 10) : '-';
+              const expDisplay = pol.expiry_date ? String(pol.expiry_date).slice(0, 10) : '-';
+              const dueDisplay = formatRenewalDueText(dueDays);
+              return `
               <tr class="bg-gray-50 hover:bg-gray-100">
-                <td class="px-4 py-3 text-center text-xs text-slate-500 tabular-nums">${(renewalSchedulePage - 1) * renewalPageSize + index + 1}</td>
-                <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900">${escapeHtml(pol.policy_number)}</td>
-                <td class="px-4 py-3">${escapeHtml(pol.customer_name)}</td>
+                <td class="px-4 py-3 text-xs text-slate-500 tabular-nums">${rowNo}</td>
+                <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">${escapeHtml(pol.reg_no || '-')}</td>
+                <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">${escapeHtml(pol.policy_number)}</td>
+                <td class="px-4 py-3 text-xs font-semibold text-slate-800">${escapeHtml(pol.customer_name)}</td>
+                <td class="px-4 py-3 text-xs text-slate-700">${escapeHtml(qqDisplay)}</td>
                 <td class="px-4 py-3 text-xs font-semibold">${escapeHtml(pol.lob_name || pol.lob_code || '-')}</td>
-                <td class="px-4 py-3 font-mono text-xs">${String(pol.expiry_date).slice(0, 10)}</td>
-                <td class="px-4 py-3 font-mono text-xs font-semibold ${pol.days_until_due !== null && pol.days_until_due < 0 ? 'text-red-700' : pol.days_until_due !== null && pol.days_until_due < 45 ? 'text-amber-700' : 'text-slate-700'}">
-                  ${pol.days_until_due === null ? '-' : pol.days_until_due < 0 ? `${Math.abs(pol.days_until_due)} days overdue` : `${pol.days_until_due} days left`}
-                </td>
-                <td class="px-4 py-3 text-right font-mono text-xs tabular-nums">${formatCurrency(pol.gross_premium, pol.currency_code)}</td>
+                <td class="px-4 py-3 font-mono text-xs whitespace-nowrap">${escapeHtml(incDisplay)}</td>
+                <td class="px-4 py-3 font-mono text-xs whitespace-nowrap">${escapeHtml(expDisplay)}</td>
+                <td class="px-4 py-3 font-mono text-xs font-semibold whitespace-nowrap ${dueDays !== null && dueDays < 0 ? 'text-red-700' : dueDays !== null && dueDays < 45 ? 'text-amber-700' : 'text-slate-700'}">${escapeHtml(dueDisplay)}</td>
                 <td class="px-4 py-3">${renderStatusBadge(pol.status)}</td>
+                <td class="px-4 py-3 text-xs whitespace-nowrap">
+                  ${isRenewalActionEnabled(dueDays) ? `
+                    <button type="button" data-renewal-policy="${escapeHtml(pol.policy_number)}" data-renewal-source-id="${escapeHtml(pol.source_quotation_id || '')}" data-renewal-expiry="${escapeHtml(expDisplay)}" class="btn-renewal-policy text-blue-700 hover:underline font-semibold">
+                      <i class="fas fa-sync-alt mr-1"></i>Renewal
+                    </button>
+                  ` : `
+                    <button type="button" disabled title="Renewal available when Renewal Due < 90 days" class="text-slate-400 cursor-not-allowed font-semibold opacity-60">
+                      <i class="fas fa-sync-alt mr-1"></i>Renewal
+                    </button>
+                  `}
+                </td>
               </tr>
-            `).join('')}
+              `;
+            }).join('')}
           </tbody>
         </table>
       </div>
@@ -11967,20 +15517,27 @@ async function renderTxnRenewalQuotationView(container) {
 
   document.querySelectorAll('.btn-renewal-policy').forEach((btn) => {
     btn.onclick = async () => {
-      const policyNo = String(btn.dataset.renewalPolicy || '').trim();
-      const sourceId = String(btn.dataset.renewalSourceId || '').trim();
-      const sourceRecord = closedQuotRecords.find((rec) =>
-        String(rec.id) === sourceId
-        || String(rec.policy_no || '').trim().toUpperCase() === policyNo.toUpperCase()
-      ) || null;
-      pendingRenewalData = {
-        policyNo,
-        expiryDate: sourceRecord?.expiry_date || sourceRecord?.conversion_to || '',
-        sourceRecord,
-      };
-      activeView = 'quotations';
-      await renderUnderwritingShell();
-      await loadActiveView();
+      const srcId = btn.dataset.renewalSourceId || '';
+      const polNo = btn.dataset.renewalPolicy || '';
+      try {
+        const res = await apiRequest('/master/quotation-records/initiate-renewal', {
+          method: 'POST',
+          body: JSON.stringify({ source_id: srcId ? Number(srcId) : null, policy_no: polNo || null }),
+        });
+        const draft = res.data;
+        if (draft && draft.id) {
+          window.__pendingEditQuotationId = draft.id;
+          showToast(`Renewal draft (${draft.reg_no}) moved to Quotation List.`);
+          if (typeof navigateToView === 'function') {
+            navigateToView('txn_registration_quotation');
+          } else {
+            await renderTxnRegistrationQuotationView(container);
+          }
+          return;
+        }
+      } catch (err) {
+        showToast(`[${err.code || 'ERR'}] ${err.message || 'Failed to initiate renewal draft.'}`, 'error');
+      }
     };
   });
 
@@ -12014,6 +15571,35 @@ async function renderTxnRenewalQuotationView(container) {
       }
     };
   });
+
+  // v2.09 Uniform search & 4-filter listeners for both Renewal Quotation tables
+  (() => {
+    const bindInput = (id, clearId, setter, pageReset) => {
+      const el = document.getElementById(id);
+      if (el) {
+        let t = null;
+        el.addEventListener('input', () => {
+          clearTimeout(t);
+          t = setTimeout(() => { setter(el.value); pageReset(); renderTxnRenewalQuotationView(container); }, 250);
+        });
+      }
+      document.getElementById(clearId)?.addEventListener('click', () => {
+        setter(''); pageReset(); renderTxnRenewalQuotationView(container);
+      });
+    };
+    bindInput('renewalSubmitSearchInput', 'renewalSubmitSearchClear', (v) => { renewalSubmitSearchV209 = v; }, () => { if (typeof renewalPlacementPage !== 'undefined') renewalPlacementPage = 1; });
+    bindInput('renewalSchedSearchInput', 'renewalSchedSearchClear', (v) => { renewalSchedSearchV209 = v; }, () => { if (typeof renewalSchedulePage !== 'undefined') renewalSchedulePage = 1; });
+
+    document.getElementById('renewalSubmitYearFilter')?.addEventListener('change', (e) => { renewalSubmitYearFilter = e.target.value; if (typeof renewalPlacementPage !== 'undefined') renewalPlacementPage = 1; renderTxnRenewalQuotationView(container); });
+    document.getElementById('renewalSubmitMarketingFilter')?.addEventListener('change', (e) => { renewalSubmitMarketingFilter = e.target.value; if (typeof renewalPlacementPage !== 'undefined') renewalPlacementPage = 1; renderTxnRenewalQuotationView(container); });
+    document.getElementById('renewalSubmitAgentFilter')?.addEventListener('change', (e) => { renewalSubmitAgentFilter = e.target.value; if (typeof renewalPlacementPage !== 'undefined') renewalPlacementPage = 1; renderTxnRenewalQuotationView(container); });
+    document.getElementById('renewalSubmitTypeFilter')?.addEventListener('change', (e) => { renewalSubmitTypeFilter = e.target.value; if (typeof renewalPlacementPage !== 'undefined') renewalPlacementPage = 1; renderTxnRenewalQuotationView(container); });
+
+    document.getElementById('renewalSchedYearFilter')?.addEventListener('change', (e) => { renewalSchedYearFilter = e.target.value; if (typeof renewalSchedulePage !== 'undefined') renewalSchedulePage = 1; renderTxnRenewalQuotationView(container); });
+    document.getElementById('renewalSchedMarketingFilter')?.addEventListener('change', (e) => { renewalSchedMarketingFilter = e.target.value; if (typeof renewalSchedulePage !== 'undefined') renewalSchedulePage = 1; renderTxnRenewalQuotationView(container); });
+    document.getElementById('renewalSchedAgentFilter')?.addEventListener('change', (e) => { renewalSchedAgentFilter = e.target.value; if (typeof renewalSchedulePage !== 'undefined') renewalSchedulePage = 1; renderTxnRenewalQuotationView(container); });
+    document.getElementById('renewalSchedTypeFilter')?.addEventListener('change', (e) => { renewalSchedTypeFilter = e.target.value; if (typeof renewalSchedulePage !== 'undefined') renewalSchedulePage = 1; renderTxnRenewalQuotationView(container); });
+  })();
 }
 
 async function renderTxnEndorsementView(container) {
@@ -12021,8 +15607,36 @@ async function renderTxnEndorsementView(container) {
 }
 
 async function renderTxnClosedQuotationView(container) {
+  // v2.10 Real-time database query for Closed Quotation table filters (independent of Dual Pie Charts)
+  const v210ClosedFilters = {
+    search: String(closedTableSearch || '').trim(),
+    year: closedTableYearFilter,
+    marketing: closedTableMarketingFilter,
+    agent: closedTableAgentFilter,
+    business_type: closedTableTypeFilter,
+  };
+
+  const v210HasClosedTableFilter = Boolean(
+    String(closedTableSearch || '').trim()
+    || closedTableYearFilter
+    || closedTableMarketingFilter
+    || closedTableAgentFilter
+    || closedTableTypeFilter
+  );
+
+  const [v210RealTimeClosedTableRes, v210ClosedLookupsRes] = await Promise.all([
+    fetchAllQuotationRecords('CLOSED', v210ClosedFilters).then((data) => ({ data })).catch(() => ({ data: [] })),
+    (Array.isArray(lookups?.customers) && lookups.customers.length > 0)
+      ? Promise.resolve({ data: lookups })
+      : apiRequest(`/master/lookups?_ts=${Date.now()}`, { cache: 'no-store' }).catch(() => ({ data: null })),
+  ]);
+  if (v210ClosedLookupsRes?.data && Array.isArray(v210ClosedLookupsRes.data.customers)) {
+    lookups = { ...lookups, ...v210ClosedLookupsRes.data };
+  }
+  const v210DbFilteredClosedRows = Array.isArray(v210RealTimeClosedTableRes?.data) ? v210RealTimeClosedTableRes.data : [];
+
   const [closedQuotRes, policyRes] = await Promise.all([
-    apiRequest('/master/quotation-records?page=1&limit=100&status_filter=CLOSED&_ts=' + Date.now(), { cache: 'no-store' }).catch(() => ({ data: [] })),
+    fetchAllQuotationRecords('CLOSED').then((data) => ({ data })).catch(() => ({ data: [] })),
     apiRequest('/underwriting/policies').catch(() => ({ data: [] })),
   ]);
   const closedQuotRecords = closedQuotRes.data || [];
@@ -12037,7 +15651,51 @@ async function renderTxnClosedQuotationView(container) {
   const closedQuotationPageSize = 10;
   const closedQuotationTotalPages = Math.max(1, Math.ceil(closedRows.length / closedQuotationPageSize));
   closedQuotationPage = Math.min(closedQuotationPage, closedQuotationTotalPages);
-  const pageRows = closedRows.slice((closedQuotationPage - 1) * closedQuotationPageSize, closedQuotationPage * closedQuotationPageSize);
+    const v209ClosedTableCusts = Array.isArray(lookups?.customers) ? lookups.customers : [];
+  const v209ClosedTableOpts = extractTxnFilterOptions(closedQuotRecords, v209ClosedTableCusts);
+  const v209FilteredClosedRows = v210HasClosedTableFilter
+    ? filterTxnRecordsUniform(v210DbFilteredClosedRows, v209ClosedTableCusts, {
+        search: closedTableSearch,
+        year: closedTableYearFilter,
+        marketing: closedTableMarketingFilter,
+        agent: closedTableAgentFilter,
+        type: closedTableTypeFilter,
+      })
+    : v210DbFilteredClosedRows;
+  const v210ClosedTotal = v209FilteredClosedRows.length;
+  const v209ClosedTotalPages = Math.max(Math.ceil(v210ClosedTotal / 10), 1);
+  if (typeof closedQuotationPage !== 'undefined') {
+    if (closedQuotationPage > v209ClosedTotalPages) closedQuotationPage = v209ClosedTotalPages;
+    if (closedQuotationPage < 1) closedQuotationPage = 1;
+  }
+  const v210ClosedCurPage = typeof closedQuotationPage !== 'undefined' ? closedQuotationPage : 1;
+  const v210ClosedStartIdx = (v210ClosedCurPage - 1) * 10;
+  const v210ClosedFrom = v210ClosedTotal === 0 ? 0 : v210ClosedStartIdx + 1;
+  const v210ClosedTo = Math.min(v210ClosedStartIdx + 10, v210ClosedTotal);
+  const pageRows = v209FilteredClosedRows.slice(v210ClosedStartIdx, v210ClosedStartIdx + 10);
+
+  const customersMasterForCharts = Array.isArray(lookups?.customers) ? lookups.customers : [];
+  const closedChartYears = Array.from(new Set(
+    closedQuotRecords
+      .map((r) => String(r.inception_date || r.effective_date || r.created_at || '').slice(0, 4))
+      .filter((y) => /^\d{4}$/.test(y))
+  )).sort((a, b) => Number(b) - Number(a));
+  const closedChartMarketingOpts = Array.from(new Set(
+    closedQuotRecords
+      .map((r) => String(r.marketing_name || customersMasterForCharts.find((c) => String(c.id) === String(r.marketing_id))?.name || '').trim())
+      .filter(Boolean)
+  )).sort();
+  const closedChartAgentOpts = Array.from(new Set(
+    closedQuotRecords
+      .map((r) => String(r.agent_name || customersMasterForCharts.find((c) => String(c.id) === String(r.agent_id))?.name || '').trim())
+      .filter(Boolean)
+  )).sort();
+  const closedChartStats = buildClosedQuotationChartStats(closedQuotRecords, customersMasterForCharts, {
+    year: closedChartYearFilter,
+    marketing: closedChartMarketingFilter,
+    agent: closedChartAgentFilter,
+    metric: closedChartMetricMode,
+  });
 
   container.innerHTML = `
     <div class="mb-6">
@@ -12046,66 +15704,138 @@ async function renderTxnClosedQuotationView(container) {
     </div>
     <div class="bg-white rounded-lg shadow overflow-hidden">
       <div class="table-responsive">
-        <table id="closedQuotationTable" class="closed-quotation-table min-w-[1920px] divide-y divide-gray-200 text-sm">
+        ${buildUniformTxnToolbarHtml({
+        toolbarId: 'closedTableUniformToolbar',
+        searchId: 'closedTableSearchInput',
+        clearId: 'closedTableSearchClear',
+        searchVal: closedTableSearch,
+        yearId: 'closedTableYearFilter',
+        yearVal: closedTableYearFilter,
+        yearOptions: v209ClosedTableOpts.years,
+        marketingId: 'closedTableMarketingFilter',
+        marketingVal: closedTableMarketingFilter,
+        marketingOptions: v209ClosedTableOpts.marketings,
+        agentId: 'closedTableAgentFilter',
+        agentVal: closedTableAgentFilter,
+        agentOptions: v209ClosedTableOpts.agents,
+        typeId: 'closedTableTypeFilter',
+        typeVal: closedTableTypeFilter,
+      })}
+      <table id="closedQuotationTable" class="closed-quotation-table min-w-full divide-y divide-gray-200 text-sm">
           <thead class="bg-gray-50">
             <tr>
-              <th class="cq-col-no px-3 py-3 text-center text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">No.</th>
-              <th class="cq-col-reg px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Reg No.</th>
+              <th class="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap w-12">No</th>
+              <th class="cq-col-reg px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Reg No</th>
               <th class="cq-col-policy px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Policy No.</th>
               <th class="cq-col-client px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Client</th>
-              <th class="cq-col-date px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Inception Date</th>
-              <th class="cq-col-date px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Expiry Date</th>
-              <th class="cq-col-money px-3 py-3 text-right text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">TSI</th>
-              <th class="cq-col-money px-3 py-3 text-right text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Premium</th>
-              <th class="cq-col-money px-3 py-3 text-right text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Earned Premium</th>
-              <th class="cq-col-money px-3 py-3 text-right text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Unearned Premium</th>
+              <th class="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">QQ Name</th>
+              <th class="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">COB</th>
+              <th class="cq-col-date px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Inception / Effective date</th>
+              <th class="cq-col-date px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Expiry date</th>
+              <th class="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Status</th>
+              <th class="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase whitespace-nowrap">Actions</th>
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200">
             ${pageRows.length === 0 ? `<tr><td colspan="10" class="px-4 py-6 text-center text-gray-400 text-xs">No closed policies recorded.</td></tr>` : pageRows.map((q, idx) => {
-              const start = q.inception_date ? new Date(`${String(q.inception_date).slice(0, 10)}T00:00:00`) : null;
-              const end = q.expiry_date ? new Date(`${String(q.expiry_date).slice(0, 10)}T00:00:00`) : null;
-              const today = new Date();
-              const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-              let earnedPremium = 0;
-              if (start && end && !Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && end > start) {
-                const totalDays = (end.getTime() - start.getTime()) / 86400000;
-                const elapsedDays = Math.min(totalDays, Math.max(0, (todayStart.getTime() - start.getTime()) / 86400000));
-                earnedPremium = Number(q.gross_premium || 0) * (elapsedDays / totalDays);
-              }
-              earnedPremium = Math.max(0, Math.min(Number(q.gross_premium || 0), earnedPremium));
-              const unearnedPremium = Math.max(0, Number(q.gross_premium || 0) - earnedPremium);
-              const rowNumber = (closedQuotationPage - 1) * closedQuotationPageSize + idx + 1;
+              const rowNo = (typeof closedQuotationPage !== 'undefined' ? (closedQuotationPage - 1) * 10 : 0) + idx + 1;
+              const sourceRec = q.transaction_type === 'ENDORSEMENT'
+                ? closedQuotRecords.find((x) => String(x.id) === String(q.id)) || q
+                : closedQuotRecords.find((x) => q.reg_no && String(x.reg_no || '').trim() === String(q.reg_no).trim())
+                  || closedQuotRecords.find((x) => q.policy_no && String(x.policy_no || '').trim().toUpperCase() === String(q.policy_no).trim().toUpperCase())
+                  || q;
+              const regNoVal = sourceRec.reg_no || q.reg_no || '-';
+              const policyNoVal = q.policy_no || sourceRec.policy_no || '-';
+              const rawClientVal = sourceRec.client_name || q.client_name || q.customer_name || '-';
+              const clientVal = String(rawClientVal).replace(/\s+QQ\s+[\s\S]*$/i, '').trim() || '-';
+              const qqVal = String(sourceRec.client_qq || q.client_qq || '').trim() || '-';
+              const cobVal = sourceRec.cob_name || sourceRec.cob_code || q.cob_name || q.cob_code || q.lob_name || q.lob_code || '-';
+              const isEndorsement = q.transaction_type === 'ENDORSEMENT' || sourceRec.transaction_type === 'ENDORSEMENT';
+              const incDateVal = isEndorsement
+                ? q.effective_date || sourceRec.effective_date || q.inception_date || sourceRec.inception_date
+                : q.inception_date || sourceRec.inception_date;
+              const incVal = incDateVal ? String(incDateVal).slice(0, 10) : '-';
+              const expVal = (q.expiry_date || sourceRec.expiry_date || sourceRec.conversion_to) ? String(q.expiry_date || sourceRec.expiry_date || sourceRec.conversion_to).slice(0, 10) : '-';
+              const statusVal = q.status || sourceRec.status || 'Closed';
+              const recIdVal = sourceRec.id || q.id || '';
               return `
                 <tr class="hover:bg-slate-50">
-                  <td class="cq-col-no px-3 py-3 text-center text-xs text-slate-500 tabular-nums whitespace-nowrap">${rowNumber}</td>
-                  <td class="cq-col-reg px-3 py-3 font-mono text-xs font-bold text-blue-900">
-                    ${q.reg_no && String(q.reg_no).trim() !== '-' ? `
-                      <button type="button" data-close-query-reg="${escapeHtml(q.reg_no)}" class="btn-open-closed-reg-history text-blue-800 hover:text-blue-600 hover:underline" title="View Quotation Registration Form History (Read-Only)">
-                        ${escapeHtml(q.reg_no)}
+                  <td class="px-3 py-3 text-xs text-slate-500 tabular-nums">${rowNo}</td>
+                  <td class="cq-col-reg px-3 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">
+                    ${regNoVal && String(regNoVal).trim() !== '-' ? `
+                      <button type="button" data-close-query-reg="${escapeHtml(regNoVal)}" class="btn-open-closed-reg-history text-blue-800 hover:text-blue-600 hover:underline" title="View Quotation Registration Form History (Read-Only)">
+                        ${escapeHtml(regNoVal)}
                       </button>
-                    ` : escapeHtml(q.reg_no || '-')}
+                    ` : escapeHtml(regNoVal)}
+                    ${isEndorsement ? `<span class="mt-1 block font-sans text-[10px] font-semibold text-amber-800">Endorsement No. ${escapeHtml(sourceRec.endorsement_number || '-')}</span>` : ''}
                   </td>
-                  <td class="cq-col-policy px-3 py-3 font-mono text-xs font-bold text-blue-900"><span class="cq-policy-value">${escapeHtml(q.policy_no || '-')}</span></td>
-                  <td class="cq-col-client px-3 py-3 text-xs"><span class="cq-client-value">${escapeHtml(q.client_name || q.customer_name || '-')}</span></td>
-                  <td class="cq-col-date px-3 py-3 font-mono text-xs whitespace-nowrap">${q.inception_date ? String(q.inception_date).slice(0, 10) : '-'}</td>
-                  <td class="cq-col-date px-3 py-3 font-mono text-xs whitespace-nowrap">${q.expiry_date ? String(q.expiry_date).slice(0, 10) : '-'}</td>
-                  <td class="cq-col-money px-3 py-3 text-right font-mono text-xs tabular-nums whitespace-nowrap">${formatCurrency(q.tsi_amount, q.currency_code)}</td>
-                  <td class="cq-col-money px-3 py-3 text-right font-mono text-xs tabular-nums whitespace-nowrap">${formatCurrency(q.gross_premium, q.currency_code)}</td>
-                  <td class="cq-col-money px-3 py-3 text-right font-mono text-xs tabular-nums whitespace-nowrap">${formatCurrency(earnedPremium, q.currency_code)}</td>
-                  <td class="cq-col-money px-3 py-3 text-right font-mono text-xs tabular-nums whitespace-nowrap">${formatCurrency(unearnedPremium, q.currency_code)}</td>
+                  <td class="cq-col-policy px-3 py-3 font-mono text-xs font-bold text-emerald-800 whitespace-nowrap"><span class="cq-policy-value">${escapeHtml(policyNoVal)}</span></td>
+                  <td class="cq-col-client px-3 py-3 text-xs font-semibold text-slate-800"><span class="cq-client-value">${escapeHtml(clientVal)}</span></td>
+                  <td class="px-3 py-3 text-xs text-slate-700">${escapeHtml(qqVal)}</td>
+                  <td class="px-3 py-3 text-xs text-slate-700">${escapeHtml(cobVal)}</td>
+                  <td class="cq-col-date px-3 py-3 font-mono text-xs whitespace-nowrap">${escapeHtml(incVal)}</td>
+                  <td class="cq-col-date px-3 py-3 font-mono text-xs whitespace-nowrap">${escapeHtml(expVal)}</td>
+                  <td class="px-3 py-3">${renderStatusBadge(statusVal)}</td>
+                  <td class="px-3 py-3 text-xs space-x-2 whitespace-nowrap">
+                    ${regNoVal && String(regNoVal).trim() !== '-' ? `
+                      <button type="button" data-close-query-reg="${escapeHtml(regNoVal)}" class="btn-open-closed-reg-history text-blue-700 hover:underline font-semibold"><i class="fas fa-history mr-0.5"></i>History</button>
+                    ` : ''}
+                    ${recIdVal ? `
+                      ${isEndorsement
+                        ? `                        <button type="button" data-closed-endorsement="${escapeHtml(recIdVal)}" class="btn-closed-endorsement inline-flex min-h-11 cursor-pointer items-center px-2 text-blue-700 hover:underline active:text-blue-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 font-semibold"><i class="fas fa-file-signature mr-0.5"></i>Endorsement</button>`
+                        : `<button type="button" data-closed-qslip="${escapeHtml(recIdVal)}" class="btn-closed-qslip text-blue-700 hover:underline font-semibold"><i class="fas fa-file-alt mr-0.5"></i>Quotation Slip</button>
+                           <button type="button" data-closed-pslip="${escapeHtml(recIdVal)}" class="btn-closed-pslip text-emerald-700 hover:underline font-semibold"><i class="fas fa-file-signature mr-0.5"></i>Placing Slip</button>`}
+                    ` : ''}
+                  </td>
                 </tr>
               `;
             }).join('')}
           </tbody>
         </table>
       </div>
-      <div id="closedQuotationPagination" class="px-4 py-3 border-t flex items-center justify-between gap-3 bg-slate-50 text-xs">
-        <span>Showing ${closedRows.length === 0 ? 0 : (closedQuotationPage - 1) * closedQuotationPageSize + 1}-${Math.min(closedQuotationPage * closedQuotationPageSize, closedRows.length)} of ${closedRows.length} records</span>
+      <div id="closedQuotationPagination" class="px-4 py-3 border-t flex flex-wrap items-center justify-between gap-3 bg-slate-50 text-xs">
+        <span>Showing ${v210ClosedFrom}-${v210ClosedTo} of ${v210ClosedTotal} records</span>
         <div class="flex items-center gap-2">
-          <button type="button" id="closedQuotationPrev" ${closedQuotationPage <= 1 ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Previous</button>
-          <span>Page ${closedQuotationPage} of ${closedQuotationTotalPages}</span>
-          <button type="button" id="closedQuotationNext" ${closedQuotationPage >= closedQuotationTotalPages ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Next</button>
+          <button type="button" id="closedQuotationPrev" ${v210ClosedCurPage <= 1 ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Previous</button>
+          <span>Page ${v210ClosedCurPage} of ${v209ClosedTotalPages}</span>
+          <button type="button" id="closedQuotationNext" ${v210ClosedCurPage >= v209ClosedTotalPages ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Next</button>
+        </div>
+      </div>
+    </div>
+  
+    <div id="closedQuotationAnalyticsSection" class="bg-white rounded-xl shadow p-6 mt-6">
+      <div class="flex flex-wrap justify-between items-center gap-3 mb-5 pb-3 border-b border-slate-100">
+        <div>
+          <h3 class="text-base font-bold text-gray-800"><i class="fas fa-chart-pie text-blue-600 mr-2"></i>Closed Quotation Distribution Analytics</h3>
+          <p class="text-xs text-slate-500">Closed policies summary: <strong>${closedChartStats.filteredCount}</strong> policies | Total Gross Premium: <strong class="font-mono">${formatCurrency(closedChartStats.totalPremium, 'IDR')}</strong></p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="inline-flex rounded-lg border border-slate-200 overflow-hidden text-xs font-semibold" role="group" aria-label="Chart Metric Toggle">
+            <button type="button" id="closedChartMetricCount" class="px-3 py-1.5 ${closedChartMetricMode === 'COUNT' ? 'bg-blue-700 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}">Policy Count</button>
+            <button type="button" id="closedChartMetricPremium" class="px-3 py-1.5 ${closedChartMetricMode === 'PREMIUM' ? 'bg-blue-700 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}">Gross Premium</button>
+          </div>
+          <select id="closedChartYearSelect" class="form-input py-1.5 text-xs w-28">
+            <option value="">All Years</option>
+            ${closedChartYears.map((y) => `<option value="${y}" ${String(closedChartYearFilter) === String(y) ? 'selected' : ''}>${y}</option>`).join('')}
+          </select>
+          <select id="closedChartMarketingSelect" class="form-input py-1.5 text-xs w-40">
+            <option value="">All Marketing</option>
+            ${closedChartMarketingOpts.map((m) => `<option value="${escapeHtml(m)}" ${closedChartMarketingFilter === m ? 'selected' : ''}>${escapeHtml(m)}</option>`).join('')}
+          </select>
+          <select id="closedChartAgentSelect" class="form-input py-1.5 text-xs w-40">
+            <option value="">All Agents</option>
+            ${closedChartAgentOpts.map((a) => `<option value="${escapeHtml(a)}" ${closedChartAgentFilter === a ? 'selected' : ''}>${escapeHtml(a)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="border border-slate-200 rounded-lg p-4">
+          <h4 class="text-xs font-bold uppercase tracking-wide text-slate-700 mb-3"><i class="fas fa-layer-group text-blue-600 mr-1.5"></i>COB (Class of Business) Comparison</h4>
+          <div id="closedChartCobContainer">${renderClosedQuotationPieSvg(closedChartStats.cobSeries, closedChartMetricMode)}</div>
+        </div>
+        <div class="border border-slate-200 rounded-lg p-4">
+          <h4 class="text-xs font-bold uppercase tracking-wide text-slate-700 mb-3"><i class="fas fa-building text-emerald-600 mr-1.5"></i>Client Type Comparison (Corporate / Individual / Government / Others)</h4>
+          <div id="closedChartClientSegmentContainer">${renderClosedQuotationPieSvg(closedChartStats.segmentSeries, closedChartMetricMode, ['#1d4ed8', '#059669', '#d97706', '#64748b'])}</div>
         </div>
       </div>
     </div>
@@ -12125,6 +15855,24 @@ async function renderTxnClosedQuotationView(container) {
       await renderTxnClosedQuotationView(container);
     }
   };
+  document.querySelectorAll('.btn-closed-qslip').forEach((btn) => {
+    btn.onclick = () => {
+      const rec = closedQuotRecords.find((x) => String(x.id) === String(btn.dataset.closedQslip));
+      if (rec) openHistoricalSlipWindow(rec, 'CLIENT_QUOTATION');
+    };
+  });
+  document.querySelectorAll('.btn-closed-pslip').forEach((btn) => {
+    btn.onclick = () => {
+      const rec = closedQuotRecords.find((x) => String(x.id) === String(btn.dataset.closedPslip));
+      if (rec) openHistoricalSlipWindow(rec, 'INSURER_PLACING');
+    };
+  });
+  document.querySelectorAll('.btn-closed-endorsement').forEach((btn) => {
+    btn.onclick = () => {
+      const registration = closedQuotRecords.find((row) => String(row.id) === String(btn.dataset.closedEndorsement));
+      if (registration) printRegisteredEndorsementV2250(registration);
+    };
+  });
   document.querySelectorAll('.btn-open-closed-reg-history').forEach((btn) => {
     btn.onclick = () => {
       const regNo = String(btn.dataset.closeQueryReg || '').trim();
@@ -12134,6 +15882,64 @@ async function renderTxnClosedQuotationView(container) {
       if (rec) openQuotationFormHistoryModal(rec);
     };
   });
+
+  document.getElementById('closedChartYearSelect')?.addEventListener('change', (e) => {
+    closedChartYearFilter = e.target.value;
+    renderTxnClosedQuotationView(container);
+  });
+  document.getElementById('closedChartMarketingSelect')?.addEventListener('change', (e) => {
+    closedChartMarketingFilter = e.target.value;
+    renderTxnClosedQuotationView(container);
+  });
+  document.getElementById('closedChartAgentSelect')?.addEventListener('change', (e) => {
+    closedChartAgentFilter = e.target.value;
+    renderTxnClosedQuotationView(container);
+  });
+  document.getElementById('closedChartMetricCount')?.addEventListener('click', () => {
+    closedChartMetricMode = 'COUNT';
+    renderTxnClosedQuotationView(container);
+  });
+  document.getElementById('closedChartMetricPremium')?.addEventListener('click', () => {
+    closedChartMetricMode = 'PREMIUM';
+    renderTxnClosedQuotationView(container);
+  });
+
+  // v2.09 Uniform search & 4-filter listeners for Closed Quotation table (independent of pie charts)
+  (() => {
+    const sEl = document.getElementById('closedTableSearchInput');
+    if (sEl) {
+      let t = null;
+      sEl.addEventListener('input', () => {
+        clearTimeout(t);
+        t = setTimeout(() => { closedTableSearch = sEl.value; if (typeof closedQuotationPage !== 'undefined') closedQuotationPage = 1; renderTxnClosedQuotationView(container); }, 250);
+      });
+    }
+    document.getElementById('closedTableSearchClear')?.addEventListener('click', () => { closedTableSearch = ''; if (typeof closedQuotationPage !== 'undefined') closedQuotationPage = 1; renderTxnClosedQuotationView(container); });
+    document.getElementById('closedTableYearFilter')?.addEventListener('change', (e) => { closedTableYearFilter = e.target.value; if (typeof closedQuotationPage !== 'undefined') closedQuotationPage = 1; renderTxnClosedQuotationView(container); });
+    document.getElementById('closedTableMarketingFilter')?.addEventListener('change', (e) => { closedTableMarketingFilter = e.target.value; if (typeof closedQuotationPage !== 'undefined') closedQuotationPage = 1; renderTxnClosedQuotationView(container); });
+    document.getElementById('closedTableAgentFilter')?.addEventListener('change', (e) => { closedTableAgentFilter = e.target.value; if (typeof closedQuotationPage !== 'undefined') closedQuotationPage = 1; renderTxnClosedQuotationView(container); });
+    document.getElementById('closedTableTypeFilter')?.addEventListener('change', (e) => { closedTableTypeFilter = e.target.value; if (typeof closedQuotationPage !== 'undefined') closedQuotationPage = 1; renderTxnClosedQuotationView(container); });
+  })();
+
+  // v2.10 Synced pagination controls for Closed Quotation real-time filtered results
+  const v210ClPrev = document.getElementById('closedQuotationPrev');
+  const v210ClNext = document.getElementById('closedQuotationNext');
+  if (v210ClPrev) {
+    v210ClPrev.onclick = () => {
+      if (typeof closedQuotationPage !== 'undefined' && closedQuotationPage > 1) {
+        closedQuotationPage -= 1;
+        renderTxnClosedQuotationView(container);
+      }
+    };
+  }
+  if (v210ClNext) {
+    v210ClNext.onclick = () => {
+      if (typeof closedQuotationPage !== 'undefined' && closedQuotationPage < v209ClosedTotalPages) {
+        closedQuotationPage += 1;
+        renderTxnClosedQuotationView(container);
+      }
+    };
+  }
 }
 
 async function renderTxnDeletedQuotationView(container) {
@@ -12143,7 +15949,26 @@ async function renderTxnDeletedQuotationView(container) {
   const deletedQuotationPageSize = 10;
   const deletedQuotationTotalPages = Math.max(1, Math.ceil(deletedQuotations.length / deletedQuotationPageSize));
   deletedQuotationPage = Math.min(deletedQuotationPage, deletedQuotationTotalPages);
-  const pageRows = deletedQuotations.slice((deletedQuotationPage - 1) * deletedQuotationPageSize, deletedQuotationPage * deletedQuotationPageSize);
+    const v209DelCusts = Array.isArray(lookups?.customers) ? lookups.customers : [];
+  const v209DelOpts = extractTxnFilterOptions(deletedQuotations, v209DelCusts);
+  const v209FilteredDeletedRows = filterTxnRecordsUniform(deletedQuotations, v209DelCusts, {
+    search: deletedTableSearch,
+    year: deletedTableYearFilter,
+    marketing: deletedTableMarketingFilter,
+    agent: deletedTableAgentFilter,
+    type: deletedTableTypeFilter,
+  });
+  const v210DelTotal = v209FilteredDeletedRows.length;
+  const v210DelTotalPages = Math.max(Math.ceil(v210DelTotal / 10), 1);
+  if (typeof deletedQuotationPage !== 'undefined') {
+    if (deletedQuotationPage > v210DelTotalPages) deletedQuotationPage = v210DelTotalPages;
+    if (deletedQuotationPage < 1) deletedQuotationPage = 1;
+  }
+  const v210DelCurPage = typeof deletedQuotationPage !== 'undefined' ? deletedQuotationPage : 1;
+  const v210DelStartIdx = (v210DelCurPage - 1) * 10;
+  const v210DelFrom = v210DelTotal === 0 ? 0 : v210DelStartIdx + 1;
+  const v210DelTo = Math.min(v210DelStartIdx + 10, v210DelTotal);
+  const pageRows = v209FilteredDeletedRows.slice(v210DelStartIdx, v210DelStartIdx + 10);
 
   container.innerHTML = `
     <div class="mb-6">
@@ -12152,47 +15977,83 @@ async function renderTxnDeletedQuotationView(container) {
     </div>
     <div class="bg-white rounded-lg shadow overflow-hidden">
       <div class="table-responsive">
-        <table class="min-w-full divide-y divide-gray-200 text-sm">
+        ${buildUniformTxnToolbarHtml({
+        toolbarId: 'deletedTableUniformToolbar',
+        searchId: 'deletedTableSearchInput',
+        clearId: 'deletedTableSearchClear',
+        searchVal: deletedTableSearch,
+        yearId: 'deletedTableYearFilter',
+        yearVal: deletedTableYearFilter,
+        yearOptions: v209DelOpts.years,
+        marketingId: 'deletedTableMarketingFilter',
+        marketingVal: deletedTableMarketingFilter,
+        marketingOptions: v209DelOpts.marketings,
+        agentId: 'deletedTableAgentFilter',
+        agentVal: deletedTableAgentFilter,
+        agentOptions: v209DelOpts.agents,
+        typeId: 'deletedTableTypeFilter',
+        typeVal: deletedTableTypeFilter,
+      })}
+      <table class="min-w-full divide-y divide-gray-200 text-sm" id="deletedQuotationTable">
           <thead class="bg-gray-50">
             <tr>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">No.</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Reg No.</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Policy No.</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Client</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Inception Date</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Expiry Date</th>
-              <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">TSI</th>
-              <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Premium</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Action</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap w-12">No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Reg No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Policy No.</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Client</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">QQ Name</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">COB</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Inception date</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Expiry date</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Quotation Late</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Status</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Reason</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Actions</th>
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200">
-            ${pageRows.length === 0 ? `<tr><td colspan="9" class="px-4 py-6 text-center text-gray-400 text-xs">No deleted quotations found.</td></tr>` : pageRows.map((q, idx) => `
+            ${pageRows.length === 0 ? `<tr><td colspan="12" class="px-4 py-6 text-center text-gray-400 text-xs">No deleted quotations found.</td></tr>` : pageRows.map((q, idx) => {
+              const rowNo = (typeof deletedQuotationPage !== 'undefined' ? (deletedQuotationPage - 1) * 10 : 0) + idx + 1;
+              const qqVal = String(q.client_qq || '').trim() || '-';
+              const cobVal = q.cob_name || q.cob_code || '-';
+              const incVal = q.inception_date ? String(q.inception_date).slice(0, 10) : '-';
+              const expVal = (q.expiry_date || q.conversion_to) ? String(q.expiry_date || q.conversion_to).slice(0, 10) : '-';
+              const lateVal = q.created_at ? computeQuotationAgeText(q.created_at, 'Deleted', q.deleted_at || q.closed_at) : '-';
+              const reasonVal = String(q.delete_reason || '').trim() || '-';
+              return `
               <tr class="hover:bg-slate-50">
-                <td class="px-4 py-3 text-xs text-slate-500 tabular-nums">${(deletedQuotationPage - 1) * deletedQuotationPageSize + idx + 1}</td>
-                <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900">${escapeHtml(q.reg_no || '-')}</td>
-                <td class="px-4 py-3 font-mono text-xs font-semibold text-emerald-800">${escapeHtml(q.policy_no || '-')}</td>
-                <td class="px-4 py-3">${escapeHtml(q.client_name || q.customer_name || '-')}</td>
-                <td class="px-4 py-3 font-mono text-xs whitespace-nowrap">${q.inception_date ? String(q.inception_date).slice(0, 10) : '-'}</td>
-                <td class="px-4 py-3 font-mono text-xs whitespace-nowrap">${q.expiry_date ? String(q.expiry_date).slice(0, 10) : '-'}</td>
-                <td class="px-4 py-3 text-right font-mono text-xs tabular-nums whitespace-nowrap">${formatCurrency(q.tsi_amount, q.currency_code)}</td>
-                <td class="px-4 py-3 text-right font-mono text-xs tabular-nums whitespace-nowrap">${formatCurrency(q.premium_amount ?? q.premium_details?.gross_premium ?? 0, q.currency_code)}</td>
-                <td class="px-4 py-3">
+                <td class="px-4 py-3 text-xs text-slate-500 tabular-nums">${rowNo}</td>
+                <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">
+                  <button type="button" data-deleted-reg-id="${q.id}" class="btn-deleted-reg-history text-blue-800 hover:text-blue-600 hover:underline font-mono font-bold" title="View Deleted Quotation Form & Audit Info (Read-Only)">
+                    ${escapeHtml(q.reg_no || '-')}
+                  </button>
+                </td>
+                <td class="px-4 py-3 font-mono text-xs font-semibold text-emerald-800 whitespace-nowrap">${escapeHtml(q.policy_no || '-')}</td>
+                <td class="px-4 py-3 text-xs font-semibold text-slate-800">${escapeHtml(q.client_name || q.customer_name || '-')}</td>
+                <td class="px-4 py-3 text-xs text-slate-700">${escapeHtml(qqVal)}</td>
+                <td class="px-4 py-3 text-xs text-slate-700">${escapeHtml(cobVal)}</td>
+                <td class="px-4 py-3 font-mono text-xs whitespace-nowrap">${escapeHtml(incVal)}</td>
+                <td class="px-4 py-3 font-mono text-xs whitespace-nowrap">${escapeHtml(expVal)}</td>
+                <td class="px-4 py-3 font-mono text-xs text-amber-800 font-semibold whitespace-nowrap">${escapeHtml(lateVal)}</td>
+                <td class="px-4 py-3">${renderStatusBadge('DELETED')}</td>
+                <td class="px-4 py-3 text-xs text-slate-700 max-w-xs break-words">${escapeHtml(reasonVal)}</td>
+                <td class="px-4 py-3 whitespace-nowrap">
                   <button type="button" data-restore-quotation="${q.id}" class="btn-restore-deleted-quotation px-3 py-1.5 rounded-md border border-emerald-200 bg-emerald-50 text-xs font-semibold text-emerald-700 hover:bg-emerald-100">
                     <i class="fas fa-undo mr-1"></i>Restore
                   </button>
                 </td>
               </tr>
-            `).join('')}
+              `;
+            }).join('')}
           </tbody>
         </table>
       </div>
-      <div id="deletedQuotationPagination" class="px-4 py-3 border-t flex items-center justify-between gap-3 bg-slate-50 text-xs">
-        <span>Showing ${deletedQuotations.length === 0 ? 0 : (deletedQuotationPage - 1) * deletedQuotationPageSize + 1}-${Math.min(deletedQuotationPage * deletedQuotationPageSize, deletedQuotations.length)} of ${deletedQuotations.length} records</span>
+      <div id="deletedQuotationPagination" class="px-4 py-3 border-t flex flex-wrap items-center justify-between gap-3 bg-slate-50 text-xs">
+        <span>Showing ${v210DelFrom}-${v210DelTo} of ${v210DelTotal} records</span>
         <div class="flex items-center gap-2">
-          <button type="button" id="deletedQuotationPrev" ${deletedQuotationPage <= 1 ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Previous</button>
-          <span>Page ${deletedQuotationPage} of ${deletedQuotationTotalPages}</span>
-          <button type="button" id="deletedQuotationNext" ${deletedQuotationPage >= deletedQuotationTotalPages ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Next</button>
+          <button type="button" id="deletedQuotationPrev" ${v210DelCurPage <= 1 ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Previous</button>
+          <span>Page ${v210DelCurPage} of ${v210DelTotalPages}</span>
+          <button type="button" id="deletedQuotationNext" ${v210DelCurPage >= v210DelTotalPages ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Next</button>
         </div>
       </div>
     </div>
@@ -12223,102 +16084,391 @@ async function renderTxnDeletedQuotationView(container) {
       await renderTxnDeletedQuotationView(container);
     }
   };
+
+  document.querySelectorAll('.btn-deleted-reg-history').forEach((btn) => {
+    btn.onclick = () => {
+      const rec = pageRows.find((x) => String(x.id) === String(btn.dataset.deletedRegId));
+      if (rec) openQuotationFormHistoryModal(rec);
+    };
+  });
+
+  // v2.09 Uniform search & 4-filter listeners for Deleted Quotation table
+  (() => {
+    const sEl = document.getElementById('deletedTableSearchInput');
+    if (sEl) {
+      let t = null;
+      sEl.addEventListener('input', () => {
+        clearTimeout(t);
+        t = setTimeout(() => { deletedTableSearch = sEl.value; if (typeof deletedQuotationPage !== 'undefined') deletedQuotationPage = 1; renderTxnDeletedQuotationView(container); }, 250);
+      });
+    }
+    document.getElementById('deletedTableSearchClear')?.addEventListener('click', () => { deletedTableSearch = ''; if (typeof deletedQuotationPage !== 'undefined') deletedQuotationPage = 1; renderTxnDeletedQuotationView(container); });
+    document.getElementById('deletedTableYearFilter')?.addEventListener('change', (e) => { deletedTableYearFilter = e.target.value; if (typeof deletedQuotationPage !== 'undefined') deletedQuotationPage = 1; renderTxnDeletedQuotationView(container); });
+    document.getElementById('deletedTableMarketingFilter')?.addEventListener('change', (e) => { deletedTableMarketingFilter = e.target.value; if (typeof deletedQuotationPage !== 'undefined') deletedQuotationPage = 1; renderTxnDeletedQuotationView(container); });
+    document.getElementById('deletedTableAgentFilter')?.addEventListener('change', (e) => { deletedTableAgentFilter = e.target.value; if (typeof deletedQuotationPage !== 'undefined') deletedQuotationPage = 1; renderTxnDeletedQuotationView(container); });
+    document.getElementById('deletedTableTypeFilter')?.addEventListener('change', (e) => { deletedTableTypeFilter = e.target.value; if (typeof deletedQuotationPage !== 'undefined') deletedQuotationPage = 1; renderTxnDeletedQuotationView(container); });
+  })();
+
+  // v2.10 Synced 10-row pagination controls for Deleted Quotation
+  const v210DelPrev = document.getElementById('deletedQuotationPrev');
+  const v210DelNext = document.getElementById('deletedQuotationNext');
+  if (v210DelPrev) {
+    v210DelPrev.onclick = () => {
+      if (typeof deletedQuotationPage !== 'undefined' && deletedQuotationPage > 1) {
+        deletedQuotationPage -= 1;
+        renderTxnDeletedQuotationView(container);
+      }
+    };
+  }
+  if (v210DelNext) {
+    v210DelNext.onclick = () => {
+      if (typeof deletedQuotationPage !== 'undefined' && deletedQuotationPage < v210DelTotalPages) {
+        deletedQuotationPage += 1;
+        renderTxnDeletedQuotationView(container);
+      }
+    };
+  }
+}
+
+let rollbackQuotationPage = 1;
+let rollbackSearchQuery = '';
+let rollbackYearFilter = '';
+let rollbackMarketingFilter = '';
+let rollbackAgentFilter = '';
+let rollbackTypeFilter = '';
+
+function classifyRollbackBusinessType(rec) {
+  if (!rec) return 'New Business';
+  const endorsVal = String(rec.endors || '').trim().toUpperCase();
+  const hasRenewalSource = rec.renewal_source_id !== null && rec.renewal_source_id !== undefined && String(rec.renewal_source_id).trim() !== '';
+  const hasRenewalReg = String(rec.renewal_source_reg_no || '').trim() !== '';
+  if (endorsVal === 'RENEWAL' || hasRenewalSource || hasRenewalReg || Boolean(rec.is_renewal)) {
+    return 'Renewal';
+  }
+  return 'New Business';
+}
+
+function filterRollbackQuotations(records = [], customersMaster = [], filters = {}) {
+  const {
+    search = '',
+    year = '',
+    marketing = '',
+    agent = '',
+    type = '',
+  } = filters;
+  const custById = new Map();
+  (Array.isArray(customersMaster) ? customersMaster : []).forEach((c) => {
+    if (c && c.id !== undefined && c.id !== null) custById.set(String(c.id), c);
+  });
+  const qNorm = String(search || '').trim().toLowerCase();
+
+  return (Array.isArray(records) ? records : []).filter((r) => {
+    const recYear = String(r.inception_date || r.effective_date || r.created_at || '').slice(0, 4);
+    const mktName = String(r.marketing_name || custById.get(String(r.marketing_id))?.name || '').trim();
+    const agtName = String(r.agent_name || custById.get(String(r.agent_id))?.name || '').trim();
+    const bizType = classifyRollbackBusinessType(r);
+
+    if (year && recYear !== String(year)) return false;
+    if (marketing && mktName !== String(marketing)) return false;
+    if (agent && agtName !== String(agent)) return false;
+    if (type && bizType !== String(type)) return false;
+
+    if (qNorm) {
+      const hay = [
+        r.reg_no,
+        r.policy_no,
+        r.client_name,
+        r.client_qq,
+        r.cob_name,
+        r.cob_code,
+        r.status,
+        r.rollback_reason,
+        mktName,
+        agtName,
+        bizType,
+      ].map((v) => String(v || '')).join(' ').toLowerCase();
+      if (!hay.includes(qNorm)) return false;
+    }
+    return true;
+  });
 }
 
 async function renderTxnRollbackView(container) {
-  const [{ data: closedRows }, { data: logs }] = await Promise.all([
-    apiRequest('/master/quotation-records?page=1&limit=100&status_filter=CLOSED').catch(() => ({ data: [] })),
-    apiRequest('/audit-logs').catch(() => ({ data: [] })),
+  const [closedRes, logsRes, lookupsRes] = await Promise.all([
+    apiRequest(`/master/quotation-records?page=1&limit=100&status_filter=CLOSED&_ts=${Date.now()}`, { cache: 'no-store' }).catch(() => ({ data: [] })),
+    apiRequest(`/audit-logs?_ts=${Date.now()}`, { cache: 'no-store' }).catch(() => ({ data: [] })),
+    (Array.isArray(lookups?.customers) && lookups.customers.length > 0)
+      ? Promise.resolve({ data: lookups })
+      : apiRequest(`/master/lookups?_ts=${Date.now()}`, { cache: 'no-store' }).catch(() => ({ data: null })),
   ]);
+
+  if (lookupsRes?.data && Array.isArray(lookupsRes.data.customers)) {
+    lookups = { ...lookups, ...lookupsRes.data };
+  }
+
+  const allCustomers = Array.isArray(lookups?.customers) ? lookups.customers : [];
+  const closedQuots = (closedRes.data || []).filter((q) => {
+    const isAct = q.is_active === undefined || q.is_active === null || Number(q.is_active) === 1;
+    const isClosed = String(q.status || '').trim().toLowerCase() === 'closed'
+      || String(q.closing_status || '').trim().toLowerCase() === 'closed';
+    return isAct && isClosed;
+  });
+  const logs = logsRes.data || [];
+
+  const yearOptions = Array.from(new Set(
+    closedQuots
+      .map((r) => String(r.inception_date || r.effective_date || r.created_at || '').slice(0, 4))
+      .filter((y) => /^\d{4}$/.test(y))
+  )).sort((a, b) => Number(b) - Number(a));
+
+  const marketingOptions = Array.from(new Set(
+    closedQuots
+      .map((r) => String(r.marketing_name || allCustomers.find((c) => String(c.id) === String(r.marketing_id))?.name || '').trim())
+      .filter(Boolean)
+  )).sort();
+
+  const agentOptions = Array.from(new Set(
+    closedQuots
+      .map((r) => String(r.agent_name || allCustomers.find((c) => String(c.id) === String(r.agent_id))?.name || '').trim())
+      .filter(Boolean)
+  )).sort();
+
+  const filteredQuots = filterRollbackQuotations(closedQuots, allCustomers, {
+    search: rollbackSearchQuery,
+    year: rollbackYearFilter,
+    marketing: rollbackMarketingFilter,
+    agent: rollbackAgentFilter,
+    type: rollbackTypeFilter,
+  });
+
+  const pageSize = 10;
+  const totalFiltered = filteredQuots.length;
+  const totalPages = Math.max(Math.ceil(totalFiltered / pageSize), 1);
+  if (rollbackQuotationPage > totalPages) rollbackQuotationPage = totalPages;
+  if (rollbackQuotationPage < 1) rollbackQuotationPage = 1;
+  const startIdx = (rollbackQuotationPage - 1) * pageSize;
+  const pageRows = filteredQuots.slice(startIdx, startIdx + pageSize);
+  const showingFrom = totalFiltered === 0 ? 0 : startIdx + 1;
+  const showingTo = Math.min(startIdx + pageSize, totalFiltered);
 
   container.innerHTML = `
     <div class="mb-6">
       <h1 class="text-2xl font-bold text-gray-800">Transactions — Rollback Closed Quotations</h1>
-      <p class="text-gray-600 text-sm">Only quotations with Closing Status = Closed and Status = Closed are eligible for rollback. Rolled-back quotations return to Quotation List with Status = Re Open for correction.</p>
+      <p class="text-gray-600 text-sm">Re-open closed quotations for controlled correction. Linked Debit/Credit Notes are marked ROLLED_BACK and every action is recorded in the audit trail.</p>
     </div>
 
     <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
-      <div class="px-6 py-4 border-b flex justify-between items-center">
-        <h3 class="font-bold text-gray-800"><i class="fas fa-undo-alt mr-2 text-amber-600"></i>Closed Quotations Eligible for Rollback</h3>
-        <span class="text-xs text-slate-500">Eligible Records: <strong>${closedRows.length}</strong></span>
+      <div class="px-6 py-4 border-b bg-slate-50/70 flex flex-col gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="relative w-full sm:w-80">
+            <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+            <input type="text" id="rollbackSearchInput" value="${escapeHtml(rollbackSearchQuery)}" class="form-input pl-8 pr-8 py-1.5 text-xs w-full" placeholder="Search Reg No, Policy No., Client, QQ, COB..." />
+            <button type="button" id="rollbackSearchClear" class="${rollbackSearchQuery ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs" title="Clear search">&times;</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="rollbackYearFilter" class="form-input py-1.5 text-xs w-28" aria-label="Filter by Year">
+              <option value="">All Years</option>
+              ${yearOptions.map((y) => `<option value="${y}" ${String(rollbackYearFilter) === String(y) ? 'selected' : ''}>${y}</option>`).join('')}
+            </select>
+            <select id="rollbackMarketingFilter" class="form-input py-1.5 text-xs w-40" aria-label="Filter by Marketing">
+              <option value="">All Marketing</option>
+              ${marketingOptions.map((m) => `<option value="${escapeHtml(m)}" ${rollbackMarketingFilter === m ? 'selected' : ''}>${escapeHtml(m)}</option>`).join('')}
+            </select>
+            <select id="rollbackAgentFilter" class="form-input py-1.5 text-xs w-40" aria-label="Filter by Agent">
+              <option value="">All Agents</option>
+              ${agentOptions.map((a) => `<option value="${escapeHtml(a)}" ${rollbackAgentFilter === a ? 'selected' : ''}>${escapeHtml(a)}</option>`).join('')}
+            </select>
+            <select id="rollbackTypeFilter" class="form-input py-1.5 text-xs w-36" aria-label="Filter by Type">
+              <option value="">All Types</option>
+              <option value="New Business" ${rollbackTypeFilter === 'New Business' ? 'selected' : ''}>New Business</option>
+              <option value="Renewal" ${rollbackTypeFilter === 'Renewal' ? 'selected' : ''}>Renewal</option>
+            </select>
+          </div>
+        </div>
       </div>
+
       <div class="table-responsive">
-        <table class="min-w-full divide-y divide-gray-200 text-xs">
+        <table id="rollbackQuotationTable" class="min-w-full divide-y divide-gray-200 text-sm">
           <thead class="bg-gray-50">
             <tr>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Reg No.</th>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Policy No.</th>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Client</th>
-              <th class="px-4 py-3 text-right font-medium text-gray-500 uppercase">Premium</th>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Closing Status</th>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Status</th>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Action</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap w-12">No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Reg No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Policy No.</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Client</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">QQ Name</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">COB</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Inception date</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Expiry date</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Quotation Late</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Status</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Reason</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Actions</th>
             </tr>
           </thead>
           <tbody class="bg-white divide-y divide-gray-200">
-            ${closedRows.length === 0 ? `<tr><td colspan="7" class="px-4 py-6 text-center text-gray-400">No closed quotations available for rollback.</td></tr>` : closedRows.map((q) => `
+            ${pageRows.length === 0 ? `<tr><td colspan="12" class="px-4 py-6 text-center text-gray-400 text-xs">No closed quotations available for rollback.</td></tr>` : pageRows.map((q, idx) => {
+              const rowNo = startIdx + idx + 1;
+              const rawClientVal = q.client_name || q.customer_name || '-';
+              const clientVal = String(rawClientVal).replace(/\s+QQ\s+[\s\S]*$/i, '').trim() || '-';
+              const qqVal = String(q.client_qq || '').trim() || '-';
+              const cobVal = q.cob_name || q.cob_code || '-';
+              const incVal = q.inception_date ? String(q.inception_date).slice(0, 10) : '-';
+              const expVal = (q.expiry_date || q.conversion_to) ? String(q.expiry_date || q.conversion_to).slice(0, 10) : '-';
+              const lateVal = q.created_at ? computeQuotationAgeText(q.created_at, q.status || 'Closed', q.closed_at) : '-';
+              const defaultReasonVal = String(q.rollback_reason || '').trim();
+              return `
               <tr class="hover:bg-slate-50">
-                <td class="px-4 py-3 font-mono font-bold text-blue-900">${escapeHtml(q.reg_no)}</td>
-                <td class="px-4 py-3 font-mono font-semibold text-emerald-800">${escapeHtml(q.policy_no || '-')}</td>
-                <td class="px-4 py-3">${escapeHtml(q.client_name || '-')}</td>
-                <td class="px-4 py-3 text-right font-mono tabular-nums">${formatCurrency(q.premium_amount, q.currency_code)}</td>
-                <td class="px-4 py-3">${renderStatusBadge(q.closing_status)}</td>
-                <td class="px-4 py-3">${renderStatusBadge(q.status)}</td>
-                <td class="px-4 py-3">
-                  <button type="button" data-rb-id="${q.id}" data-rb-reg="${escapeHtml(q.reg_no)}" class="btn-do-rollback px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded text-xs font-semibold">
-                    <i class="fas fa-undo mr-1"></i>Rollback (Re Open)
+                <td class="px-4 py-3 text-xs text-slate-500 tabular-nums">${rowNo}</td>
+                <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap">
+                  <button type="button" data-rb-reg-id="${q.id}" class="btn-rb-reg-history text-blue-800 hover:underline font-mono font-bold" title="View Closed Quotation History (Read-Only)">
+                    ${escapeHtml(q.reg_no || '-')}
+                  </button>
+                </td>
+                <td class="px-4 py-3 font-mono text-xs font-semibold text-emerald-800 whitespace-nowrap">${escapeHtml(q.policy_no || '-')}</td>
+                <td class="px-4 py-3 text-xs font-semibold text-slate-800">${escapeHtml(clientVal)}</td>
+                <td class="px-4 py-3 text-xs text-slate-700">${escapeHtml(qqVal)}</td>
+                <td class="px-4 py-3 text-xs text-slate-700">${escapeHtml(cobVal)}</td>
+                <td class="px-4 py-3 font-mono text-xs whitespace-nowrap">${escapeHtml(incVal)}</td>
+                <td class="px-4 py-3 font-mono text-xs whitespace-nowrap">${escapeHtml(expVal)}</td>
+                <td class="px-4 py-3 font-mono text-xs text-amber-800 font-semibold whitespace-nowrap">${escapeHtml(lateVal)}</td>
+                <td class="px-4 py-3">${renderStatusBadge(q.status || 'Closed')}</td>
+                <td class="px-4 py-3 min-w-[180px]">
+                  <input type="text" data-rollback-reason-id="${q.id}" value="${escapeHtml(defaultReasonVal)}" class="rollback-reason-input form-input py-1 px-2 text-xs w-full" placeholder="Enter rollback reason..." />
+                </td>
+                <td class="px-4 py-3 whitespace-nowrap">
+                  <button type="button" data-rollback-quot="${q.id}" data-rollback-reg="${escapeHtml(q.reg_no || '')}" class="btn-rollback-quot px-3 py-1.5 rounded-md border border-amber-200 bg-amber-50 text-xs font-semibold text-amber-800 hover:bg-amber-100">
+                    <i class="fas fa-undo-alt mr-1"></i>Rollback
                   </button>
                 </td>
               </tr>
-            `).join('')}
+              `;
+            }).join('')}
           </tbody>
         </table>
       </div>
-    </div>
 
-    <div class="bg-white rounded-lg shadow overflow-hidden">
-      <div class="px-6 py-4 border-b"><h3 class="font-bold text-gray-800"><i class="fas fa-history mr-2 text-blue-600"></i>Transaction Audit & Reversal Log</h3></div>
-      <div class="table-responsive">
-        <table class="min-w-full divide-y divide-gray-200 text-xs">
-          <thead class="bg-gray-50">
-            <tr>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Timestamp</th>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">User</th>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Action</th>
-              <th class="px-4 py-3 text-left font-medium text-gray-500 uppercase">Transaction Ref.</th>
-            </tr>
-          </thead>
-          <tbody class="bg-white divide-y divide-gray-200">
-            ${logs.slice(0, 20).map((log) => `
-              <tr class="hover:bg-slate-50">
-                <td class="px-4 py-2.5 font-mono text-slate-500">${new Date(log.created_at).toLocaleString('en-GB')}</td>
-                <td class="px-4 py-2.5 font-semibold">${escapeHtml(log.user_name || log.username || '-')}</td>
-                <td class="px-4 py-2.5 font-bold text-blue-900">${escapeHtml(log.action)}</td>
-                <td class="px-4 py-2.5 font-mono">${escapeHtml(log.transaction_ref || '-')}</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
+      <div id="rollbackQuotationPagination" class="px-4 py-3 border-t flex flex-wrap items-center justify-between gap-3 bg-slate-50 text-xs">
+        <span>Showing ${showingFrom}-${showingTo} of ${totalFiltered} records</span>
+        <div class="flex items-center gap-2">
+          <button type="button" id="rollbackQuotationPrev" ${rollbackQuotationPage <= 1 ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Previous</button>
+          <span>Page ${rollbackQuotationPage} of ${totalPages}</span>
+          <button type="button" id="rollbackQuotationNext" ${rollbackQuotationPage >= totalPages ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Next</button>
+        </div>
       </div>
     </div>
   `;
 
-  document.querySelectorAll('.btn-do-rollback').forEach((btn) => {
+  const searchInputEl = document.getElementById('rollbackSearchInput');
+  const searchClearEl = document.getElementById('rollbackSearchClear');
+  if (searchInputEl) {
+    searchInputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        rollbackSearchQuery = searchInputEl.value;
+        rollbackQuotationPage = 1;
+        renderTxnRollbackView(container);
+      }
+    });
+    let rbSearchTimer = null;
+    searchInputEl.addEventListener('input', () => {
+      clearTimeout(rbSearchTimer);
+      rbSearchTimer = setTimeout(() => {
+        rollbackSearchQuery = searchInputEl.value;
+        rollbackQuotationPage = 1;
+        renderTxnRollbackView(container);
+      }, 250);
+    });
+  }
+  if (searchClearEl) {
+    searchClearEl.onclick = () => {
+      rollbackSearchQuery = '';
+      rollbackQuotationPage = 1;
+      renderTxnRollbackView(container);
+    };
+  }
+
+  document.getElementById('rollbackYearFilter')?.addEventListener('change', (e) => {
+    rollbackYearFilter = e.target.value;
+    rollbackQuotationPage = 1;
+    renderTxnRollbackView(container);
+  });
+  document.getElementById('rollbackMarketingFilter')?.addEventListener('change', (e) => {
+    rollbackMarketingFilter = e.target.value;
+    rollbackQuotationPage = 1;
+    renderTxnRollbackView(container);
+  });
+  document.getElementById('rollbackAgentFilter')?.addEventListener('change', (e) => {
+    rollbackAgentFilter = e.target.value;
+    rollbackQuotationPage = 1;
+    renderTxnRollbackView(container);
+  });
+  document.getElementById('rollbackTypeFilter')?.addEventListener('change', (e) => {
+    rollbackTypeFilter = e.target.value;
+    rollbackQuotationPage = 1;
+    renderTxnRollbackView(container);
+  });
+
+  document.getElementById('rollbackQuotationPrev')?.addEventListener('click', () => {
+    if (rollbackQuotationPage > 1) {
+      rollbackQuotationPage -= 1;
+      renderTxnRollbackView(container);
+    }
+  });
+  document.getElementById('rollbackQuotationNext')?.addEventListener('click', () => {
+    if (rollbackQuotationPage < totalPages) {
+      rollbackQuotationPage += 1;
+      renderTxnRollbackView(container);
+    }
+  });
+
+  document.querySelectorAll('.btn-rb-reg-history').forEach((btn) => {
+    btn.onclick = () => {
+      const rec = closedQuots.find((x) => String(x.id) === String(btn.dataset.rbRegId));
+      if (rec) openQuotationFormHistoryModal(rec);
+    };
+  });
+
+  document.querySelectorAll('.btn-rollback-quot').forEach((btn) => {
     btn.onclick = async () => {
-      const reason = window.prompt(`Enter rollback reason for ${btn.dataset.rbReg}:`, 'Correction required after closing');
-      if (reason === null) return;
+      const id = btn.dataset.rollbackQuot;
+      const regNo = btn.dataset.rollbackReg || '';
+      const reasonInput = document.querySelector(`.rollback-reason-input[data-rollback-reason-id="${id}"]`);
+      let reason = String(reasonInput?.value || '').trim();
+      if (!reason) {
+        reason = String(window.prompt(`Enter rollback reason for ${regNo || '#' + id}:`, '') || '').trim();
+        if (!reason) {
+          showToast('Rollback reason is required.', 'error');
+          if (reasonInput) reasonInput.focus();
+          return;
+        }
+      }
       try {
-        await apiRequest(`/master/quotation-records/${btn.dataset.rbId}/rollback`, {
+        await apiRequest(`/master/quotation-records/${id}/rollback`, {
           method: 'PATCH',
           body: JSON.stringify({ reason }),
         });
-        showToast(`Quotation ${btn.dataset.rbReg} rolled back to Re Open and returned to Quotation List.`);
+        showToast(`Quotation ${regNo} rolled back to Re Open.`);
         await renderTxnRollbackView(container);
       } catch (err) {
-        showToast(`[${err.code}] ${err.message}`, 'error');
+        showToast(`[${err.code || 'ERR'}] ${err.message || 'Rollback failed.'}`, 'error');
       }
     };
   });
+}
+
+let invoiceDnPage = 1;
+let invoiceCnPage = 1;
+let invoicePolicyPage = 1;
+let invoiceDnSearchQuery = '';
+let invoiceCnSearchQuery = '';
+let invoicePolicySearchQuery = '';
+let invoicePolicyYearFilter = '';
+let invoicePolicyMarketingFilter = '';
+let invoicePolicyAgentFilter = '';
+let invoicePolicyTypeFilter = '';
+
+function stripQqSuffixForInvoice(nameVal) {
+  return String(nameVal || '-').replace(/\s+QQ\s+[\s\S]*$/i, '').trim() || '-';
 }
 
 async function renderTxnInvoiceView(container) {
@@ -12326,14 +16476,17 @@ async function renderTxnInvoiceView(container) {
     apiRequest('/underwriting/policies').catch(() => ({ data: [] })),
     apiRequest('/master/quotation-records?page=1&limit=100&status_filter=CLOSED').catch(() => ({ data: [] })),
     apiRequest('/master/quotation-billing-notes?limit=100').catch(() => ({ data: [] })),
-    (Array.isArray(lookups?.lobs) && lookups.lobs.length > 0)
+    (Array.isArray(lookups?.lobs) && lookups.lobs.length > 0 && Array.isArray(lookups?.customers) && lookups.customers.length > 0)
       ? Promise.resolve({ data: lookups })
       : apiRequest('/master/lookups').catch(() => ({ data: null })),
   ]);
-  if (lookupsRes?.data?.lobs && Array.isArray(lookupsRes.data.lobs)) {
+
+  if (lookupsRes?.data) {
     lookups = { ...lookups, ...lookupsRes.data };
   }
+
   const lobsMaster = Array.isArray(lookups?.lobs) ? lookups.lobs : [];
+  const customersMaster = Array.isArray(lookups?.customers) ? lookups.customers : [];
   const resolveLobName = (lobId, lobCode, fallbackName = '') => {
     if (lobId !== undefined && lobId !== null && String(lobId).trim() !== '') {
       const byId = lobsMaster.find((l) => String(l.id) === String(lobId));
@@ -12348,56 +16501,117 @@ async function renderTxnInvoiceView(container) {
     if (fb) return fb;
     return String(lobCode || '-').trim() || '-';
   };
-  const rawPolicies = polRes.data || [];
-  const closedQuotRecords = closedQuotRes.data || [];
-  const policyMap = new Map();
+
   const formatInsuredWithQq = (nameVal, qqVal) => {
     const baseName = String(nameVal || '-').trim() || '-';
     const qq = String(qqVal || '').trim();
     return qq && qq !== '-' ? `${baseName} QQ ${qq}` : baseName;
   };
+
+  const rawPolicies = polRes.data || [];
+  const closedQuotRecords = closedQuotRes.data || [];
+  const billingNotes = bnRes.data || [];
+  const debitNotes = billingNotes.filter((n) => n.note_type === 'DEBIT_NOTE');
+  const creditNotes = billingNotes.filter((n) => n.note_type === 'CREDIT_NOTE');
+
+  // Build lookup by policy_no / quotation_record_id so DN/CN always resolve client_name & client_qq cleanly
+  const quotById = new Map();
+  const quotByPolicy = new Map();
+  for (const rec of closedQuotRecords) {
+    if (rec.transaction_type === 'ENDORSEMENT') continue;
+    if (rec.id !== undefined && rec.id !== null) quotById.set(String(rec.id), rec);
+    const pKey = String(rec.policy_no || '').trim().toUpperCase();
+    if (pKey && pKey !== '-') quotByPolicy.set(pKey, rec);
+  }
+
+  const resolveNoteClientInfo = (note) => {
+    const linked = quotById.get(String(note.quotation_record_id || ''))
+      || quotByPolicy.get(String(note.policy_no || '').trim().toUpperCase())
+      || {};
+    const clientName = stripQqSuffixForInvoice(note.client_name || linked.client_name || '-');
+    const qqName = String(note.client_qq || linked.client_qq || '').trim() || '-';
+    return { clientName, qqName };
+  };
+
+  // Consolidate Recorded Official Policies from underwriting policies + closed quotation records
+  const policyMap = new Map();
   for (const pol of rawPolicies) {
     const key = String(pol.policy_number || '').trim().toUpperCase();
     if (!key) continue;
+    const rawName = stripQqSuffixForInvoice(pol.customer_name);
+    const qqVal = String(pol.client_qq || '').trim() || '-';
     policyMap.set(key, {
+      reg_no: pol.reg_no || '-',
       policy_number: pol.policy_number,
-      customer_name: formatInsuredWithQq(pol.customer_name, pol.client_qq),
+      policy_no: pol.policy_number,
+      client_name: rawName,
+      customer_name: formatInsuredWithQq(rawName, qqVal === '-' ? '' : qqVal),
+      client_qq: qqVal,
       lob_name: resolveLobName(pol.lob_id, pol.lob_code, pol.lob_name),
+      inception_date: pol.inception_date || null,
+      expiry_date: pol.expiry_date || null,
+      effective_date: pol.effective_date || pol.inception_date || null,
+      created_at: pol.created_at || null,
+      marketing_id: pol.marketing_id || null,
+      marketing_name: pol.marketing_name || '',
+      agent_id: pol.agent_id || null,
+      agent_name: pol.agent_name || '',
+      endors: pol.endors || '',
+      renewal_source_id: pol.renewal_source_id || null,
+      renewal_source_reg_no: pol.renewal_source_reg_no || '',
       gross_premium: Number(pol.gross_premium || 0),
       currency_code: pol.currency_code || 'IDR',
       status: pol.status || 'ACTIVE',
     });
   }
+
   for (const rec of closedQuotRecords) {
+    if (rec.transaction_type === 'ENDORSEMENT') continue;
     const polNo = String(rec.policy_no || '').trim();
     if (!polNo || polNo === '-') continue;
     const key = polNo.toUpperCase();
     const pd = rec.premium_details || {};
     const grossPrem = Number(pd.gross_premium ?? rec.premium_amount ?? 0);
-    const insuredDisplay = formatInsuredWithQq(rec.client_name, rec.client_qq);
+    const cleanClient = stripQqSuffixForInvoice(rec.client_name);
+    const qqVal = String(rec.client_qq || '').trim() || '-';
+    const insuredDisplay = formatInsuredWithQq(cleanClient, qqVal === '-' ? '' : qqVal);
     const lobDisplay = resolveLobName(rec.cob_id, rec.cob_code, rec.cob_name);
-    if (!policyMap.has(key)) {
-      policyMap.set(key, {
-        policy_number: polNo,
-        customer_name: insuredDisplay,
-        lob_name: lobDisplay,
-        gross_premium: grossPrem,
-        currency_code: rec.currency_code || 'IDR',
-        status: rec.status || 'Closed',
-      });
-    } else {
-      const existingPol = policyMap.get(key);
-      policyMap.set(key, {
-        ...existingPol,
-        customer_name: insuredDisplay,
-        lob_name: lobDisplay || existingPol.lob_name,
-      });
-    }
+    const existingPol = policyMap.get(key) || {};
+    policyMap.set(key, {
+      ...existingPol,
+      reg_no: rec.reg_no || existingPol.reg_no || '-',
+      policy_number: polNo,
+      policy_no: polNo,
+      client_name: cleanClient,
+      customer_name: insuredDisplay,
+      client_qq: qqVal,
+      lob_name: lobDisplay || existingPol.lob_name || '-',
+      inception_date: rec.inception_date || existingPol.inception_date || null,
+      expiry_date: rec.expiry_date || rec.conversion_to || existingPol.expiry_date || null,
+      effective_date: rec.effective_date || rec.inception_date || existingPol.effective_date || null,
+      created_at: rec.created_at || existingPol.created_at || null,
+      marketing_id: rec.marketing_id || existingPol.marketing_id || null,
+      marketing_name: rec.marketing_name || existingPol.marketing_name || '',
+      agent_id: rec.agent_id || existingPol.agent_id || null,
+      agent_name: rec.agent_name || existingPol.agent_name || '',
+      endors: rec.endors || existingPol.endors || '',
+      renewal_source_id: rec.renewal_source_id || existingPol.renewal_source_id || null,
+      renewal_source_reg_no: rec.renewal_source_reg_no || existingPol.renewal_source_reg_no || '',
+      gross_premium: grossPrem || existingPol.gross_premium || 0,
+      currency_code: rec.currency_code || existingPol.currency_code || 'IDR',
+      status: rec.status || existingPol.status || 'Closed',
+    });
   }
+
   const policies = Array.from(policyMap.values());
-  const billingNotes = bnRes.data || [];
-  const debitNotes = billingNotes.filter((n) => n.note_type === 'DEBIT_NOTE');
-  const creditNotes = billingNotes.filter((n) => n.note_type === 'CREDIT_NOTE');
+  const policyFilterOpts = typeof extractTxnFilterOptions === 'function'
+    ? extractTxnFilterOptions(policies, customersMaster)
+    : { years: [], marketings: [], agents: [] };
+
+  const resolveCustName = (id) => String(customersMaster.find((c) => String(c.id) === String(id))?.name || '').trim();
+  const resolveBizType = (rec) => (typeof classifyTxnBusinessType === 'function'
+    ? classifyTxnBusinessType(rec)
+    : (String(rec?.endors || '').trim().toUpperCase() === 'RENEWAL' || rec?.renewal_source_id ? 'Renewal' : 'New Business'));
 
   container.innerHTML = `
     <div class="mb-6">
@@ -12405,189 +16619,413 @@ async function renderTxnInvoiceView(container) {
       <p class="text-gray-600 text-sm">Auto-generated Debit Notes (Client premium billing) and Credit Notes (Insurer brokerage commission billing) upon quotation closing.</p>
     </div>
 
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+    <!-- Full-Width Stacked Billing Note Cards (Anti-Overlap Layout) -->
+    <div class="space-y-6 mb-6">
+      <!-- 1. Debit Notes (Client Premium Billing) -->
       <div class="bg-white rounded-lg shadow overflow-hidden">
-        <div class="px-5 py-4 border-b flex flex-wrap justify-between items-center gap-2.5">
-          <div class="flex items-center gap-2">
+        <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
+          <div class="flex items-center gap-2.5">
             <h3 class="font-bold text-blue-900"><i class="fas fa-file-invoice-dollar mr-2 text-blue-600"></i>Debit Notes (Client Premium Billing)</h3>
-            <span id="invoiceDnCount" class="text-xs font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full">${debitNotes.length} DN</span>
+            <span id="invoiceDnCount" class="text-xs font-semibold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full">${debitNotes.length} DN</span>
           </div>
-          <div class="relative w-full sm:w-64">
+          <div class="relative w-full sm:w-80">
             <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
-            <input type="text" id="invoiceDnSearch" class="form-input pl-8 pr-8 py-1.5 text-xs w-full" placeholder="Search DN No., Policy No., Client..." />
-            <button type="button" id="invoiceDnSearchClear" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs" title="Clear search">&times;</button>
+            <input type="text" id="invoiceDnSearch" value="${escapeHtml(invoiceDnSearchQuery)}" class="form-input pl-8 pr-8 py-1.5 text-xs w-full" placeholder="Search DN No., Policy No., Client, QQ, Status..." />
+            <button type="button" id="invoiceDnSearchClear" class="${invoiceDnSearchQuery ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs" title="Clear search">&times;</button>
           </div>
         </div>
-        <div class="table-responsive">
-          <table class="min-w-full divide-y divide-gray-200 text-xs">
+        <div class="table-responsive overflow-x-auto">
+          <table id="invoiceDebitNotesTable" class="min-w-full divide-y divide-gray-200 text-xs">
             <thead class="bg-gray-50">
               <tr>
-                <th class="px-3 py-2.5 text-left uppercase text-gray-500">DN No.</th>
-                <th class="px-3 py-2.5 text-left uppercase text-gray-500">Policy No.</th>
-                <th class="px-3 py-2.5 text-left uppercase text-gray-500">Client</th>
-                <th class="px-3 py-2.5 text-right uppercase text-gray-500">Total Due</th>
-                <th class="px-3 py-2.5 text-left uppercase text-gray-500">Status</th>
-                <th class="px-3 py-2.5 text-left uppercase text-gray-500">Action</th>
+                <th class="px-4 py-3 text-left font-semibold uppercase text-gray-500 whitespace-nowrap w-12">No.</th>
+                <th class="px-4 py-3 text-left font-semibold uppercase text-gray-500 whitespace-nowrap">DN No.</th>
+                <th class="px-4 py-3 text-left font-semibold uppercase text-gray-500 whitespace-nowrap">Policy No.</th>
+                <th class="px-4 py-3 text-left font-semibold uppercase text-gray-500 min-w-[170px]">Client</th>
+                <th class="px-4 py-3 text-left font-semibold uppercase text-gray-500 min-w-[150px]">QQ Name</th>
+                <th class="px-4 py-3 text-right font-semibold uppercase text-gray-500 whitespace-nowrap">Total Due</th>
+                <th class="px-4 py-3 text-left font-semibold uppercase text-gray-500 whitespace-nowrap">Status</th>
+                <th class="px-4 py-3 text-left font-semibold uppercase text-gray-500 whitespace-nowrap">Action</th>
               </tr>
             </thead>
             <tbody id="invoiceDnTbody" class="divide-y divide-gray-200 bg-white">
-              ${debitNotes.length === 0 ? `<tr><td colspan="6" class="px-4 py-6 text-center text-gray-400">No Debit Notes issued yet.</td></tr>` : debitNotes.map((dn) => `
-                <tr class="hover:bg-slate-50 invoice-dn-row" data-search="${escapeHtml(`${dn.note_number || ''} ${dn.policy_no || ''} ${dn.reg_no || ''} ${dn.client_name || ''} ${dn.client_qq || ''} ${dn.status || ''}`).toLowerCase()}">
-                  <td class="px-3 py-2.5 font-mono font-bold text-blue-900">${escapeHtml(dn.note_number)}</td>
-                  <td class="px-3 py-2.5 font-mono">${escapeHtml(dn.policy_no)}</td>
-                  <td class="px-3 py-2.5">${escapeHtml(dn.client_name || '-')}</td>
-                  <td class="px-3 py-2.5 text-right font-mono tabular-nums font-semibold">${formatCurrency(dn.total_amount, dn.currency_code)}</td>
-                  <td class="px-3 py-2.5">${renderStatusBadge(dn.status || 'ISSUED')}${Number(dn.print_count || 0) > 0 ? `<span class="ml-1 text-[10px] font-mono text-amber-700">(Printed x${dn.print_count})</span>` : ''}</td>
-                  <td class="px-3 py-2.5 whitespace-nowrap">${String(dn.status || '').toUpperCase() === 'ROLLED_BACK' ? '<span class="text-slate-400 italic">Rolled Back</span>' : `<button type="button" data-print-bn="${dn.id}" class="btn-print-bn text-blue-700 hover:underline font-semibold"><i class="fas fa-print mr-0.5"></i>${Number(dn.print_count || 0) > 0 ? 'Reprint' : 'Print'}</button>`}</td>
+              ${debitNotes.length === 0 ? `<tr><td colspan="8" class="px-4 py-6 text-center text-gray-400">No Debit Notes issued yet.</td></tr>` : debitNotes.map((dn, idx) => {
+                const { clientName, qqName } = resolveNoteClientInfo(dn);
+                return `
+                <tr class="hover:bg-slate-50 invoice-dn-row" data-search="${escapeHtml(`${dn.note_number || ''} ${dn.policy_no || ''} ${clientName} ${qqName} ${dn.status || ''}`).toLowerCase()}">
+                  <td class="px-4 py-3 text-slate-500 tabular-nums whitespace-nowrap align-top invoice-dn-no">${idx + 1}</td>
+                  <td class="px-4 py-3 font-mono font-bold text-blue-900 whitespace-nowrap align-top">${escapeHtml(dn.note_number)}</td>
+                  <td class="px-4 py-3 font-mono font-semibold text-emerald-800 whitespace-nowrap align-top">${escapeHtml(dn.policy_no || '-')}</td>
+                  <td class="px-4 py-3 font-semibold text-slate-800 min-w-[170px] break-words align-top">${escapeHtml(clientName)}</td>
+                  <td class="px-4 py-3 text-slate-700 min-w-[150px] break-words align-top">${escapeHtml(qqName)}</td>
+                  <td class="px-4 py-3 text-right font-mono tabular-nums font-semibold whitespace-nowrap align-top">${formatCurrency(dn.total_amount, dn.currency_code)}</td>
+                  <td class="px-4 py-3 whitespace-nowrap align-top">${renderStatusBadge(dn.status || 'ISSUED')}${Number(dn.print_count || 0) > 0 ? `<span class="ml-1 text-[10px] font-mono text-amber-700">(Printed x${dn.print_count})</span>` : ''}</td>
+                  <td class="px-4 py-3 whitespace-nowrap align-top">${String(dn.status || '').toUpperCase() === 'ROLLED_BACK' ? '<span class="text-slate-400 italic">Rolled Back</span>' : `<button type="button" data-print-bn="${dn.id}" class="btn-print-bn text-blue-700 hover:underline font-semibold"><i class="fas fa-print mr-0.5"></i>${Number(dn.print_count || 0) > 0 ? 'Reprint' : 'Print'}</button>`}</td>
                 </tr>
-              `).join('')}
-              <tr id="invoiceDnNoMatchRow" class="hidden"><td colspan="6" class="px-4 py-6 text-center text-gray-400">No matching Debit Notes found.</td></tr>
+              `;
+              }).join('')}
+              <tr id="invoiceDnNoMatchRow" class="hidden"><td colspan="8" class="px-4 py-6 text-center text-gray-400">No matching Debit Notes found.</td></tr>
             </tbody>
           </table>
         </div>
+        <div id="invoiceDnPagination" class="px-4 py-3 border-t flex flex-wrap items-center justify-between gap-3 bg-slate-50 text-xs"></div>
       </div>
 
+      <!-- 2. Credit Notes (Insurer Brokerage Billing) -->
       <div class="bg-white rounded-lg shadow overflow-hidden">
-        <div class="px-5 py-4 border-b flex flex-wrap justify-between items-center gap-2.5">
-          <div class="flex items-center gap-2">
+        <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
+          <div class="flex items-center gap-2.5">
             <h3 class="font-bold text-indigo-900"><i class="fas fa-receipt mr-2 text-indigo-600"></i>Credit Notes (Insurer Brokerage Billing)</h3>
-            <span id="invoiceCnCount" class="text-xs font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full">${creditNotes.length} CN</span>
+            <span id="invoiceCnCount" class="text-xs font-semibold text-indigo-700 bg-indigo-50 px-2.5 py-0.5 rounded-full">${creditNotes.length} CN</span>
           </div>
-          <div class="relative w-full sm:w-64">
+          <div class="relative w-full sm:w-80">
             <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
-            <input type="text" id="invoiceCnSearch" class="form-input pl-8 pr-8 py-1.5 text-xs w-full" placeholder="Search CN No., Policy No., Insurer..." />
-            <button type="button" id="invoiceCnSearchClear" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs" title="Clear search">&times;</button>
+            <input type="text" id="invoiceCnSearch" value="${escapeHtml(invoiceCnSearchQuery)}" class="form-input pl-8 pr-8 py-1.5 text-xs w-full" placeholder="Search CN No., Policy No., Client, QQ, Insurer..." />
+            <button type="button" id="invoiceCnSearchClear" class="${invoiceCnSearchQuery ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs" title="Clear search">&times;</button>
           </div>
         </div>
-        <div class="table-responsive">
-          <table class="min-w-full divide-y divide-gray-200 text-xs">
+        <div class="table-responsive overflow-x-auto">
+          <table id="invoiceCreditNotesTable" class="min-w-full divide-y divide-gray-200 text-xs">
             <thead class="bg-gray-50">
               <tr>
-                <th class="px-3 py-2.5 text-left uppercase text-gray-500">CN No.</th>
-                <th class="px-3 py-2.5 text-left uppercase text-gray-500">Policy No.</th>
-                <th class="px-3 py-2.5 text-left uppercase text-gray-500">Insurer</th>
-                <th class="px-3 py-2.5 text-right uppercase text-gray-500">Brokerage</th>
-                <th class="px-3 py-2.5 text-left uppercase text-gray-500">Status</th>
-                <th class="px-3 py-2.5 text-left uppercase text-gray-500">Action</th>
+                <th class="px-4 py-3 text-left font-semibold uppercase text-gray-500 whitespace-nowrap w-12">No.</th>
+                <th class="px-4 py-3 text-left font-semibold uppercase text-gray-500 whitespace-nowrap">CN No.</th>
+                <th class="px-4 py-3 text-left font-semibold uppercase text-gray-500 whitespace-nowrap">Policy No.</th>
+                <th class="px-4 py-3 text-left font-semibold uppercase text-gray-500 min-w-[160px]">Client</th>
+                <th class="px-4 py-3 text-left font-semibold uppercase text-gray-500 min-w-[140px]">QQ Name</th>
+                <th class="px-4 py-3 text-left font-semibold uppercase text-gray-500 min-w-[160px]">Insurer</th>
+                <th class="px-4 py-3 text-right font-semibold uppercase text-gray-500 whitespace-nowrap">Brokerage</th>
+                <th class="px-4 py-3 text-left font-semibold uppercase text-gray-500 whitespace-nowrap">Status</th>
+                <th class="px-4 py-3 text-left font-semibold uppercase text-gray-500 whitespace-nowrap">Action</th>
               </tr>
             </thead>
             <tbody id="invoiceCnTbody" class="divide-y divide-gray-200 bg-white">
-              ${creditNotes.length === 0 ? `<tr><td colspan="6" class="px-4 py-6 text-center text-gray-400">No Credit Notes issued yet.</td></tr>` : creditNotes.map((cn) => `
-                <tr class="hover:bg-slate-50 invoice-cn-row" data-search="${escapeHtml(`${cn.note_number || ''} ${cn.policy_no || ''} ${cn.reg_no || ''} ${cn.insurer_name || ''} ${cn.client_name || ''} ${cn.client_qq || ''} ${cn.status || ''}`).toLowerCase()}">
-                  <td class="px-3 py-2.5 font-mono font-bold text-indigo-900">${escapeHtml(cn.note_number)}</td>
-                  <td class="px-3 py-2.5 font-mono">${escapeHtml(cn.policy_no)}</td>
-                  <td class="px-3 py-2.5">${escapeHtml(cn.insurer_name || '-')}</td>
-                  <td class="px-3 py-2.5 text-right font-mono tabular-nums font-semibold text-emerald-800">${formatCurrency(cn.total_amount, cn.currency_code)}</td>
-                  <td class="px-3 py-2.5">${renderStatusBadge(cn.status || 'ISSUED')}${Number(cn.print_count || 0) > 0 ? `<span class="ml-1 text-[10px] font-mono text-amber-700">(Printed x${cn.print_count})</span>` : ''}</td>
-                  <td class="px-3 py-2.5 whitespace-nowrap">${String(cn.status || '').toUpperCase() === 'ROLLED_BACK' ? '<span class="text-slate-400 italic">Rolled Back</span>' : `<button type="button" data-print-bn="${cn.id}" class="btn-print-bn text-indigo-700 hover:underline font-semibold"><i class="fas fa-print mr-0.5"></i>${Number(cn.print_count || 0) > 0 ? 'Reprint' : 'Print'}</button>`}</td>
+              ${creditNotes.length === 0 ? `<tr><td colspan="9" class="px-4 py-6 text-center text-gray-400">No Credit Notes issued yet.</td></tr>` : creditNotes.map((cn, idx) => {
+                const { clientName, qqName } = resolveNoteClientInfo(cn);
+                return `
+                <tr class="hover:bg-slate-50 invoice-cn-row" data-search="${escapeHtml(`${cn.note_number || ''} ${cn.policy_no || ''} ${clientName} ${qqName} ${cn.insurer_name || ''} ${cn.status || ''}`).toLowerCase()}">
+                  <td class="px-4 py-3 text-slate-500 tabular-nums whitespace-nowrap align-top invoice-cn-no">${idx + 1}</td>
+                  <td class="px-4 py-3 font-mono font-bold text-indigo-900 whitespace-nowrap align-top">${escapeHtml(cn.note_number)}</td>
+                  <td class="px-4 py-3 font-mono font-semibold text-emerald-800 whitespace-nowrap align-top">${escapeHtml(cn.policy_no || '-')}</td>
+                  <td class="px-4 py-3 font-semibold text-slate-800 min-w-[160px] break-words align-top">${escapeHtml(clientName)}</td>
+                  <td class="px-4 py-3 text-slate-700 min-w-[140px] break-words align-top">${escapeHtml(qqName)}</td>
+                  <td class="px-4 py-3 text-slate-700 min-w-[160px] break-words align-top">${escapeHtml(cn.insurer_name || '-')}</td>
+                  <td class="px-4 py-3 text-right font-mono tabular-nums font-semibold text-emerald-800 whitespace-nowrap align-top">${formatCurrency(cn.total_amount, cn.currency_code)}</td>
+                  <td class="px-4 py-3 whitespace-nowrap align-top">${renderStatusBadge(cn.status || 'ISSUED')}${Number(cn.print_count || 0) > 0 ? `<span class="ml-1 text-[10px] font-mono text-amber-700">(Printed x${cn.print_count})</span>` : ''}</td>
+                  <td class="px-4 py-3 whitespace-nowrap align-top">${String(cn.status || '').toUpperCase() === 'ROLLED_BACK' ? '<span class="text-slate-400 italic">Rolled Back</span>' : `<button type="button" data-print-bn="${cn.id}" class="btn-print-bn text-indigo-700 hover:underline font-semibold"><i class="fas fa-print mr-0.5"></i>${Number(cn.print_count || 0) > 0 ? 'Reprint' : 'Print'}</button>`}</td>
                 </tr>
-              `).join('')}
-              <tr id="invoiceCnNoMatchRow" class="hidden"><td colspan="6" class="px-4 py-6 text-center text-gray-400">No matching Credit Notes found.</td></tr>
+              `;
+              }).join('')}
+              <tr id="invoiceCnNoMatchRow" class="hidden"><td colspan="9" class="px-4 py-6 text-center text-gray-400">No matching Credit Notes found.</td></tr>
             </tbody>
           </table>
         </div>
+        <div id="invoiceCnPagination" class="px-4 py-3 border-t flex flex-wrap items-center justify-between gap-3 bg-slate-50 text-xs"></div>
       </div>
     </div>
 
+    <!-- 3. Recorded Official Policies (Uniform Rollback-style Toolbar + 9 Cols + 10-Row Pagination) -->
     <div class="bg-white rounded-lg shadow overflow-hidden">
       <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
         <div class="flex items-center gap-2.5">
           <h3 class="font-bold text-gray-800"><i class="fas fa-file-contract mr-2 text-blue-600"></i>Recorded Official Policies</h3>
           <span id="invoicePolicyCount" class="text-xs font-semibold text-blue-700 bg-blue-50 px-2.5 py-0.5 rounded-full">Showing ${policies.length} of ${policies.length} Policies</span>
         </div>
-        <div class="relative w-full sm:w-80">
-          <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
-          <input type="text" id="invoicePolicySearch" class="form-input pl-8 pr-8 py-1.5 text-xs w-full" placeholder="Search Policy No., Insured / QQ, LoB, Status..." />
-          <button type="button" id="invoicePolicySearchClear" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs" title="Clear search">&times;</button>
+      </div>
+      <div id="invoicePolicyUniformToolbar" class="txn-uniform-toolbar px-6 py-4 border-b bg-slate-50/70 flex flex-col gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="relative w-full sm:w-80">
+            <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+            <input type="text" id="invoicePolicySearch" value="${escapeHtml(invoicePolicySearchQuery)}" class="form-input pl-8 pr-8 py-1.5 text-xs w-full" placeholder="Search Reg No, Policy No., Client, QQ, COB..." />
+            <button type="button" id="invoicePolicySearchClear" class="${invoicePolicySearchQuery ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs" title="Clear search">&times;</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="invoicePolicyYearFilter" class="form-input py-1.5 text-xs w-28" aria-label="Filter by Year">
+              <option value="">All Years</option>
+              ${policyFilterOpts.years.map((y) => `<option value="${y}" ${String(invoicePolicyYearFilter) === String(y) ? 'selected' : ''}>${y}</option>`).join('')}
+            </select>
+            <select id="invoicePolicyMarketingFilter" class="form-input py-1.5 text-xs w-40" aria-label="Filter by Marketing">
+              <option value="">All Marketing</option>
+              ${policyFilterOpts.marketings.map((m) => `<option value="${escapeHtml(m)}" ${invoicePolicyMarketingFilter === m ? 'selected' : ''}>${escapeHtml(m)}</option>`).join('')}
+            </select>
+            <select id="invoicePolicyAgentFilter" class="form-input py-1.5 text-xs w-40" aria-label="Filter by Agent">
+              <option value="">All Agents</option>
+              ${policyFilterOpts.agents.map((a) => `<option value="${escapeHtml(a)}" ${invoicePolicyAgentFilter === a ? 'selected' : ''}>${escapeHtml(a)}</option>`).join('')}
+            </select>
+            <select id="invoicePolicyTypeFilter" class="form-input py-1.5 text-xs w-36" aria-label="Filter by Type">
+              <option value="">All Types</option>
+              <option value="New Business" ${invoicePolicyTypeFilter === 'New Business' ? 'selected' : ''}>New Business</option>
+              <option value="Renewal" ${invoicePolicyTypeFilter === 'Renewal' ? 'selected' : ''}>Renewal</option>
+            </select>
+          </div>
         </div>
       </div>
-      <div class="table-responsive">
-        <table class="min-w-full divide-y divide-gray-200 text-sm">
+      <div class="table-responsive overflow-x-auto">
+        <table id="invoiceRecordedPoliciesTable" class="min-w-full divide-y divide-gray-200 text-sm">
           <thead class="bg-gray-50">
             <tr>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Policy No.</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Insured</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">LoB</th>
-              <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Gross Premium</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap w-12">No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Reg No</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Policy No.</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase min-w-[160px]">Client</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase min-w-[140px]">QQ Name</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">COB</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Inception date</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Expiry date</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase whitespace-nowrap">Status</th>
             </tr>
           </thead>
           <tbody id="invoicePoliciesTbody" class="bg-white divide-y divide-gray-200">
-            ${policies.length === 0 ? `<tr><td colspan="5" class="px-4 py-6 text-center text-gray-400 text-xs">No official policies recorded yet.</td></tr>` : policies.map((pol) => `
-              <tr class="hover:bg-slate-50 invoice-policy-row" data-search="${escapeHtml(`${pol.policy_number} ${pol.customer_name} ${pol.lob_name || ''} ${pol.status || ''}`).toLowerCase()}">
-                <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900">${escapeHtml(pol.policy_number)}</td>
-                <td class="px-4 py-3">${escapeHtml(pol.customer_name)}</td>
-                <td class="px-4 py-3 text-xs font-semibold">${escapeHtml(pol.lob_name || '-')}</td>
-                <td class="px-4 py-3 text-right font-mono text-xs tabular-nums">${formatCurrency(pol.gross_premium, pol.currency_code)}</td>
-                <td class="px-4 py-3">${renderStatusBadge(pol.status)}</td>
+            ${policies.length === 0 ? `<tr><td colspan="9" class="px-4 py-6 text-center text-gray-400 text-xs">No official policies recorded yet.</td></tr>` : policies.map((pol, idx) => {
+              const incVal = pol.inception_date ? String(pol.inception_date).slice(0, 10) : '-';
+              const expVal = pol.expiry_date ? String(pol.expiry_date).slice(0, 10) : '-';
+              const recYear = String(pol.inception_date || pol.effective_date || pol.created_at || '').slice(0, 4);
+              const mktVal = String(pol.marketing_name || resolveCustName(pol.marketing_id) || '').trim();
+              const agtVal = String(pol.agent_name || resolveCustName(pol.agent_id) || '').trim();
+              const typVal = resolveBizType(pol);
+              return `
+              <tr class="hover:bg-slate-50 invoice-policy-row"
+                  data-year="${escapeHtml(recYear)}"
+                  data-marketing="${escapeHtml(mktVal)}"
+                  data-agent="${escapeHtml(agtVal)}"
+                  data-type="${escapeHtml(typVal)}"
+                  data-search="${escapeHtml(`${pol.reg_no || ''} ${pol.policy_number || ''} ${pol.client_name || ''} ${pol.client_qq || ''} ${pol.lob_name || ''} ${pol.status || ''} ${mktVal} ${agtVal} ${typVal}`).toLowerCase()}">
+                <td class="px-4 py-3 text-xs text-slate-500 tabular-nums whitespace-nowrap align-top invoice-policy-no">${idx + 1}</td>
+                <td class="px-4 py-3 font-mono text-xs font-bold text-blue-900 whitespace-nowrap align-top">
+                  ${pol.reg_no && String(pol.reg_no).trim() !== '-' ? `
+                    <button type="button" data-inv-policy-reg="${escapeHtml(pol.reg_no)}" data-inv-policy-no="${escapeHtml(pol.policy_number || '')}" class="btn-inv-policy-reg-history text-blue-800 hover:text-blue-600 hover:underline text-left font-mono font-bold" title="View Quotation Registration Form History (Read-Only)">
+                      ${escapeHtml(pol.reg_no)}
+                    </button>
+                  ` : escapeHtml(pol.reg_no || '-')}
+                </td>
+                <td class="px-4 py-3 font-mono text-xs font-bold text-emerald-800 whitespace-nowrap align-top">${escapeHtml(pol.policy_number || '-')}</td>
+                <td class="px-4 py-3 text-xs font-semibold text-slate-800 min-w-[160px] break-words align-top">${escapeHtml(pol.client_name || '-')}</td>
+                <td class="px-4 py-3 text-xs text-slate-700 min-w-[140px] break-words align-top">${escapeHtml(pol.client_qq || '-')}</td>
+                <td class="px-4 py-3 text-xs font-semibold text-slate-700 whitespace-nowrap align-top">${escapeHtml(pol.lob_name || '-')}</td>
+                <td class="px-4 py-3 font-mono text-xs whitespace-nowrap align-top">${escapeHtml(incVal)}</td>
+                <td class="px-4 py-3 font-mono text-xs whitespace-nowrap align-top">${escapeHtml(expVal)}</td>
+                <td class="px-4 py-3 whitespace-nowrap align-top">${renderStatusBadge(pol.status)}</td>
               </tr>
-            `).join('')}
-            <tr id="invoicePolicyNoMatchRow" class="hidden"><td colspan="5" class="px-4 py-6 text-center text-gray-400 text-xs">No matching official policies found.</td></tr>
+            `;
+            }).join('')}
+            <tr id="invoicePolicyNoMatchRow" class="hidden"><td colspan="9" class="px-4 py-6 text-center text-gray-400 text-xs">No matching official policies found.</td></tr>
           </tbody>
         </table>
       </div>
+      <div id="invoicePolicyPagination" class="px-4 py-3 border-t flex flex-wrap items-center justify-between gap-3 bg-slate-50 text-xs"></div>
     </div>
   `;
 
-  const wireInvoiceTableSearch = (inputId, clearId, countId, rowSelector, noMatchId, unitLabel) => {
-    const inp = document.getElementById(inputId);
-    const clr = document.getElementById(clearId);
-    const cnt = document.getElementById(countId);
-    const noMatch = document.getElementById(noMatchId);
-    const applyFilter = () => {
-      if (!inp) return;
-      const q = inp.value.trim().toLowerCase();
-      if (clr) clr.classList.toggle('hidden', q.length === 0);
-      const rows = Array.from(document.querySelectorAll(rowSelector));
-      let visibleCount = 0;
-      for (const tr of rows) {
-        const matched = !q || String(tr.dataset.search || '').includes(q);
-        tr.style.display = matched ? '' : 'none';
-        if (matched) visibleCount += 1;
+  // Helper to wire 10-row paginated search for DN & CN tables
+  const setupNoteTablePagination = ({
+    searchInputId, clearBtnId, rowSelector, noCellSelector,
+    noMatchId, countId, countSuffix, pagId, getPage, setPage, setQuery,
+  }) => {
+    const searchEl = document.getElementById(searchInputId);
+    const clearEl = document.getElementById(clearBtnId);
+    const noMatchRow = document.getElementById(noMatchId);
+    const countEl = document.getElementById(countId);
+    const pagEl = document.getElementById(pagId);
+    const rows = Array.from(document.querySelectorAll(rowSelector));
+    const pageSize = 10;
+
+    const applyFilterAndPage = () => {
+      const q = String(searchEl?.value || '').trim().toLowerCase();
+      setQuery(searchEl?.value || '');
+      if (clearEl) clearEl.classList.toggle('hidden', q.length === 0);
+
+      const matched = rows.filter((tr) => !q || String(tr.dataset.search || '').includes(q));
+      const total = matched.length;
+      const totalPages = Math.max(Math.ceil(total / pageSize), 1);
+      let curPage = getPage();
+      if (curPage > totalPages) curPage = totalPages;
+      if (curPage < 1) curPage = 1;
+      setPage(curPage);
+
+      const start = (curPage - 1) * pageSize;
+      const end = start + pageSize;
+
+      rows.forEach((tr) => { tr.style.display = 'none'; });
+      matched.forEach((tr, idx) => {
+        if (idx >= start && idx < end) {
+          tr.style.display = '';
+          const noTd = tr.querySelector(noCellSelector);
+          if (noTd) noTd.textContent = String(idx + 1);
+        }
+      });
+
+      if (countEl) countEl.textContent = `${total} ${countSuffix}`;
+      if (noMatchRow) noMatchRow.classList.toggle('hidden', !(rows.length > 0 && total === 0));
+
+      if (pagEl) {
+        const from = total === 0 ? 0 : start + 1;
+        const to = Math.min(end, total);
+        pagEl.innerHTML = `
+          <span>Showing ${from}-${to} of ${total} records</span>
+          <div class="flex items-center gap-2">
+            <button type="button" data-inv-prev="${pagId}" ${curPage <= 1 ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Previous</button>
+            <span>Page ${curPage} of ${totalPages}</span>
+            <button type="button" data-inv-next="${pagId}" ${curPage >= totalPages ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Next</button>
+          </div>
+        `;
+        pagEl.querySelector(`[data-inv-prev="${pagId}"]`)?.addEventListener('click', () => {
+          if (getPage() > 1) { setPage(getPage() - 1); applyFilterAndPage(); }
+        });
+        pagEl.querySelector(`[data-inv-next="${pagId}"]`)?.addEventListener('click', () => {
+          if (getPage() < totalPages) { setPage(getPage() + 1); applyFilterAndPage(); }
+        });
       }
-      if (cnt) cnt.textContent = q ? `${visibleCount} / ${rows.length} ${unitLabel}` : `${rows.length} ${unitLabel}`;
-      if (noMatch) noMatch.classList.toggle('hidden', !(rows.length > 0 && visibleCount === 0));
     };
-    if (inp) inp.oninput = applyFilter;
-    if (clr) {
-      clr.onclick = () => {
-        inp.value = '';
-        applyFilter();
-        inp.focus();
+
+    if (searchEl) {
+      searchEl.oninput = () => { setPage(1); applyFilterAndPage(); };
+    }
+    if (clearEl) {
+      clearEl.onclick = () => {
+        if (searchEl) searchEl.value = '';
+        setPage(1);
+        applyFilterAndPage();
+        searchEl?.focus();
       };
     }
+    applyFilterAndPage();
   };
-  wireInvoiceTableSearch('invoiceDnSearch', 'invoiceDnSearchClear', 'invoiceDnCount', '.invoice-dn-row', 'invoiceDnNoMatchRow', 'DN');
-  wireInvoiceTableSearch('invoiceCnSearch', 'invoiceCnSearchClear', 'invoiceCnCount', '.invoice-cn-row', 'invoiceCnNoMatchRow', 'CN');
 
+  setupNoteTablePagination({
+    searchInputId: 'invoiceDnSearch',
+    clearBtnId: 'invoiceDnSearchClear',
+    rowSelector: '.invoice-dn-row',
+    noCellSelector: '.invoice-dn-no',
+    noMatchId: 'invoiceDnNoMatchRow',
+    countId: 'invoiceDnCount',
+    countSuffix: 'DN',
+    pagId: 'invoiceDnPagination',
+    getPage: () => invoiceDnPage,
+    setPage: (p) => { invoiceDnPage = p; },
+    setQuery: (q) => { invoiceDnSearchQuery = q; },
+  });
+
+  setupNoteTablePagination({
+    searchInputId: 'invoiceCnSearch',
+    clearBtnId: 'invoiceCnSearchClear',
+    rowSelector: '.invoice-cn-row',
+    noCellSelector: '.invoice-cn-no',
+    noMatchId: 'invoiceCnNoMatchRow',
+    countId: 'invoiceCnCount',
+    countSuffix: 'CN',
+    pagId: 'invoiceCnPagination',
+    getPage: () => invoiceCnPage,
+    setPage: (p) => { invoiceCnPage = p; },
+    setQuery: (q) => { invoiceCnSearchQuery = q; },
+  });
+
+  // Recorded Official Policies: Search + 4 Uniform Filters + 10-Row Pagination
   const policySearchInput = document.getElementById('invoicePolicySearch');
   const policySearchClear = document.getElementById('invoicePolicySearchClear');
+  const policyYearEl = document.getElementById('invoicePolicyYearFilter');
+  const policyMktEl = document.getElementById('invoicePolicyMarketingFilter');
+  const policyAgtEl = document.getElementById('invoicePolicyAgentFilter');
+  const policyTypeEl = document.getElementById('invoicePolicyTypeFilter');
   const policyCountEl = document.getElementById('invoicePolicyCount');
   const noMatchRow = document.getElementById('invoicePolicyNoMatchRow');
+  const policyPagEl = document.getElementById('invoicePolicyPagination');
+
   const applyPolicySearchFilter = () => {
-    if (!policySearchInput) return;
-    const q = policySearchInput.value.trim().toLowerCase();
+    const q = String(policySearchInput?.value || '').trim().toLowerCase();
+    const yr = String(policyYearEl?.value || '').trim();
+    const mkt = String(policyMktEl?.value || '').trim().toLowerCase();
+    const agt = String(policyAgtEl?.value || '').trim().toLowerCase();
+    const typ = String(policyTypeEl?.value || '').trim().toLowerCase();
+
+    invoicePolicySearchQuery = policySearchInput?.value || '';
+    invoicePolicyYearFilter = yr;
+    invoicePolicyMarketingFilter = policyMktEl?.value || '';
+    invoicePolicyAgentFilter = policyAgtEl?.value || '';
+    invoicePolicyTypeFilter = policyTypeEl?.value || '';
+
     if (policySearchClear) policySearchClear.classList.toggle('hidden', q.length === 0);
+
     const rows = Array.from(document.querySelectorAll('.invoice-policy-row'));
-    let visibleCount = 0;
-    for (const tr of rows) {
-      const matched = !q || String(tr.dataset.search || '').includes(q);
-      tr.style.display = matched ? '' : 'none';
-      if (matched) visibleCount += 1;
+    const matched = rows.filter((tr) => {
+      if (q && !String(tr.dataset.search || '').includes(q)) return false;
+      if (yr && String(tr.dataset.year || '') !== yr) return false;
+      if (mkt && String(tr.dataset.marketing || '').toLowerCase() !== mkt) return false;
+      if (agt && String(tr.dataset.agent || '').toLowerCase() !== agt) return false;
+      if (typ && String(tr.dataset.type || '').toLowerCase() !== typ) return false;
+      return true;
+    });
+
+    const pageSize = 10;
+    const total = matched.length;
+    const totalPages = Math.max(Math.ceil(total / pageSize), 1);
+    if (invoicePolicyPage > totalPages) invoicePolicyPage = totalPages;
+    if (invoicePolicyPage < 1) invoicePolicyPage = 1;
+    const start = (invoicePolicyPage - 1) * pageSize;
+    const end = start + pageSize;
+
+    rows.forEach((tr) => { tr.style.display = 'none'; });
+    matched.forEach((tr, idx) => {
+      if (idx >= start && idx < end) {
+        tr.style.display = '';
+        const noTd = tr.querySelector('.invoice-policy-no');
+        if (noTd) noTd.textContent = String(idx + 1);
+      }
+    });
+
+    if (policyCountEl) policyCountEl.textContent = `Showing ${total} of ${rows.length} Policies`;
+    if (noMatchRow) noMatchRow.classList.toggle('hidden', !(rows.length > 0 && total === 0));
+
+    if (policyPagEl) {
+      const from = total === 0 ? 0 : start + 1;
+      const to = Math.min(end, total);
+      policyPagEl.innerHTML = `
+        <span>Showing ${from}-${to} of ${total} records</span>
+        <div class="flex items-center gap-2">
+          <button type="button" id="invoicePolicyPrev" ${invoicePolicyPage <= 1 ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Previous</button>
+          <span>Page ${invoicePolicyPage} of ${totalPages}</span>
+          <button type="button" id="invoicePolicyNext" ${invoicePolicyPage >= totalPages ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Next</button>
+        </div>
+      `;
+      document.getElementById('invoicePolicyPrev')?.addEventListener('click', () => {
+        if (invoicePolicyPage > 1) { invoicePolicyPage -= 1; applyPolicySearchFilter(); }
+      });
+      document.getElementById('invoicePolicyNext')?.addEventListener('click', () => {
+        if (invoicePolicyPage < totalPages) { invoicePolicyPage += 1; applyPolicySearchFilter(); }
+      });
     }
-    if (policyCountEl) policyCountEl.textContent = `Showing ${visibleCount} of ${rows.length} Policies`;
-    if (noMatchRow) noMatchRow.classList.toggle('hidden', !(rows.length > 0 && visibleCount === 0));
   };
+
   if (policySearchInput) {
-    policySearchInput.oninput = applyPolicySearchFilter;
+    policySearchInput.oninput = () => { invoicePolicyPage = 1; applyPolicySearchFilter(); };
   }
   if (policySearchClear) {
     policySearchClear.onclick = () => {
-      policySearchInput.value = '';
+      if (policySearchInput) policySearchInput.value = '';
+      invoicePolicyPage = 1;
       applyPolicySearchFilter();
-      policySearchInput.focus();
+      policySearchInput?.focus();
     };
   }
+  [policyYearEl, policyMktEl, policyAgtEl, policyTypeEl].forEach((el) => {
+    el?.addEventListener('change', () => { invoicePolicyPage = 1; applyPolicySearchFilter(); });
+  });
+  applyPolicySearchFilter();
+
+  document.querySelectorAll('.btn-inv-policy-reg-history').forEach((btn) => {
+    btn.onclick = () => {
+      const regVal = String(btn.dataset.invPolicyReg || '').trim();
+      const polVal = String(btn.dataset.invPolicyNo || '').trim().toUpperCase();
+      const rec = closedQuotRecords.find((x) =>
+        (regVal && String(x.reg_no || '').trim() === regVal)
+        || (polVal && String(x.policy_no || '').trim().toUpperCase() === polVal)
+      );
+      if (rec) {
+        openQuotationFormHistoryModal(rec);
+      } else {
+        showToast('Quotation Registration history record not found for this policy.', 'error');
+      }
+    };
+  });
 
   document.querySelectorAll('.btn-print-bn').forEach((btn) => {
     btn.onclick = () => printBillingNoteDocument(btn.dataset.printBn, () => renderTxnInvoiceView(container));
@@ -12618,6 +17056,579 @@ async function renderQuotationsFilteredView(container, statusFilter, titleLabel)
       </table>
     </div>
   `;
+}
+
+async function renderMasterDefaultQuotationView(container) {
+  const [dqRes, lookupsRes] = await Promise.all([
+    apiRequest('/master/default-quotations?_ts=' + Date.now(), { cache: 'no-store' }).catch(() => ({ data: [] })),
+    (Array.isArray(lookups?.lobs) && Array.isArray(lookups?.sub_lobs))
+      ? Promise.resolve({ data: lookups })
+      : apiRequest('/master/lookups').catch(() => ({ data: null })),
+  ]);
+  if (lookupsRes?.data) lookups = { ...lookups, ...lookupsRes.data };
+  const allCobs = lookups.lobs || [];
+  const allSubCobs = lookups.sub_lobs || [];
+  const rows = Array.isArray(dqRes.data) ? dqRes.data : [];
+
+  let uploadedFilePayload = null;
+  let activePdfBlobUrl = null;
+  let activePdfArrayBuffer = null;
+
+  const ensurePdfJsLibV2291 = async () => {
+    if (window.pdfjsLib && typeof window.pdfjsLib.getDocument === 'function') return window.pdfjsLib;
+    await new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+      s.onload = resolve;
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+    if (window.pdfjsLib?.GlobalWorkerOptions) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+    return window.pdfjsLib;
+  };
+
+  const extractWordingFromPdfLinesV2291 = (linesInput) => {
+    const result = {
+      territorial_limit: '',
+      extended_coverage: '',
+      additional_clauses: '',
+      exclude_perils: '',
+      deductible: '',
+    };
+    const flatLines = (Array.isArray(linesInput) ? linesInput : String(linesInput || '').split(/\r?\n/))
+      .map((l) => String(l || '').replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+
+    const TARGET_MATCHERS = [
+      { key: 'territorial_limit', re: /^territorial\s*limit\b\s*:?\s*(.*)$/i },
+      { key: 'extended_coverage', re: /^extended\s*coverage\b\s*:?\s*(.*)$/i },
+      { key: 'deductible', re: /^(?:deductible|own\s*risk)\b\s*:?\s*(.*)$/i },
+      { key: 'additional_clauses', re: /^(?:additional\s*clauses?|clauses?)\b\s*:?\s*(.*)$/i },
+      { key: 'exclude_perils', re: /^(?:exclude\s*perils?|exclusions?)\b\s*:?\s*(.*)$/i },
+    ];
+
+    const IGNORE_HEADER_FOOTER = [
+      /^:+$/,
+      /^sinergi\b.*utama$/i,
+      /^pt\.?\s*sinergi\s+adi\s+utama\b/i,
+      /^insurance\s+brokers?\s*&?\s*consultants?/i,
+      /^\(?izin\s+ojk\b/i,
+      /^tanggal\s*:\s*18\s+april\s+2012/i,
+      /^office\s*:?$/i,
+      /^graha\s+as\b/i,
+      /^jl\.?\s*prof\.?\s*dr\.?\s*soepomo/i,
+      /^jakarta\s+selatan/i,
+      /^telp\.?\s*\(?021\)?/i,
+      /^page\s+\d+\s*(?:of\s+\d+)?$/i,
+    ];
+
+    const STOP_HEADINGS = [
+      /^type\s+of\s+insurance\b/i,
+      /^insured\s+name\b/i,
+      /^the\s+insured\b/i,
+      /^address\b/i,
+      /^period\s+of\s+insurance\b/i,
+      /^insured\s+interest\b/i,
+      /^coverage\b/i,
+      /^premium\s+rate\b/i,
+      /^premium\s+calculation\b/i,
+      /^security\b/i,
+      /^brokerage\b/i,
+      /^discount\b/i,
+      /^confirmed\s+and\s+accepted\s+by\b/i,
+      /^signed\s+for\s+and\s+on\s+behalf\s+of\b/i,
+    ];
+
+    const buffers = {
+      territorial_limit: [],
+      extended_coverage: [],
+      additional_clauses: [],
+      exclude_perils: [],
+      deductible: [],
+    };
+
+    let activeKey = null;
+    for (const rawLine of flatLines) {
+      if (IGNORE_HEADER_FOOTER.some((re) => re.test(rawLine))) continue;
+      let matchedTarget = false;
+      for (const tm of TARGET_MATCHERS) {
+        const m = rawLine.match(tm.re);
+        if (m) {
+          activeKey = tm.key;
+          const remainder = String(m[1] || '').replace(/^:\s*/, '').trim();
+          if (remainder) buffers[activeKey].push(remainder);
+          matchedTarget = true;
+          break;
+        }
+      }
+      if (matchedTarget) continue;
+      if (STOP_HEADINGS.some((re) => re.test(rawLine))) {
+        activeKey = null;
+        continue;
+      }
+      if (activeKey) {
+        const cleaned = rawLine.replace(/^:\s*/, '').trim();
+        if (cleaned) buffers[activeKey].push(cleaned);
+      }
+    }
+
+    for (const k of Object.keys(result)) {
+      const merged = [];
+      const arr = buffers[k];
+      for (let i = 0; i < arr.length; i += 1) {
+        if (/^\d+\.$/.test(arr[i]) && i + 1 < arr.length) {
+          merged.push(`${arr[i]} ${arr[i + 1]}`);
+          i += 1;
+        } else {
+          merged.push(arr[i]);
+        }
+      }
+      result[k] = merged.join('\n').trim();
+    }
+    return result;
+  };
+
+  const extractWordingFromPdfArrayBufferV2291 = async (arrayBuf) => {
+    const pdfjsLib = await ensurePdfJsLibV2291();
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuf.slice(0) }).promise;
+    const allLines = [];
+    for (let p = 1; p <= pdf.numPages; p += 1) {
+      const page = await pdf.getPage(p);
+      const tc = await page.getTextContent();
+      // Group text items into visual lines by Y coordinate (within 3pt tolerance)
+      const rowsByY = [];
+      for (const item of tc.items || []) {
+        const str = String(item.str || '').trim();
+        if (!str) continue;
+        const x = Number(item.transform?.[4] ?? 0);
+        const y = Number(item.transform?.[5] ?? 0);
+        let row = rowsByY.find((r) => Math.abs(r.y - y) <= 3.5);
+        if (!row) {
+          row = { y, parts: [] };
+          rowsByY.push(row);
+        }
+        row.parts.push({ x, str });
+      }
+      rowsByY.sort((a, b) => b.y - a.y);
+      for (const row of rowsByY) {
+        row.parts.sort((a, b) => a.x - b.x);
+        const lineText = row.parts.map((pt) => pt.str).join(' ').replace(/\s+/g, ' ').trim();
+        if (lineText) allLines.push(lineText);
+      }
+    }
+    return extractWordingFromPdfLinesV2291(allLines);
+  };
+
+  const applyExtractedWordingToInputsV2291 = (w) => {
+    document.getElementById('dqTerritorialV2280').value = w.territorial_limit || '';
+    document.getElementById('dqExtendedCoverageV2280').value = w.extended_coverage || '';
+    document.getElementById('dqAdditionalClausesV2280').value = w.additional_clauses || '';
+    document.getElementById('dqExcludePerilsV2280').value = w.exclude_perils || '';
+    document.getElementById('dqDeductibleV2280').value = w.deductible || '';
+  };
+
+  const setPdfPreviewBlobUrl = (blobUrl) => {
+    if (activePdfBlobUrl && activePdfBlobUrl !== blobUrl) {
+      try { URL.revokeObjectURL(activePdfBlobUrl); } catch {}
+    }
+    activePdfBlobUrl = blobUrl || null;
+    const frame = document.getElementById('dqPdfViewerFrameV2290');
+    const emptyEl = document.getElementById('dqPdfViewerEmptyV2290');
+    const openBtn = document.getElementById('btnOpenPdfNewTabV2290');
+    if (activePdfBlobUrl) {
+      if (frame) {
+        frame.src = activePdfBlobUrl;
+        frame.classList.remove('hidden');
+      }
+      if (emptyEl) emptyEl.classList.add('hidden');
+      if (openBtn) {
+        openBtn.href = activePdfBlobUrl;
+        openBtn.classList.remove('hidden');
+      }
+    } else {
+      if (frame) {
+        frame.src = 'about:blank';
+        frame.classList.add('hidden');
+      }
+      if (emptyEl) emptyEl.classList.remove('hidden');
+      if (openBtn) openBtn.classList.add('hidden');
+    }
+  };
+
+  container.innerHTML = `
+    <div class="mb-6 flex flex-wrap justify-between items-center gap-3">
+      <div>
+        <h1 class="text-2xl font-bold text-gray-800"><i class="fas fa-file-pdf text-red-600 mr-2"></i>Master Default Quotation</h1>
+        <p class="text-gray-600 text-sm">Manage Master Quotation PDF documents by COB &amp; Sub COB with editable Reference Wording for Tab Word in Registration Quotation.</p>
+      </div>
+      <button type="button" id="btnResetDefQuotV2280" class="btn-secondary text-xs">
+        <i class="fas fa-plus mr-1 text-blue-600"></i>New Master Quotation
+      </button>
+    </div>
+
+    <div class="bg-white rounded-xl shadow overflow-hidden mb-6">
+      <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-2">
+        <h3 class="font-bold text-gray-800"><i class="fas fa-upload mr-2 text-blue-600"></i>Upload Master Quotation (.pdf) &amp; Manage Reference Wording</h3>
+        <span id="defQuotModeBadgeV2280" class="text-xs font-semibold px-2.5 py-1 rounded bg-blue-50 text-blue-800">Mode: Add / Upload Master Quotation</span>
+      </div>
+      <form id="defaultQuotationFormV2280" class="p-6 space-y-5 text-xs">
+        <input type="hidden" id="dqIdV2280" />
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label class="form-label" for="dqTypeV2280">Insurance Type</label>
+            <select id="dqTypeV2280" class="form-input text-xs">
+              <option value="">All Types</option>
+              <option value="GI" selected>General Insurance (GI)</option>
+              <option value="LI">Life Insurance (LI)</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label" for="dqCobV2280">COB <span class="text-red-500">*</span></label>
+            <select id="dqCobV2280" required class="form-input text-xs">
+              <option value="">-- Select COB --</option>
+            </select>
+          </div>
+          <div>
+            <label class="form-label" for="dqSubCobV2280">Sub COB <span class="text-red-500">*</span></label>
+            <select id="dqSubCobV2280" required class="form-input text-xs">
+              <option value="">-- Select Sub COB --</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="p-4 rounded-lg border border-dashed border-red-300 bg-red-50/30">
+          <label class="form-label text-slate-800" for="dqFileInputV2280"><i class="fas fa-file-pdf text-red-600 mr-1.5"></i>Upload Master Quotation File (.pdf)</label>
+          <div class="flex flex-wrap items-center gap-3 mt-1">
+            <input type="file" id="dqFileInputV2280" accept=".pdf,application/pdf" class="text-xs border rounded-lg bg-white px-3 py-2" />
+            <span id="dqFileStatusV2280" class="text-xs text-slate-600">No file selected. Upload a .pdf file to preview it exactly as designed and pre-fill Reference Wording below.</span>
+          </div>
+        </div>
+
+        <div class="border border-slate-300 rounded-xl overflow-hidden shadow-sm">
+          <div class="px-4 py-2.5 bg-slate-100 border-b border-slate-300 flex flex-wrap items-center justify-between gap-2">
+            <span class="font-bold text-slate-800"><i class="fas fa-file-pdf mr-1.5 text-red-600"></i>Document Viewer (Original PDF Format)</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" id="btnReextractPdfV2290" class="hidden px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-300 rounded text-[11px] font-semibold hover:bg-amber-100" title="Re-extract the 5 Reference Wording fields from the stored PDF">
+                <i class="fas fa-sync-alt mr-1"></i>Re-extract Wording from PDF
+              </button>
+              <a id="btnOpenPdfNewTabV2290" href="#" target="_blank" rel="noopener" class="hidden px-2.5 py-1 bg-white text-blue-700 border border-blue-200 rounded text-[11px] font-semibold hover:bg-blue-50">
+                <i class="fas fa-external-link-alt mr-1"></i>Open PDF in New Tab
+              </a>
+            </div>
+          </div>
+          <div id="dqPdfViewerContainerV2290" class="bg-slate-200/80 h-[650px] relative">
+            <div id="dqPdfViewerEmptyV2290" class="h-full flex flex-col items-center justify-center text-slate-500 p-6 text-center">
+              <i class="fas fa-file-pdf text-4xl text-slate-400 mb-3"></i>
+              <p class="font-semibold text-slate-700">No PDF Document Loaded</p>
+              <p class="text-xs text-slate-500 mt-1">Upload a new <strong>.pdf</strong> file above or click a filename in the <strong>Master Default Quotation List</strong> below to view it here.</p>
+            </div>
+            <iframe id="dqPdfViewerFrameV2290" title="Master Default Quotation PDF Viewer" class="hidden w-full h-full border-0 bg-white"></iframe>
+          </div>
+        </div>
+
+        <div class="border-t pt-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h4 class="font-bold text-slate-700"><i class="fas fa-edit mr-1.5 text-indigo-600"></i>Reference Wording for Tab Word (Registration Quotation)</h4>
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-800 border border-blue-200"><i class="fas fa-pen mr-1"></i>Editable — Exported to Tab Word</span>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label class="form-label" for="dqTerritorialV2280">Territorial Limit</label>
+              <input type="text" id="dqTerritorialV2280" value="" placeholder="Auto-extracted from PDF or enter manually (leave empty if not applicable)" class="form-input text-xs bg-white text-slate-900" />
+            </div>
+            <div>
+              <label class="form-label" for="dqExcludePerilsV2280">Exclude Perils</label>
+              <input type="text" id="dqExcludePerilsV2280" value="" placeholder="Auto-extracted from PDF or enter manually (leave empty if not applicable)" class="form-input text-xs bg-white text-slate-900" />
+            </div>
+            <div>
+              <label class="form-label" for="dqExtendedCoverageV2280">Extended Coverage</label>
+              <textarea id="dqExtendedCoverageV2280" rows="5" placeholder="Auto-extracted from PDF or enter manually (leave empty if not applicable)" class="form-input font-mono text-[11px] bg-white text-slate-900"></textarea>
+            </div>
+            <div>
+              <label class="form-label" for="dqDeductibleV2280">Deductible</label>
+              <textarea id="dqDeductibleV2280" rows="5" placeholder="Auto-extracted from PDF or enter manually (leave empty if not applicable)" class="form-input font-mono text-[11px] bg-white text-slate-900"></textarea>
+            </div>
+            <div class="md:col-span-2">
+              <label class="form-label" for="dqAdditionalClausesV2280">Additional Clauses</label>
+              <textarea id="dqAdditionalClausesV2280" rows="6" placeholder="Auto-extracted from PDF or enter manually (leave empty if not applicable)" class="form-input font-mono text-[11px] bg-white text-slate-900"></textarea>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-3 border-t">
+          <button type="button" id="btnCancelDefQuotV2280" class="btn-secondary text-xs">Reset / Cancel</button>
+          <button type="submit" id="btnSaveDefQuotV2280" class="btn-primary text-xs"><i class="fas fa-save mr-1.5"></i>Save Master Quotation</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="bg-white rounded-xl shadow overflow-hidden">
+      <div class="px-6 py-4 border-b flex flex-wrap justify-between items-center gap-3">
+        <h3 class="font-bold text-gray-800"><i class="fas fa-list mr-2 text-blue-600"></i>Master Default Quotation List</h3>
+        <span class="text-xs text-slate-500">Total: <strong>${rows.length}</strong> Master Quotations</span>
+      </div>
+      <div class="table-responsive overflow-x-auto">
+        <table id="masterDefaultQuotationTableV2280" class="min-w-full divide-y divide-gray-200 text-xs">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="px-4 py-3 text-center uppercase text-gray-500 w-12">No</th>
+              <th class="px-4 py-3 text-left uppercase text-gray-500">COB</th>
+              <th class="px-4 py-3 text-left uppercase text-gray-500">Sub COB</th>
+              <th class="px-4 py-3 text-left uppercase text-gray-500">Master File (.pdf)</th>
+              <th class="px-4 py-3 text-center uppercase text-gray-500">Ver</th>
+              <th class="px-4 py-3 text-left uppercase text-gray-500">Status</th>
+              <th class="px-4 py-3 text-left uppercase text-gray-500">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-200 bg-white">
+            ${rows.length === 0 ? `<tr><td colspan="7" class="px-4 py-6 text-center text-gray-400">No Master Default Quotations saved yet.</td></tr>` : rows.map((r, idx) => {
+              const isAct = Number(r.is_active) === 1;
+              return `
+                <tr class="hover:bg-slate-50 ${!isAct ? 'opacity-60 bg-red-50/30' : ''}">
+                  <td class="px-4 py-3 text-center text-slate-500 tabular-nums">${idx + 1}</td>
+                  <td class="px-4 py-3 font-semibold text-slate-800">${escapeHtml(r.cob_code || '')} — ${escapeHtml(r.cob_name || '-')}</td>
+                  <td class="px-4 py-3 text-slate-700">${escapeHtml(r.sub_cob_code || '')} — ${escapeHtml(r.sub_cob_name || '-')}</td>
+                  <td class="px-4 py-3 font-mono text-red-700">
+                    <button type="button" data-open-dq-file="${r.id}" class="btn-open-dq-file text-red-700 hover:text-red-900 hover:underline text-left font-mono font-semibold" title="Click to preview PDF and edit Reference Wording">
+                      <i class="fas fa-file-pdf mr-1 text-red-600"></i>${escapeHtml(r.file_name || '(No PDF File)')}
+                    </button>
+                  </td>
+                  <td class="px-4 py-3 text-center font-mono">v${r.version_no || 1}</td>
+                  <td class="px-4 py-3">${renderStatusBadge(isAct ? 'ACTIVE' : 'INACTIVE')}</td>
+                  <td class="px-4 py-3 space-x-2 whitespace-nowrap">
+                    <button type="button" data-view-dq="${r.id}" class="btn-view-dq text-blue-700 hover:underline font-semibold"><i class="fas fa-eye mr-0.5"></i>View / Edit</button>
+                    ${r.file_path ? `<a href="/api/master/default-quotations/${r.id}/download" target="_blank" class="text-emerald-700 hover:underline font-semibold"><i class="fas fa-download mr-0.5"></i>Download</a>` : ''}
+                    ${isAct ? `<button type="button" data-del-dq="${r.id}" class="btn-del-dq text-red-600 hover:underline font-semibold">Delete</button>` : `<button type="button" data-restore-dq="${r.id}" class="btn-restore-dq text-emerald-700 hover:underline font-semibold">Restore</button>`}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  const populateCob = (insType, selectedCobId = '') => {
+    const sel = document.getElementById('dqCobV2280');
+    const list = insType ? allCobs.filter((c) => !c.insurance_type || c.insurance_type === insType) : allCobs;
+    sel.innerHTML = '<option value="">-- Select COB --</option>' + list.map(
+      (c) => `<option value="${c.id}" ${String(c.id) === String(selectedCobId) ? 'selected' : ''}>${escapeHtml(c.code)} - ${escapeHtml(c.name)}</option>`
+    ).join('');
+  };
+
+  const populateSubCob = (cobId, selectedSubId = '') => {
+    const sel = document.getElementById('dqSubCobV2280');
+    const list = cobId ? allSubCobs.filter((s) => String(s.lob_id) === String(cobId)) : [];
+    sel.innerHTML = '<option value="">-- Select Sub COB --</option>' + list.map(
+      (s) => `<option value="${s.id}" ${String(s.id) === String(selectedSubId) ? 'selected' : ''}>${escapeHtml(s.code)} - ${escapeHtml(s.name)}</option>`
+    ).join('');
+  };
+
+  populateCob('GI', '');
+  populateSubCob('', '');
+
+  document.getElementById('dqTypeV2280').onchange = (e) => { populateCob(e.target.value, ''); populateSubCob('', ''); };
+  document.getElementById('dqCobV2280').onchange = (e) => { populateSubCob(e.target.value, ''); };
+
+  document.getElementById('dqFileInputV2280').onchange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) { uploadedFilePayload = null; return; }
+    const ext = file.name.split('.').pop()?.toLowerCase();
+    if (ext !== 'pdf') {
+      showToast('Only .pdf files are allowed.', 'error');
+      e.target.value = '';
+      uploadedFilePayload = null;
+      return;
+    }
+    const localBlobUrl = URL.createObjectURL(file);
+    setPdfPreviewBlobUrl(localBlobUrl);
+    const reextractBtn = document.getElementById('btnReextractPdfV2290');
+    if (reextractBtn) reextractBtn.classList.remove('hidden');
+
+    const runClientExtraction = async (arrBuf, fname, fsize) => {
+      document.getElementById('dqFileStatusV2280').innerHTML = `Extracting wording from PDF: <strong>${escapeHtml(fname)}</strong> (${Math.round(fsize / 1024)} KB)...`;
+      try {
+        const extracted = await extractWordingFromPdfArrayBufferV2291(arrBuf);
+        applyExtractedWordingToInputsV2291(extracted);
+        const foundCount = Object.values(extracted).filter((v) => String(v || '').trim() !== '').length;
+        document.getElementById('dqFileStatusV2280').innerHTML = foundCount > 0
+          ? `Ready to save &amp; extracted (${foundCount}/5 sections): <strong>${escapeHtml(fname)}</strong> (${Math.round(fsize / 1024)} KB). Review or edit Reference Wording below.`
+          : `Ready to save: <strong>${escapeHtml(fname)}</strong> — <span class="text-amber-700 font-semibold">No standard wording headings detected. You can edit Reference Wording manually below.</span>`;
+      } catch {
+        const previewRes = await apiRequest('/master/default-quotations/preview-upload', {
+          method: 'POST',
+          body: JSON.stringify(uploadedFilePayload),
+        }).catch(() => null);
+        const pd = previewRes?.data || {};
+        applyExtractedWordingToInputsV2291(pd);
+        document.getElementById('dqFileStatusV2280').innerHTML = `Ready to save: <strong>${escapeHtml(fname)}</strong> (${Math.round(fsize / 1024)} KB). Review or edit Reference Wording below.`;
+      }
+    };
+
+    const reader = new FileReader();
+    reader.onload = async () => {
+      uploadedFilePayload = {
+        file_name: file.name,
+        file_mime: 'application/pdf',
+        file_base64: String(reader.result || ''),
+      };
+      activePdfArrayBuffer = await file.arrayBuffer();
+      if (reextractBtn) {
+        reextractBtn.onclick = async () => {
+          if (activePdfArrayBuffer) {
+            await runClientExtraction(activePdfArrayBuffer, file.name, file.size);
+            showToast('Reference Wording re-extracted from PDF.');
+          }
+        };
+      }
+      await runClientExtraction(activePdfArrayBuffer, file.name, file.size);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const resetForm = () => {
+    document.getElementById('defaultQuotationFormV2280').reset();
+    document.getElementById('dqIdV2280').value = '';
+    setPdfPreviewBlobUrl(null);
+    document.getElementById('btnReextractPdfV2290')?.classList.add('hidden');
+    document.getElementById('dqFileStatusV2280').textContent = 'No file selected. Upload a .pdf file to preview it exactly as designed and pre-fill Reference Wording below.';
+    document.getElementById('defQuotModeBadgeV2280').textContent = 'Mode: Add / Upload Master Quotation';
+    uploadedFilePayload = null;
+    populateCob('GI', '');
+    populateSubCob('', '');
+  };
+
+  document.getElementById('btnResetDefQuotV2280').onclick = resetForm;
+  document.getElementById('btnCancelDefQuotV2280').onclick = resetForm;
+
+  document.getElementById('defaultQuotationFormV2280').onsubmit = async (e) => {
+    e.preventDefault();
+    const editId = document.getElementById('dqIdV2280').value;
+    const payload = {
+      lob_id: document.getElementById('dqCobV2280').value,
+      sub_lob_id: document.getElementById('dqSubCobV2280').value,
+      territorial_limit: document.getElementById('dqTerritorialV2280').value,
+      extended_coverage: document.getElementById('dqExtendedCoverageV2280').value,
+      additional_clauses: document.getElementById('dqAdditionalClausesV2280').value,
+      exclude_perils: document.getElementById('dqExcludePerilsV2280').value,
+      deductible: document.getElementById('dqDeductibleV2280').value,
+      ...(uploadedFilePayload || {}),
+    };
+    try {
+      if (editId) {
+        await apiRequest(`/master/default-quotations/${editId}`, { method: 'PUT', body: JSON.stringify(payload) });
+        showToast('Master Default Quotation updated successfully.');
+      } else {
+        await apiRequest('/master/default-quotations', { method: 'POST', body: JSON.stringify(payload) });
+        showToast('Master Default Quotation saved successfully.');
+      }
+      setPdfPreviewBlobUrl(null);
+      await renderMasterDefaultQuotationView(container);
+    } catch (err) {
+      showToast(`[${err.code || 'ERROR'}] ${err.message}`, 'error');
+    }
+  };
+
+  const openDefaultQuotationIntoViewer = async (dqId, forceReextract = false) => {
+    try {
+      const res = await apiRequest(`/master/default-quotations/${dqId}/content?${forceReextract ? 'refresh=1&' : ''}_ts=${Date.now()}`, { cache: 'no-store' });
+      const rec = res?.data;
+      if (!rec) return;
+      document.getElementById('dqIdV2280').value = rec.id;
+      const insType = rec.insurance_type || 'GI';
+      document.getElementById('dqTypeV2280').value = insType;
+      populateCob(insType, rec.lob_id);
+      populateSubCob(rec.lob_id, rec.sub_lob_id);
+      document.getElementById('dqTerritorialV2280').value = rec.territorial_limit || '';
+      document.getElementById('dqExtendedCoverageV2280').value = rec.extended_coverage || '';
+      document.getElementById('dqAdditionalClausesV2280').value = rec.additional_clauses || '';
+      document.getElementById('dqExcludePerilsV2280').value = rec.exclude_perils || '';
+      document.getElementById('dqDeductibleV2280').value = rec.deductible || '';
+      document.getElementById('defQuotModeBadgeV2280').textContent = `Mode: View & Edit (${rec.sub_cob_code || rec.cob_code} • v${rec.version_no || 1})`;
+
+      const reextractBtn = document.getElementById('btnReextractPdfV2290');
+      if (rec.file_path && rec.is_pdf) {
+        document.getElementById('dqFileStatusV2280').innerHTML = `Stored PDF: <strong>${escapeHtml(rec.file_name)}</strong>${rec.warning ? ` — <span class="text-amber-700 font-semibold">${escapeHtml(rec.warning)}</span>` : ' (upload a new .pdf file to replace)'}`;
+        const resp = await fetch(`/api/master/default-quotations/${rec.id}/download?inline=1&_ts=${Date.now()}`, {
+          headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {},
+        });
+        if (resp.ok) {
+          const buf = await resp.arrayBuffer();
+          activePdfArrayBuffer = buf;
+          const blob = new Blob([buf], { type: 'application/pdf' });
+          setPdfPreviewBlobUrl(URL.createObjectURL(blob));
+          if (forceReextract) {
+            try {
+              const extracted = await extractWordingFromPdfArrayBufferV2291(buf);
+              applyExtractedWordingToInputsV2291(extracted);
+              showToast('Reference Wording re-extracted from PDF.');
+            } catch {}
+          }
+          if (reextractBtn) {
+            reextractBtn.classList.remove('hidden');
+            reextractBtn.onclick = async () => {
+              if (!activePdfArrayBuffer) return;
+              try {
+                const extracted = await extractWordingFromPdfArrayBufferV2291(activePdfArrayBuffer);
+                applyExtractedWordingToInputsV2291(extracted);
+                showToast('Reference Wording re-extracted from PDF.');
+              } catch (err) {
+                showToast(`Re-extract failed: ${err.message || 'Unable to read PDF'}`, 'error');
+              }
+            };
+          }
+        } else {
+          activePdfArrayBuffer = null;
+          setPdfPreviewBlobUrl(null);
+          if (reextractBtn) reextractBtn.classList.add('hidden');
+        }
+      } else {
+        setPdfPreviewBlobUrl(null);
+        if (reextractBtn) reextractBtn.classList.add('hidden');
+        document.getElementById('dqFileStatusV2280').innerHTML = rec.file_name
+          ? `Legacy file: <strong>${escapeHtml(rec.file_name)}</strong> — <span class="text-amber-700 font-semibold">Please upload a .pdf version to preview inline.</span>`
+          : 'No .pdf file attached.';
+      }
+      document.getElementById('dqPdfViewerContainerV2290')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } catch (err) {
+      showToast(`[${err.code || 'ERROR'}] ${err.message}`, 'error');
+    }
+  };
+
+  document.querySelectorAll('.btn-view-dq').forEach((btn) => {
+    btn.onclick = () => openDefaultQuotationIntoViewer(btn.dataset.viewDq);
+  });
+
+  document.querySelectorAll('.btn-open-dq-file').forEach((btn) => {
+    btn.onclick = () => openDefaultQuotationIntoViewer(btn.dataset.openDqFile);
+  });
+
+  document.querySelectorAll('.btn-del-dq').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/default-quotations/${btn.dataset.delDq}/soft-delete`, { method: 'PATCH' });
+        showToast('Master Default Quotation deactivated.');
+        await renderMasterDefaultQuotationView(container);
+      } catch (err) {
+        showToast(`[${err.code || 'ERROR'}] ${err.message}`, 'error');
+      }
+    };
+  });
+
+  document.querySelectorAll('.btn-restore-dq').forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await apiRequest(`/master/default-quotations/${btn.dataset.restoreDq}/restore`, { method: 'PATCH' });
+        showToast('Master Default Quotation restored.');
+        await renderMasterDefaultQuotationView(container);
+      } catch (err) {
+        showToast(`[${err.code || 'ERROR'}] ${err.message}`, 'error');
+      }
+    };
+  });
 }
 
 function renderComplianceModuleView(container, name, desc) {
@@ -12721,3 +17732,995 @@ if (getToken() && getCurrentUser() && authenticatedModule) {
   renderLandingPage();
 }
 
+// === v2.23.0 CO-INSURANCE CN SHARE HELPER ===
+function buildCoInsuranceCreditNoteRemark(sharePct, isCoInsurance) {
+  if (!isCoInsurance) return '';
+  const pctNum = Number(sharePct);
+  if (!Number.isFinite(pctNum)) return '';
+  const pctText = Number.isInteger(pctNum) ? String(pctNum) : pctNum.toFixed(2).replace(/\.00$/, '');
+  return `Angka yang tertera adalah sesuai share Saudara sebesar : ${pctText}% sesuai besaran share pada tab Insurance.`;
+}
+// === END v2.23.0 CO-INSURANCE CN SHARE HELPER ===
+
+// === v2.23.3 CN CO-INSURANCE PRINT ENGINE ===
+function formatCnPctV2233(val) {
+  const n = Number(val ?? 0);
+  if (!Number.isFinite(n)) return '0';
+  return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.00$/, '');
+}
+
+function buildCnCoInsuranceRemarkV2233(roleLabel, sharePct, isCoInsurance) {
+  if (!isCoInsurance) return '';
+  const role = String(roleLabel || 'Member').trim().toLowerCase() === 'leader' ? 'Leader' : 'Member';
+  const pct = formatCnPctV2233(sharePct);
+  return `Angka yang tertera adalah sesuai share Saudara sebagai ${role} sebesar : ${pct}% dari total komisi. / Figures shown are in accordance with your share as ${role} of : ${pct}% of total commission.`;
+}
+
+function resolveCnInsurersListV2233(note) {
+  const candidates = [
+    note?.insurers_breakdown,
+    note?.insurers,
+    window.__currentQuotationInsurers,
+    window.__currentQuotationRecord?.insurers_breakdown,
+    window.__currentQuotationRecord?.insurers,
+    window.__latestQuotationRecord?.insurers_breakdown,
+    window.__latestQuotationRecord?.insurers,
+    typeof quotInsurersRows !== 'undefined' ? quotInsurersRows : null,
+  ];
+  for (const list of candidates) {
+    if (Array.isArray(list) && list.length > 1) {
+      return list.map((ins, i) => ({
+        insurer_name: String(ins.insurer_name || ins.name || ins.company_name || `Insurer ${i + 1}`).trim(),
+        insurer_address: String(ins.insurer_address || ins.address || note?.insurer_address || '').trim(),
+        share_pct: Number(ins.share_pct ?? 0),
+        is_leader: Boolean(ins.is_leader || String(ins.role || '').toLowerCase() === 'leader' || i === 0),
+      }));
+    }
+  }
+  const rawName = String(note?.insurer_name || '').trim();
+  if (rawName.includes(',')) {
+    const parts = rawName.split(',').map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 1) {
+      const each = Number((100 / parts.length).toFixed(2));
+      return parts.map((name, i) => ({
+        insurer_name: name,
+        insurer_address: String(note?.insurer_address || '').trim(),
+        share_pct: i === parts.length - 1 ? Number((100 - each * (parts.length - 1)).toFixed(2)) : each,
+        is_leader: i === 0,
+      }));
+    }
+  }
+  return [];
+}
+// === END v2.23.3 CN CO-INSURANCE PRINT ENGINE ===
+
+// === v2.24.0 CO-INSURANCE PANEL CALCULATION ENGINE ===
+function formatCoInsPctV2240(val) {
+  const n = Number(val ?? 0);
+  if (!Number.isFinite(n)) return '0';
+  return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.00$/, '');
+}
+
+function buildCoInsCnRemarkV2240(roleLabel, sharePct, isCoInsurance) {
+  if (!isCoInsurance) return '';
+  const role = String(roleLabel || 'Member').trim().toLowerCase() === 'leader' ? 'Leader' : 'Member';
+  const pct = formatCoInsPctV2240(sharePct);
+  return `Angka yang tertera adalah sesuai share Saudara sebagai ${role} sebesar : ${pct}% dari total komisi. / Figures shown are in accordance with your share as ${role} of : ${pct}% of total commission.`;
+}
+
+/**
+ * Computes per-panel Premium Calculation Details for Co-Insurance.
+ * NOTE: Policy Fee & Stamp Duty are ONLY included on the single total DN to Client;
+ * they are explicitly excluded (0) from Member/Leader CN panel calculations.
+ */
+function calculateCoInsurancePanelsV2240(baseTotals, insurersList) {
+  const grossTotal = Number(baseTotals?.gross_premium ?? 0);
+  const policyFee = Number(baseTotals?.policy_fee ?? 0);
+  const stampDuty = Number(baseTotals?.stamp_duty ?? 0);
+  const defaultDiscPct = Number(baseTotals?.discount_pct ?? 0);
+  const defaultBrokPct = Number(baseTotals?.brokerage_pct ?? 0);
+  const defaultAgentPct = Number(baseTotals?.agent_commission_pct ?? 0);
+  const defaultWhtPct = Number(baseTotals?.wht_pct ?? 2.0);
+  const defaultVatPct = Number(baseTotals?.vat_pct ?? 2.2);
+  const insurers = Array.isArray(insurersList) ? insurersList.filter(Boolean) : [];
+  const isCoInsurance = baseTotals?.is_co_insurance === true;
+  const roundMoney = (amount) => Number(Number(amount || 0).toFixed(2));
+
+  if (!isCoInsurance) {
+    const discAmt = Number((grossTotal * defaultDiscPct / 100).toFixed(2));
+    const netPremBase = grossTotal - discAmt;
+    const brokAmt = Number((netPremBase * defaultBrokPct / 100).toFixed(2));
+    const agentAmt = baseTotals?.agent_commission_amount !== undefined
+      ? Number(baseTotals.agent_commission_amount)
+      : Number((brokAmt * defaultAgentPct / 100).toFixed(2));
+    const whtAmt = Number((brokAmt * defaultWhtPct / 100).toFixed(2));
+    const vatAmt = Number((brokAmt * defaultVatPct / 100).toFixed(2));
+    const dnTotal = Number((grossTotal - discAmt + policyFee + stampDuty).toFixed(2));
+    return {
+      isCoInsurance: false,
+      dnSummary: {
+        gross_premium: grossTotal,
+        discount_amount: discAmt,
+        policy_fee: policyFee,
+        stamp_duty: stampDuty,
+        total_payable_by_client: dnTotal,
+        brokerage_amount: brokAmt,
+        agent_commission_amount: agentAmt,
+        wht_amount: whtAmt,
+        vat_amount: vatAmt,
+      },
+      panels: [{
+        insurer_name: insurers[0]?.insurer_name || insurers[0]?.name || '-',
+        role: 'Leader',
+        share_pct: 100,
+        gross_premium: grossTotal,
+        discount_pct: defaultDiscPct,
+        discount_amount: discAmt,
+        brokerage_pct: defaultBrokPct,
+        brokerage_amount: brokAmt,
+        agent_commission_pct: defaultAgentPct,
+        agent_commission_amount: agentAmt,
+        wht_pct: defaultWhtPct,
+        wht_amount: whtAmt,
+        vat_pct: defaultVatPct,
+        vat_amount: vatAmt,
+        policy_fee: 0,
+        stamp_duty: 0,
+        net_premium_to_insurer: Number((netPremBase - brokAmt).toFixed(2)),
+        cn_remark: '',
+        cn_due_to_us: Number((brokAmt - whtAmt).toFixed(2)),
+      }],
+    };
+  }
+
+  const totalSharePct = insurers.reduce((sum, ins) => sum + Number(ins.share_pct ?? 0), 0);
+  const sharesTotal100 = Math.abs(totalSharePct - 100) < 0.001;
+  let allocatedGross = 0;
+  const totals = {
+    gross_premium: grossTotal,
+    discount_amount: 0,
+    brokerage_amount: 0,
+    agent_commission_amount: 0,
+    wht_amount: 0,
+    vat_amount: 0,
+  };
+  const panels = insurers.map((ins, idx) => {
+    const isLast = idx === insurers.length - 1;
+    const sharePct = Number(ins.share_pct ?? 0);
+    const role = (ins.is_leader || String(ins.role || '').toLowerCase() === 'leader' || idx === 0) ? 'Leader' : 'Member';
+    const grossShare = roundMoney(isLast && sharesTotal100
+      ? grossTotal - allocatedGross
+      : grossTotal * sharePct / 100);
+    allocatedGross = roundMoney(allocatedGross + grossShare);
+    const discPct = Number(ins.discount_pct ?? defaultDiscPct);
+    const brokPct = Number(ins.brokerage_pct ?? defaultBrokPct);
+    const agentPct = Number(ins.agent_commission_pct ?? defaultAgentPct);
+    const whtPct = defaultWhtPct;
+    const vatPct = defaultVatPct;
+    const discAmt = roundMoney(grossShare * discPct / 100);
+    const netPremBase = grossShare - discAmt;
+    const brokAmt = roundMoney(netPremBase * brokPct / 100);
+    const agentAmt = roundMoney(brokAmt * agentPct / 100);
+    const whtAmt = roundMoney(brokAmt * whtPct / 100);
+    const vatAmt = roundMoney(brokAmt * vatPct / 100);
+    totals.discount_amount = roundMoney(totals.discount_amount + discAmt);
+    totals.brokerage_amount = roundMoney(totals.brokerage_amount + brokAmt);
+    totals.agent_commission_amount = roundMoney(totals.agent_commission_amount + agentAmt);
+    totals.wht_amount = roundMoney(totals.wht_amount + whtAmt);
+    totals.vat_amount = roundMoney(totals.vat_amount + vatAmt);
+
+    return {
+      insurer_id: ins.insurer_id ?? null,
+      insurer_name: String(ins.insurer_name || ins.name || ins.company_name || `Insurer ${idx + 1}`).trim(),
+      role,
+      share_pct: sharePct,
+      gross_premium: grossShare,
+      discount_pct: discPct,
+      discount_amount: discAmt,
+      brokerage_pct: brokPct,
+      brokerage_amount: brokAmt,
+      agent_commission_pct: agentPct,
+      agent_commission_amount: agentAmt,
+      wht_pct: whtPct,
+      wht_amount: whtAmt,
+      vat_pct: vatPct,
+      vat_amount: vatAmt,
+      policy_fee: 0,
+      stamp_duty: 0,
+      net_premium_to_insurer: Number((netPremBase - brokAmt + whtAmt - vatAmt).toFixed(2)),
+      cn_remark: buildCoInsCnRemarkV2240(role, sharePct, true),
+      cn_due_to_us: Number((brokAmt - whtAmt).toFixed(2)),
+    };
+  });
+
+  const dnTotal = Number((grossTotal - totals.discount_amount + policyFee + stampDuty).toFixed(2));
+  return {
+    isCoInsurance: true,
+    dnSummary: {
+      gross_premium: grossTotal,
+      discount_amount: totals.discount_amount,
+      policy_fee: policyFee,
+      stamp_duty: stampDuty,
+      total_payable_by_client: dnTotal,
+      brokerage_amount: totals.brokerage_amount,
+      agent_commission_amount: totals.agent_commission_amount,
+      wht_amount: totals.wht_amount,
+      vat_amount: totals.vat_amount,
+    },
+    panels,
+  };
+}
+// === END v2.24.0 CO-INSURANCE PANEL CALCULATION ENGINE ===
+
+// === v2.24.1 CO-INSURANCE PANEL DOM RENDERER ===
+function renderCoInsurancePremiumPanelsV2241(formState) {
+  const host = document.getElementById('coInsurancePremiumPanelsContainer');
+  if (!host) throw new Error('Co-insurance Premium Calculation Details container is missing.');
+  if (!formState || formState.co_insurance !== 'Yes') {
+    host.innerHTML = '';
+    host.classList.add('hidden');
+    if (typeof window !== 'undefined') window.__currentQuotationInsurers = [];
+    return;
+  }
+
+  const result = formState.calculation || calculateCoInsurancePanelsV2240({
+    ...formState,
+    is_co_insurance: true,
+  }, formState.insurers);
+  const panels = result.panels;
+  if (panels.length === 0) {
+    host.innerHTML = '';
+    host.classList.add('hidden');
+    if (typeof window !== 'undefined') window.__currentQuotationInsurers = [];
+    return;
+  }
+  host.classList.remove('hidden');
+  if (typeof window !== 'undefined') {
+    window.__currentQuotationInsurers = panels.map((panel, idx) => ({
+      insurer_id: panel.insurer_id,
+      insurer_name: panel.insurer_name,
+      share_pct: panel.share_pct,
+      role: panel.role,
+      is_leader: idx === 0,
+      discount_pct: panel.discount_pct,
+      brokerage_pct: panel.brokerage_pct,
+      agent_commission_pct: panel.agent_commission_pct,
+    }));
+  }
+
+  host.innerHTML = panels.map((panel, idx) => `
+    <section class="rounded-lg border border-slate-200 bg-white p-4" aria-labelledby="coInsurancePremiumTitle${idx}">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2 mb-3">
+        <h5 id="coInsurancePremiumTitle${idx}" class="font-semibold text-slate-800">Premium Calculation Details: ${escapeHtml(panel.insurer_name || `Insurer ${idx + 1}`)}</h5>
+        <span class="text-xs font-medium text-slate-700">${panel.role}</span>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
+        <div>
+          <label class="form-label text-xs" for="coInsuranceShare${idx}">Share (%)</label>
+          <input id="coInsuranceShare${idx}" type="text" inputmode="decimal" class="form-input font-mono text-right" data-panel-index="${idx}" data-panel-field="share_pct" value="${formatEnglishDecimal(panel.share_pct)}">
+        </div>
+        <div>
+          <label class="form-label text-xs" for="coInsuranceDiscount${idx}">Discount (%)</label>
+          <input id="coInsuranceDiscount${idx}" type="text" inputmode="decimal" class="form-input font-mono text-right" data-panel-index="${idx}" data-panel-field="discount_pct" value="${formatEnglishDecimal(panel.discount_pct)}">
+        </div>
+        <div>
+          <label class="form-label text-xs" for="coInsuranceBrokerage${idx}">Brokerage (%)</label>
+          <input id="coInsuranceBrokerage${idx}" type="text" inputmode="decimal" class="form-input font-mono text-right" data-panel-index="${idx}" data-panel-field="brokerage_pct" value="${formatEnglishDecimal(panel.brokerage_pct)}">
+        </div>
+        <div>
+          <label class="form-label text-xs" for="coInsuranceAgentCommission${idx}">Agent Commission (%)</label>
+          <input id="coInsuranceAgentCommission${idx}" type="text" inputmode="decimal" class="form-input font-mono text-right" data-panel-index="${idx}" data-panel-field="agent_commission_pct" value="${formatEnglishDecimal(panel.agent_commission_pct)}">
+        </div>
+      </div>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm bg-slate-50 rounded p-3">
+        <div><div class="text-xs text-slate-500">Gross Premium Share</div><div class="font-mono font-semibold">${formatEnglishDecimal(panel.gross_premium)}</div></div>
+        <div><div class="text-xs text-slate-500">Discount Amount</div><div class="font-mono">${formatEnglishDecimal(panel.discount_amount)}</div></div>
+        <div><div class="text-xs text-slate-500">Brokerage Amount</div><div class="font-mono">${formatEnglishDecimal(panel.brokerage_amount)}</div></div>
+        <div><div class="text-xs text-slate-500">Agent Commission Amount</div><div class="font-mono">${formatEnglishDecimal(panel.agent_commission_amount)}</div></div>
+        <div><div class="text-xs text-slate-500">WHT / PPh</div><div class="font-mono">${formatEnglishDecimal(panel.wht_amount)}</div></div>
+        <div><div class="text-xs text-slate-500">VAT / PPN (Info Only)</div><div class="font-mono">${formatEnglishDecimal(panel.vat_amount)}</div></div>
+        <div><div class="text-xs text-slate-500">CN Due To Us (Brokerage - PPh)</div><div class="font-mono font-bold text-emerald-700">${formatEnglishDecimal(panel.cn_due_to_us)}</div></div>
+      </div>
+    </section>
+  `).join('');
+}
+// === END v2.24.1 CO-INSURANCE PANEL DOM RENDERER ===
+
+// === v2.25.0 ENDORSEMENT WORKFLOW ENGINE ===
+if (typeof window !== 'undefined') {
+  window.__endorsementHistoryV2250 = window.__endorsementHistoryV2250 || {};
+}
+
+function formatEndorsementNumberV2250(policyNo, existingCount = 0) {
+  const cleanPol = String(policyNo || 'POL').trim() || 'POL';
+  const seq = String(Number(existingCount || 0) + 1).padStart(2, '0');
+  return `${cleanPol}-END-${seq}`;
+}
+
+function calcEndorsementPremiumV2250(params) {
+  const type = String(params?.type || '').toUpperCase();
+  const amount = (value) => value === '' || value === null || value === undefined ? NaN : Number(value);
+  const pct = amount(params?.discountPct ?? 0);
+  const round = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
+  if (!Number.isFinite(pct) || pct < 0 || pct > 100) return { valid: false, error: 'Discount must be between 0 and 100.' };
+  if (type === 'NON_FINANCIAL') {
+    return { valid: true, deltaGross: 0, discountAmt: 0, netDelta: 0, addendumType: 'NONE' };
+  }
+  if (type === 'FINANCIAL') {
+    const previousSi = amount(params?.prevSumInsured);
+    const newSi = amount(params?.newSumInsured);
+    const ratePct = amount(params?.ratePct);
+    const days = amount(params?.days);
+    const policyFee = amount(params?.policyFee ?? 0);
+    const stampDuty = amount(params?.stampDuty ?? 0);
+    if (![previousSi, newSi, ratePct, days, policyFee, stampDuty].every(Number.isFinite)
+      || newSi < 0 || ratePct < 0 || ratePct > 100 || !Number.isInteger(days) || days < 0 || days > 365
+      || policyFee < 0 || stampDuty < 0) {
+      return { valid: false, error: 'Check the Sum Insured, rate, pro-rata days, fee, and stamp duty.' };
+    }
+    const deltaGross = round((newSi - previousSi) * ratePct / 100 * days / 365);
+    const discountAmt = round(deltaGross * pct / 100);
+    const netDelta = round(deltaGross - discountAmt + policyFee + stampDuty);
+    return {
+      valid: true,
+      deltaGross,
+      discountAmt,
+      netDelta,
+      policyFee,
+      stampDuty,
+      addendumType: netDelta > 0 ? 'ADDENDUM_DN' : netDelta < 0 ? 'ADDENDUM_CN' : 'NONE',
+    };
+  }
+  if (type !== 'CANCELLATION') return { valid: false, error: 'Endorsement type is not valid.' };
+  const gross = amount(params?.grossPremium);
+  const days = amount(params?.days);
+  const basis = String(params?.basis || 'PRO_RATA').toUpperCase();
+  if (!Number.isFinite(gross) || gross < 0 || !Number.isInteger(days) || days < 0 || !['PRO_RATA', 'SHORT_PERIOD'].includes(basis)) {
+    return { valid: false, error: 'Check the cancellation premium, days on risk, and calculation basis.' };
+  }
+  const months = Math.max(1, Math.ceil(days / 30));
+  const earnedFraction = basis === 'SHORT_PERIOD'
+    ? (months > 9 ? 1 : Math.min(1, (months + 1) / 12))
+    : Math.min(1, days / 365);
+  const deltaGross = round(-gross * (1 - earnedFraction));
+  const discountAmt = round(-Math.abs(deltaGross) * pct / 100);
+  const netDelta = round(deltaGross - discountAmt);
+  return {
+    valid: true,
+    deltaGross,
+    discountAmt,
+    netDelta,
+    daysOnRisk: days,
+    earnedFraction,
+    addendumType: netDelta < 0 ? 'ADDENDUM_CN' : 'NONE',
+  };
+}
+
+function buildAddendumBillingNotesV2250(policy, calc, insurersList) {
+  const list = Array.isArray(insurersList) && insurersList.length > 1 ? insurersList : null;
+  const noteType = calc.addendumType === 'ADDENDUM_DN' ? 'DEBIT_NOTE' : 'CREDIT_NOTE';
+  const baseAmt = Math.abs(Number(calc.netDelta || 0));
+  if (calc.addendumType === 'NONE' || baseAmt === 0) return [];
+  if (!list) {
+    return [{
+      note_type: noteType,
+      is_addendum: true,
+      insurer_name: policy?.insurer_name || '-',
+      share_pct: 100,
+      amount: baseAmt,
+    }];
+  }
+  let acc = 0;
+  return list.map((ins, i) => {
+    const share = Number(ins.share_pct ?? 0);
+    const isLast = i === list.length - 1;
+    const amt = isLast ? Number((baseAmt - acc).toFixed(2)) : Number((baseAmt * share / 100).toFixed(2));
+    acc += amt;
+    return {
+      note_type: noteType,
+      is_addendum: true,
+      insurer_name: ins.insurer_name || ins.name || `Insurer ${i + 1}`,
+      role: i === 0 ? 'Leader' : 'Member',
+      share_pct: share,
+      amount: amt,
+    };
+  });
+}
+
+function buildEndorsementPrintHtmlV2250(record, signatureBundle = null) {
+  const formatEndorsementDateEnV2260 = (dateVal) => {
+    if (!dateVal) return '-';
+    const raw = String(dateVal).trim();
+    const m = raw.slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return raw;
+    const monthsEn = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const monIdx = Math.max(0, Math.min(11, Number(m[2]) - 1));
+    return `${Number(m[3])} ${monthsEn[monIdx]} ${m[1]}`;
+  };
+  const details = record.details || {};
+  const calc = record.calculation || {};
+  const isNonFinancial = record.type === 'NON_FINANCIAL';
+  const isCancellation = record.type === 'CANCELLATION';
+  const docTitle = 'ENDORSEMENT SLIP';
+  const headerHtml = typeof buildPrintHeaderHtml === 'function' ? buildPrintHeaderHtml() : '';
+  const footerHtml = typeof buildPrintFooterHtml === 'function' ? buildPrintFooterHtml() : '';
+  const css = typeof buildPrintLetterheadPageCss === 'function' ? buildPrintLetterheadPageCss() : '';
+  const ts = Date.now();
+  const lhUrl = `assets/letterhead.png?v=${ts}`;
+  const originBase = typeof window !== 'undefined' && window.location.origin ? `${window.location.origin}/` : '';
+  const amount = (value) => formatEnglishDecimal(Number(value || 0));
+  const signedAmount = (value) => Number(value || 0) < 0
+    ? `(${amount(Math.abs(Number(value)))})`
+    : amount(value);
+  const row = (label, value) => `<tr><th>${escapeHtml(label)}</th><td class="endorsement-print-colon">:</td><td>${value}</td></tr>`;
+  const text = (value) => escapeHtml(value || '');
+  const currency = text(details.currency_code || record.currency_code || 'IDR');
+  const classOfBusiness = [details.cob_name, details.sub_cob_name].filter(Boolean).map(text).join(': ');
+  const effectiveDateDisplay = formatEndorsementDateEnV2260(record.effective_date);
+  const issueDateDisplay = formatEndorsementDateEnV2260(record.issue_date || new Date().toISOString().slice(0, 10));
+  const insuredDisplay = `${String(details.insured_name || '').trim()}${details.client_qq ? ` QQ ${String(details.client_qq).trim()}` : ''}`.trim() || 'Insured';
+  const insurersArr = Array.isArray(record.insurers) ? record.insurers : (Array.isArray(details.insurers) ? details.insurers : []);
+  const insurerDisplay = String(
+    details.insurer_name
+    || record.insurer_name
+    || insurersArr[0]?.insurer_name
+    || insurersArr[0]?.name
+    || 'Insurance Company'
+  ).trim();
+  const approvalStage = String(details.approval_stage || record.approval_stage || 'INSURER_DRAFT').toUpperCase();
+  const confirmedByDisplay = approvalStage === 'CLIENT_APPROVAL' ? insuredDisplay : insurerDisplay;
+  const centeredAlterationHtml = `<div class="endorsement-wording-change" style="text-align:center;margin:14px 0;"><div style="font-weight:bold;">${text(details.amended_wording)}</div><div style="margin:6px 0;">Instead of:</div><div style="font-weight:bold;">${text(details.previous_wording)}</div></div>`;
+
+  const commonRows = [
+    row('Endorsement Number', text(record.endorsement_no)),
+    row('Policy Number', text(record.policy_number)),
+    row('Class of Business', classOfBusiness),
+    row('Insured', escapeHtml(insuredDisplay)),
+    row('Policy Period', `${text(record.inception_date)} to ${text(record.expiry_date)} (12:00 noon local time)`),
+    row(isCancellation ? 'Cancellation Effective Date' : 'Effective Date of Endorsement', `${escapeHtml(effectiveDateDisplay)} (12:00 noon local time)`),
+    row('Endorsement Type', isNonFinancial
+      ? 'Non-Financial Endorsement (Administrative / Wording Change)'
+      : isCancellation ? 'Cancellation Endorsement (Return Premium)' : 'Financial Endorsement (Additional / Return Premium)'),
+  ];
+  let detailRows = '';
+  let bodyHtml = '';
+  if (isNonFinancial) {
+    detailRows = row('Reason / Nature of Change', text(record.description));
+    bodyHtml = `<p class="endorsement-print-copy">It is hereby noted and agreed that with effective from ${escapeHtml(effectiveDateDisplay)}, ${text(details.change_description)}</p>${centeredAlterationHtml}<p class="endorsement-print-copy">This endorsement is issued without any additional or return premium. Please send us the endorsement and subject to other terms and conditions remain unchanged.</p>`;
+  } else if (isCancellation) {
+    detailRows = [
+      row('Reason for Cancellation', text(record.description)),
+    ].join('');
+    bodyHtml = `<p class="endorsement-print-copy">It is hereby noted and agreed that with effective from ${escapeHtml(effectiveDateDisplay)} (12:00 noon local time), the above-mentioned Policy is hereby cancelled in full due to ${text(record.description)}.<br><br>As consequence of the above cancellation, the return premium will be calculated on ${details.refund_basis === 'SHORT_PERIOD' ? 'Short Period' : 'Pro-Rata'} basis (${Number(calc.days_on_risk || 0)} / 365 days) as below:</p>`;
+  } else {
+    detailRows = [
+      row('Reason / Nature of Change', text(record.description)),
+    ].join('');
+    bodyHtml = `<p class="endorsement-print-copy">It is hereby noted and agreed that with effective from ${escapeHtml(effectiveDateDisplay)}, ${text(details.change_description)}</p>${centeredAlterationHtml}<p class="endorsement-print-copy">As consequence of the above alterations, the additional/return premium will be calculated as below:</p>`;
+  }
+  const premiumRows = isCancellation
+    ? [
+      ['Original Gross Premium', amount(record.gross_premium)],
+      ['Return Premium (Gross)', amount(Math.abs(calc.gross_delta || 0))],
+      ['Less: Discount Adjustment', `(${amount(Math.abs(calc.discount_delta || 0))})`],
+      ['Total Return Premium', amount(Math.abs(calc.net_delta || 0))],
+    ]
+    : [
+      ['Premium', signedAmount(calc.gross_delta)],
+      [`Discount (${amount(details.discount_pct)}%)`, `(${amount(Math.abs(calc.discount_delta || 0))})`],
+      ['Policy Cost', amount(calc.policy_fee)],
+      ['Stamp Duty', amount(calc.stamp_duty)],
+      ['Total Premium Due / (Refundable)', signedAmount(calc.net_delta)],
+    ];
+  const premiumTable = !isNonFinancial
+    ? `<h2 class="endorsement-print-subtitle">Premium Calculation:</h2><table class="endorsement-print-table endorsement-print-premium-table"><thead><tr><th>Premium Calculation</th><th>Currency</th><th>Amount</th></tr></thead><tbody>${premiumRows.map(([label, value]) => `<tr><td>${escapeHtml(label)}</td><td>${currency}</td><td>${value}</td></tr>`).join('')}</tbody></table>`
+    : '';
+  const signatureHtml = typeof buildAuthorizedSignatureQrHtml === 'function'
+    ? buildAuthorizedSignatureQrHtml(signatureBundle)
+    : '';
+
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${text(record.endorsement_no || docTitle)}</title>${originBase ? `<base href="${originBase}">` : ''}<style>
+    ${css}
+    body{font-family:'Times New Roman',Georgia,serif;color:#111827;font-size:13px;line-height:1.45}
+    .endorsement-print-actions{padding:12px 16px;text-align:right;background:#f8fafc;border-bottom:1px solid #e2e8f0;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px}
+    .endorsement-print-actions select{min-height:40px;padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;background:#fff}
+    .endorsement-print-actions button{min-height:40px;padding:8px 14px;border:1px solid #1d4ed8;border-radius:6px;background:#1d4ed8;color:#fff;font-weight:600;cursor:pointer}
+    .endorsement-print-actions button:hover{background:#1e40af}
+    .endorsement-print-actions button:active{background:#1e3a8a}
+    .endorsement-print-actions button:focus-visible{outline:2px solid #1d4ed8;outline-offset:2px}
+    .endorsement-print-doc table,.endorsement-print-doc thead,.endorsement-print-doc tbody,.endorsement-print-doc tr,.endorsement-print-doc th,.endorsement-print-doc td{background:transparent!important;background-color:transparent!important}
+    .endorsement-print-title{text-align:center;margin:0 0 4px;font-size:16px;font-weight:bold;text-decoration:underline;letter-spacing:1px}
+    .endorsement-print-attached{text-align:center;margin:0 0 14px;font-size:12px}
+    .endorsement-print-subtitle{font-size:13px;font-weight:bold;margin:12px 0 4px}
+    .endorsement-print-table{width:100%;border-collapse:collapse;background:transparent!important}
+    .endorsement-print-table th,.endorsement-print-table td{border:1px solid #111827;padding:5px 8px;text-align:left;vertical-align:top;background:transparent!important;overflow-wrap:anywhere;font-size:12px}
+    .endorsement-print-table th{width:34%;font-weight:bold}
+    .endorsement-print-colon{width:14px;text-align:center!important}
+    .endorsement-print-premium-table th:first-child{width:auto}
+    .endorsement-print-premium-table td:last-child{text-align:right}
+    .endorsement-print-copy{margin:12px 0;line-height:1.5}
+    .endorsement-print-sign{margin-top:28px;padding-top:10px}
+    @media print{.endorsement-print-actions{display:none!important}.endorsement-print-table{break-inside:avoid}.endorsement-print-sign{break-inside:avoid}}
+  </style></head><body>
+    <nav class="endorsement-print-actions" aria-label="Print actions">
+      <label for="endorsementApprovalStageSelect" style="font-family:Arial,sans-serif;font-size:12px;font-weight:600;color:#334155;">Approval Stage:</label>
+      <select id="endorsementApprovalStageSelect">
+        <option value="INSURER_DRAFT" ${approvalStage === 'INSURER_DRAFT' ? 'selected' : ''}>1. Insurer (Draft Approval)</option>
+        <option value="CLIENT_APPROVAL" ${approvalStage === 'CLIENT_APPROVAL' ? 'selected' : ''}>2. Client (Insured Approval)</option>
+        <option value="INSURER_FINAL" ${approvalStage === 'INSURER_FINAL' ? 'selected' : ''}>3. Insurer (Final Endorsement)</option>
+      </select>
+      <button type="button" onclick="window.print()">Print Endorsement</button>
+    </nav>
+    <img class="print-letterhead-page-bg" src="${lhUrl}" width="1054" height="1492" alt="" />
+    <header class="print-page-header-fixed">${headerHtml}</header>
+    <footer class="print-page-footer-fixed">${footerHtml}</footer>
+    <table class="print-page-frame">
+      <thead class="print-page-header-spacer-group"><tr><td class="print-page-header-spacer">&nbsp;</td></tr></thead>
+      <tbody><tr><td style="padding:0;border:none;vertical-align:top;"><main>
+        <div class="print-doc-page-sheet endorsement-print-doc" style="position:relative;z-index:1;max-width:794px;min-height:1123px;margin:0 auto;padding:28px 48px 0 48px;box-sizing:border-box;background-color:#ffffff;background-image:url('${lhUrl}');background-repeat:repeat-y;background-position:top center;background-size:100% 1123px;-webkit-print-color-adjust:exact;print-color-adjust:exact;display:flex;flex-direction:column;justify-content:space-between;">
+          <div style="position:relative;z-index:1;">
+            <div class="print-inline-header">${headerHtml}</div>
+            <h1 class="endorsement-print-title">${docTitle}</h1>
+            <p class="endorsement-print-attached">Attaching to and forming part of Policy no. ${text(record.policy_number)} end no: ${text(record.endorsement_no)}</p>
+            <table class="endorsement-print-table"><tbody>${commonRows.join('')}${detailRows}</tbody></table>
+            ${bodyHtml}
+            ${premiumTable}
+            ${!isNonFinancial ? `<p class="endorsement-print-copy">${isCancellation
+              ? 'From the cancellation effective date stated above, all liability of the Insurer under the Policy shall cease, subject to no paid or pending claims prior to the cancellation date. Please send us the cancellation endorsement accordingly.'
+              : 'Please send us the endorsement and subject to other terms and conditions remain unchanged.'}</p>` : ''}
+            <div class="endorsement-print-sign">
+              <table style="width:100%;border-collapse:collapse;font-size:13px;line-height:1.45;background:transparent!important;">
+                <tr>
+                  <td style="width:44%;padding:0;vertical-align:bottom;border:none;">
+                    <div style="height:36px;"></div>
+                    <div>Confirmed and Accepted by:</div>
+                  </td>
+                  <td style="width:12%;border:none;"></td>
+                  <td style="width:44%;padding:0;text-align:center;vertical-align:bottom;border:none;">
+                    <div>Jakarta, ${escapeHtml(issueDateDisplay)}</div>
+                    <div>Signed for and on behalf of</div>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="width:44%;padding:0;vertical-align:top;border:none;">
+                    <div style="height:68px;"></div>
+                  </td>
+                  <td style="width:12%;border:none;"></td>
+                  <td style="width:44%;padding:0;text-align:center;vertical-align:top;border:none;">
+                    <div style="font-weight:bold;text-decoration:underline;margin-top:4px;">PT. Sinergi Adi Utama Insurance Brokers</div>
+                    ${signatureHtml}
+                  </td>
+                </tr>
+                <tr>
+                  <td style="width:44%;padding:0;vertical-align:top;border:none;">
+                    <div id="endorsementConfirmedByName" style="border-top:1px solid #111827;padding-top:4px;font-weight:bold;">${escapeHtml(confirmedByDisplay)}</div>
+                  </td>
+                  <td style="width:12%;border:none;"></td>
+                  <td style="width:44%;padding:0;text-align:center;vertical-align:top;border:none;">
+                    <div style="border-top:1px solid #111827;padding-top:4px;">Authorized Signatory</div>
+                  </td>
+                </tr>
+              </table>
+            </div>
+          </div>
+          <div class="print-inline-footer" style="position:relative;z-index:1;">${footerHtml}</div>
+        </div>
+      </main></td></tr></tbody>
+      <tfoot class="print-page-footer-spacer-group"><tr><td class="print-page-footer-spacer">&nbsp;</td></tr></tfoot>
+    </table>
+    <script>
+      (function(){
+        var sel = document.getElementById('endorsementApprovalStageSelect');
+        var target = document.getElementById('endorsementConfirmedByName');
+        var insurerName = ${JSON.stringify(insurerDisplay)};
+        var insuredName = ${JSON.stringify(insuredDisplay)};
+        if (sel && target) {
+          sel.addEventListener('change', function(){
+            target.textContent = sel.value === 'CLIENT_APPROVAL' ? insuredName : insurerName;
+          });
+        }
+      })();
+      window.onload=function(){window.print();};
+    </script>
+  </body></html>`;
+}
+
+function buildEndorsementRecordFromRegistrationV2250(registration) {
+  const details = registration.endorsement_details || {};
+  const calculation = details.calculation || {};
+  const endorsementType = String(registration.endorsement_type || '').toUpperCase();
+  const financialType = String(registration.endorsement_financial_type || '').toUpperCase();
+  const type = financialType === 'CANCELLATION'
+    ? 'CANCELLATION'
+    : endorsementType === 'NON_FINANCIAL' ? 'NON_FINANCIAL' : 'FINANCIAL';
+  return {
+    type,
+    endorsement_no: registration.endorsement_number,
+    policy_number: registration.policy_no,
+    inception_date: registration.inception_date_iso || registration.inception_date,
+    expiry_date: registration.expiry_date_iso || registration.expiry_date,
+    gross_premium: details.policy_snapshot?.gross_premium ?? registration.premium_details?.gross_premium ?? 0,
+    effective_date: registration.endorsement_effective_date || registration.effective_date,
+    issue_date: details.issue_date || registration.created_at,
+    description: registration.endorsement_description || '',
+    currency_code: registration.currency_code || 'IDR',
+    insurers: registration.insurers || details.policy_snapshot?.insurers || [],
+    calculation,
+    details: {
+      ...details,
+      insured_name: details.insured_name || registration.client_name,
+      client_qq: details.client_qq || registration.client_qq,
+      cob_name: details.cob_name || registration.cob_name,
+      sub_cob_name: details.sub_cob_name || registration.sub_cob_name,
+      issue_city: details.issue_city || 'Jakarta',
+      currency_code: registration.currency_code || 'IDR',
+    },
+  };
+}
+
+async function printRegisteredEndorsementV2250(registration) {
+  const printWindow = window.open('', '_blank', 'width=900,height=820');
+  if (!printWindow) {
+    showToast('The browser blocked the print window. Allow pop-ups for this site and try again.', 'error');
+    return;
+  }
+  printWindow.document.write('<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;padding:24px;color:#334155;">Preparing endorsement document...</body></html>');
+  try {
+    const record = buildEndorsementRecordFromRegistrationV2250(registration);
+    const signatureBundle = await fetchDocumentSignatureBundle({
+      doc_type: 'ENDORSEMENT',
+      doc_no: record.endorsement_no || '-',
+      policy_no: record.policy_number || '-',
+      party_name: record.details.insured_name || '-',
+      currency_code: record.currency_code,
+      total_amount: record.calculation.net_delta || 0,
+      doc_year: record.issue_date,
+      version_no: 1,
+    });
+    printWindow.document.open();
+    printWindow.document.write(buildEndorsementPrintHtmlV2250(record, signatureBundle));
+    printWindow.document.close();
+  } catch (error) {
+    if (!printWindow.closed) printWindow.close();
+    showToast(`Endorsement was saved, but its printout could not be prepared: ${error.message}`, 'error');
+  }
+}
+
+function openEndorsementModalV2250(policy, mode, onSaved = null, editRegistration = null) {
+  if (typeof document === 'undefined') return;
+  const existing = document.getElementById('endorsementModalV2250');
+  if (existing) existing.remove();
+  const isEditMode = Boolean(editRegistration);
+  const editDetails = editRegistration?.endorsement_details || {};
+  const polNo = policy?.policy_number || policy?.quotation_no || 'POL';
+  const premiumDetails = policy?.premium_details || {};
+  const isNonFin = mode === 'NON_FINANCIAL';
+  const isFin = mode === 'FINANCIAL';
+  const isCancel = mode === 'CANCELLATION';
+  const inceptionDate = String(policy?.inception_date || '').slice(0, 10);
+  const expiryDate = String(policy?.expiry_date || '').slice(0, 10);
+  const localToday = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  };
+  const today = localToday();
+  const editEffRaw = String(editRegistration?.endorsement_effective_date || editRegistration?.effective_date || '').slice(0, 10);
+  const effectiveDefault = (isEditMode && editEffRaw) ? editEffRaw : (today >= inceptionDate && today <= expiryDate ? today : inceptionDate);
+  const datePlus = (value, days) => {
+    const date = new Date(`${value}T00:00:00`);
+    date.setDate(date.getDate() + days);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  };
+  const defaultDiscount = editDetails.discount_pct ?? premiumDetails.discount_pct ?? 0;
+  const defaultRate = editDetails.rate_pct ?? policy?.rate_pct ?? premiumDetails.rate_pct ?? 0;
+  const defaultPolicyFee = editDetails.policy_fee ?? premiumDetails.policy_fee ?? 0;
+  const defaultStampDuty = editDetails.stamp_duty ?? premiumDetails.stamp_duty ?? 0;
+  const defaultNewSi = editDetails.new_sum_insured ?? policy?.sum_insured ?? 0;
+  const defaultDays = editDetails.prorata_days !== undefined ? Number(editDetails.prorata_days) : Math.max(0, Math.min(365, endorsementDaysBetweenV2250(effectiveDefault, expiryDate)));
+  const defaultApprovalStage = String(editDetails.approval_stage || 'INSURER_DRAFT').toUpperCase();
+  const defaultInsurerName = String(editDetails.insurer_name || policy?.insurers?.[0]?.insurer_name || policy?.insurers?.[0]?.name || '').trim();
+  const previousFocus = document.activeElement;
+  const modal = document.createElement('div');
+  modal.id = 'endorsementModalV2250';
+  modal.className = 'fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-3 sm:p-6';
+  modal.setAttribute('role', 'presentation');
+  modal.innerHTML = `
+    <section class="mt-4 mb-4 sm:mt-8 sm:mb-8 flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-300 bg-white shadow-xl" role="dialog" aria-modal="true" aria-labelledby="endorsementModalTitleV2250">
+      <header class="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:px-6">
+        <div>
+          <h2 id="endorsementModalTitleV2250" class="text-base font-bold text-slate-900">${isEditMode ? 'EDIT ' : ''}${mode.replace('_', ' ')} ENDORSEMENT</h2>
+          <p class="mt-1 text-xs text-slate-700">Policy: <span class="font-mono font-semibold">${escapeHtml(polNo)}</span>. ${isEditMode ? `Endorsement No: <span class="font-mono font-semibold">${escapeHtml(editRegistration.endorsement_number || editRegistration.reg_no || '-')}</span>` : 'Endorsement number is assigned when saved.'}</p>
+        </div>
+        <button type="button" id="closeEndorseModalV2250" aria-label="Close endorsement form" class="min-h-11 min-w-11 cursor-pointer rounded-md border border-slate-400 text-xl text-slate-800 hover:bg-slate-100 active:bg-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">&times;</button>
+      </header>
+      <form id="formEndorsementV2250" class="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+        <div class="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
+          <div>
+            <label for="endEffDateV2250" class="mb-1 block text-xs font-semibold text-slate-800">Effective Date *</label>
+            <input type="date" id="endEffDateV2250" name="effective_date" required min="${escapeHtml(inceptionDate)}" max="${escapeHtml(expiryDate)}" value="${escapeHtml(effectiveDefault)}" class="form-input min-h-11 w-full text-base sm:text-sm">
+          </div>
+          <div>
+            <label for="endReasonV2250" class="mb-1 block text-xs font-semibold text-slate-800">${isNonFin ? 'Description' : isCancel ? 'Reason for Cancellation' : 'Reason / Nature of Change'} *</label>
+            <input type="text" id="endReasonV2250" name="description" required maxlength="255" value="${escapeHtml(editRegistration?.endorsement_description || '')}" class="form-input min-h-11 w-full text-base sm:text-sm">
+          </div>
+          <div class="sm:col-span-2">
+            <label for="endApprovalStageV2260" class="mb-1 block text-xs font-semibold text-slate-800">Approval Stage (Pola Quotation: Insurer → Client → Insurer)</label>
+            <select id="endApprovalStageV2260" name="approval_stage" class="form-input min-h-11 w-full cursor-pointer text-base sm:text-sm">
+              <option value="INSURER_DRAFT" ${defaultApprovalStage === 'INSURER_DRAFT' ? 'selected' : ''}>1. Insurer (Draft Approval)</option>
+              <option value="CLIENT_APPROVAL" ${defaultApprovalStage === 'CLIENT_APPROVAL' ? 'selected' : ''}>2. Client (Insured Approval)</option>
+              <option value="INSURER_FINAL" ${defaultApprovalStage === 'INSURER_FINAL' ? 'selected' : ''}>3. Insurer (Final Endorsement)</option>
+            </select>
+          </div>
+          ${isNonFin || isFin ? `
+            <div class="sm:col-span-2"><label for="endChangeDescriptionV2250" class="mb-1 block text-xs font-semibold text-slate-800">Description of Change *</label><textarea id="endChangeDescriptionV2250" name="change_description" required rows="2" class="form-input w-full text-base sm:text-sm">${escapeHtml(editDetails.change_description || '')}</textarea></div>
+            <div class="sm:col-span-2"><label for="endPrevWordingV2250" class="mb-1 block text-xs font-semibold text-slate-800">As Previously Stated *</label><textarea id="endPrevWordingV2250" name="previous_wording" required rows="3" class="form-input w-full text-base sm:text-sm">${escapeHtml(editDetails.previous_wording || '')}</textarea></div>
+            <div class="sm:col-span-2"><label for="endNewWordingV2250" class="mb-1 block text-xs font-semibold text-slate-800">Amended to Read *</label><textarea id="endNewWordingV2250" name="amended_wording" required rows="3" class="form-input w-full text-base sm:text-sm">${escapeHtml(editDetails.amended_wording || '')}</textarea></div>
+          ` : ''}
+          ${isFin ? `
+            <div><label for="endPrevSiV2250" class="mb-1 block text-xs font-semibold text-slate-800">Previous Sum Insured</label><input id="endPrevSiV2250" readonly value="${escapeHtml(String(policy?.sum_insured || 0))}" class="form-input min-h-11 w-full bg-slate-100 font-mono text-base sm:text-sm"></div>
+            <div><label for="endNewSiV2250" class="mb-1 block text-xs font-semibold text-slate-800">Amended Sum Insured *</label><input type="number" min="0" step="0.01" id="endNewSiV2250" name="new_sum_insured" required value="${escapeHtml(String(defaultNewSi))}" class="form-input min-h-11 w-full font-mono text-base sm:text-sm"></div>
+            <div><label for="endRatePctV2250" class="mb-1 block text-xs font-semibold text-slate-800">Annual Rate (%) *</label><input type="number" min="0" max="100" step="0.0001" id="endRatePctV2250" name="rate_pct" required value="${escapeHtml(String(defaultRate))}" class="form-input min-h-11 w-full font-mono text-base sm:text-sm"></div>
+            <div><label for="endDaysV2250" class="mb-1 block text-xs font-semibold text-slate-800">Pro-Rata Days / 365 *</label><input type="number" min="0" max="365" step="1" id="endDaysV2250" name="prorata_days" required value="${defaultDays}" class="form-input min-h-11 w-full font-mono text-base sm:text-sm"></div>
+            <div><label for="endDiscPctV2250" class="mb-1 block text-xs font-semibold text-slate-800">Discount (%)</label><input type="number" min="0" max="100" step="0.01" id="endDiscPctV2250" name="discount_pct" value="${escapeHtml(String(defaultDiscount))}" class="form-input min-h-11 w-full font-mono text-base sm:text-sm"></div>
+            <div><label for="endPolicyFeeV2250" class="mb-1 block text-xs font-semibold text-slate-800">Policy Fee</label><input type="number" min="0" step="0.01" id="endPolicyFeeV2250" name="policy_fee" value="${escapeHtml(String(defaultPolicyFee))}" class="form-input min-h-11 w-full font-mono text-base sm:text-sm"></div>
+            <div><label for="endStampDutyV2250" class="mb-1 block text-xs font-semibold text-slate-800">Stamp Duty</label><input type="number" min="0" step="0.01" id="endStampDutyV2250" name="stamp_duty" value="${escapeHtml(String(defaultStampDuty))}" class="form-input min-h-11 w-full font-mono text-base sm:text-sm"></div>
+          ` : ''}
+          ${isCancel ? `
+            <div><label for="endBasisV2250" class="mb-1 block text-xs font-semibold text-slate-800">Calculation Basis *</label><select id="endBasisV2250" name="refund_basis" class="form-input min-h-11 w-full cursor-pointer text-base sm:text-sm"><option value="PRO_RATA">Pro-Rata</option><option value="SHORT_PERIOD">Short Period</option></select></div>
+            <div><label for="endDaysV2250" class="mb-1 block text-xs font-semibold text-slate-800">Days on Risk</label><input type="number" id="endDaysV2250" readonly value="${endorsementDaysBetweenV2250(inceptionDate, effectiveDefault)}" class="form-input min-h-11 w-full bg-slate-100 font-mono text-base sm:text-sm"></div>
+            <div><label for="endDiscPctV2250" class="mb-1 block text-xs font-semibold text-slate-800">Discount (%)</label><input type="number" min="0" max="100" step="0.01" id="endDiscPctV2250" name="discount_pct" value="${escapeHtml(String(defaultDiscount))}" class="form-input min-h-11 w-full font-mono text-base sm:text-sm"></div>
+          ` : ''}
+          ${!isNonFin ? `
+            <div><label for="endClientDueV2250" class="mb-1 block text-xs font-semibold text-slate-800">Client Due Date *</label><input type="date" id="endClientDueV2250" name="client_due_date" required value="${escapeHtml(datePlus(effectiveDefault, 15))}" class="form-input min-h-11 w-full text-base sm:text-sm"></div>
+            <div><label for="endInsurerDueV2250" class="mb-1 block text-xs font-semibold text-slate-800">Insurer Due Date *</label><input type="date" id="endInsurerDueV2250" name="insurer_due_date" required value="${escapeHtml(datePlus(effectiveDefault, 30))}" class="form-input min-h-11 w-full text-base sm:text-sm"></div>
+          ` : ''}
+          <div><label for="endInsuredNameV2250" class="mb-1 block text-xs font-semibold text-slate-800">Insured *</label><input id="endInsuredNameV2250" name="insured_name" required value="${escapeHtml(policy?.customer_name || '')}" class="form-input min-h-11 w-full text-base sm:text-sm"></div>
+          <div><label for="endClientQqV2250" class="mb-1 block text-xs font-semibold text-slate-800">Client QQ</label><input id="endClientQqV2250" name="client_qq" value="${escapeHtml(policy?.client_qq || '')}" class="form-input min-h-11 w-full text-base sm:text-sm"></div>
+          <div class="sm:col-span-2"><label for="endAddressV2250" class="mb-1 block text-xs font-semibold text-slate-800">Correspondence Address</label><textarea id="endAddressV2250" name="correspondence_address" rows="2" class="form-input w-full text-base sm:text-sm">${escapeHtml(policy?.customer_address || '')}</textarea></div>
+          <div><label for="endCobV2250" class="mb-1 block text-xs font-semibold text-slate-800">Class of Business</label><input id="endCobV2250" name="cob_name" value="${escapeHtml(policy?.cob_name || policy?.lob_name || policy?.lob_code || '')}" class="form-input min-h-11 w-full text-base sm:text-sm"></div>
+          <div><label for="endSubCobV2250" class="mb-1 block text-xs font-semibold text-slate-800">Sub-Class of Business</label><input id="endSubCobV2250" name="sub_cob_name" value="${escapeHtml(policy?.sub_cob_name || '')}" class="form-input min-h-11 w-full text-base sm:text-sm"></div>
+        </div>
+        ${!isNonFin ? `<p id="endorsementCalculationPreviewV2250" class="mt-4 rounded-md border border-slate-300 bg-slate-50 p-3 text-sm font-semibold text-slate-900" role="status" aria-live="polite"></p>` : ''}
+        <p id="endorsementFormErrorV2250" class="mt-3 text-sm font-semibold text-red-800" role="alert"></p>
+      </form>
+      <footer class="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200 px-4 py-3 sm:flex-row sm:justify-end sm:px-6">
+        <button type="button" id="cancelEndorseModalV2250" class="min-h-11 cursor-pointer rounded-md border border-slate-400 px-4 text-sm font-semibold text-slate-900 hover:bg-slate-100 active:bg-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">Cancel</button>
+        <button type="submit" form="formEndorsementV2250" id="savePrintEndorseModalV2250" class="min-h-11 cursor-pointer rounded-md bg-blue-700 px-4 text-sm font-semibold text-white hover:bg-blue-800 active:bg-blue-900 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">${isEditMode ? 'Save Endorsement Changes' : 'Save &amp; Create Endorsement'}</button>
+      </footer>
+    </section>
+  `;
+  document.body.appendChild(modal);
+  const close = () => {
+    modal.remove();
+    if (previousFocus && typeof previousFocus.focus === 'function') previousFocus.focus();
+  };
+  modal.querySelector('#closeEndorseModalV2250').addEventListener('click', close);
+  modal.querySelector('#cancelEndorseModalV2250').addEventListener('click', close);
+  modal.addEventListener('click', (event) => {
+    if (event.target === modal) close();
+  });
+  modal.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const focusable = Array.from(modal.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled])'));
+    if (!focusable.length) return;
+    if (event.shiftKey && document.activeElement === focusable[0]) {
+      event.preventDefault();
+      focusable[focusable.length - 1].focus();
+    } else if (!event.shiftKey && document.activeElement === focusable[focusable.length - 1]) {
+      event.preventDefault();
+      focusable[0].focus();
+    }
+  });
+  const form = modal.querySelector('#formEndorsementV2250');
+  const field = (name) => form.elements.namedItem(name)?.value ?? '';
+  const daysOnRiskField = modal.querySelector('#endDaysV2250');
+  const preview = modal.querySelector('#endorsementCalculationPreviewV2250');
+  const refreshPreview = () => {
+    if (isCancel && daysOnRiskField) {
+      daysOnRiskField.value = String(endorsementDaysBetweenV2250(inceptionDate, field('effective_date')));
+    }
+    if (isFin && modal.querySelector('#endDaysV2250')) {
+      const currentDays = modal.querySelector('#endDaysV2250');
+      if (!currentDays.dataset.userEdited) {
+        currentDays.value = String(Math.max(0, Math.min(365, endorsementDaysBetweenV2250(field('effective_date'), expiryDate))));
+      }
+    }
+    if (!preview) return;
+    const calc = calcEndorsementPremiumV2250({
+      type: mode,
+      grossPremium: policy?.gross_premium,
+      prevSumInsured: policy?.sum_insured,
+      newSumInsured: field('new_sum_insured'),
+      ratePct: field('rate_pct'),
+      discountPct: field('discount_pct'),
+      policyFee: field('policy_fee') || 0,
+      stampDuty: field('stamp_duty') || 0,
+      days: isCancel ? Number(daysOnRiskField?.value) : Number(field('prorata_days')),
+      basis: field('refund_basis') || 'PRO_RATA',
+    });
+    preview.textContent = calc.valid
+      ? `Estimated gross adjustment: ${policy?.currency_code || 'IDR'} ${formatEnglishDecimal(calc.deltaGross)}. Net premium due / (refundable): ${policy?.currency_code || 'IDR'} ${formatEnglishDecimal(calc.netDelta)}.`
+      : calc.error;
+  };
+  form.addEventListener('input', refreshPreview);
+  form.addEventListener('change', refreshPreview);
+  const effectiveInput = modal.querySelector('#endEffDateV2250');
+  effectiveInput.addEventListener('change', () => {
+    if (!isNonFin) {
+      const clientDue = modal.querySelector('#endClientDueV2250');
+      const insurerDue = modal.querySelector('#endInsurerDueV2250');
+      if (clientDue && !clientDue.dataset.userEdited) clientDue.value = datePlus(effectiveInput.value, 15);
+      if (insurerDue && !insurerDue.dataset.userEdited) insurerDue.value = datePlus(effectiveInput.value, 30);
+    }
+    refreshPreview();
+  });
+  ['endDaysV2250', 'endClientDueV2250', 'endInsurerDueV2250'].forEach((id) => {
+    const input = modal.querySelector(`#${id}`);
+    if (input && !input.readOnly) input.addEventListener('input', () => { input.dataset.userEdited = 'true'; });
+  });
+  refreshPreview();
+  modal.querySelector('input,select,textarea,button')?.focus();
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+    const errorEl = modal.querySelector('#endorsementFormErrorV2250');
+    const saveButton = modal.querySelector('#savePrintEndorseModalV2250');
+    const printWindow = window.open('', '_blank', 'width=900,height=820');
+    if (printWindow) {
+      printWindow.document.write('<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;padding:24px;color:#334155;">Preparing endorsement document...</body></html>');
+    }
+    const details = {
+      insured_name: field('insured_name'),
+      client_qq: field('client_qq'),
+      correspondence_address: field('correspondence_address'),
+      cob_name: field('cob_name'),
+      sub_cob_name: field('sub_cob_name'),
+      approval_stage: field('approval_stage') || 'INSURER_DRAFT',
+      insurer_name: defaultInsurerName,
+    };
+    if (isNonFin || isFin) {
+      details.change_description = field('change_description');
+      details.previous_wording = field('previous_wording');
+      details.amended_wording = field('amended_wording');
+    }
+    if (!isNonFin) {
+      details.discount_pct = field('discount_pct');
+      details.client_due_date = field('client_due_date');
+      details.insurer_due_date = field('insurer_due_date');
+      if (isFin) {
+        details.new_sum_insured = field('new_sum_insured');
+        details.rate_pct = field('rate_pct');
+        details.prorata_days = field('prorata_days');
+        details.policy_fee = field('policy_fee') || 0;
+        details.stamp_duty = field('stamp_duty') || 0;
+      } else {
+        details.refund_basis = field('refund_basis');
+      }
+    }
+    const requestBody = {
+      endorsement_type: isCancel ? 'FINANCIAL' : mode,
+      financial_type: isNonFin ? null : isCancel ? 'CANCELLATION' : 'PREMIUM_ADJUSTMENT',
+      effective_date: field('effective_date'),
+      description: field('description'),
+      details,
+    };
+    errorEl.textContent = '';
+    saveButton.disabled = true;
+    saveButton.textContent = 'Saving...';
+    try {
+      let response;
+      if (isEditMode && editRegistration?.endorsement_id) {
+        response = await apiRequest(`/underwriting/endorsements/${editRegistration.endorsement_id}`, {
+          method: 'PUT',
+          body: JSON.stringify(requestBody),
+        });
+      } else if (policy?.id) {
+        response = await apiRequest(`/underwriting/policies/${policy.id}/endorsements`, {
+          method: 'POST',
+          body: JSON.stringify(requestBody),
+        });
+      } else if (policy?.source_quotation_id) {
+        response = await apiRequest(`/underwriting/quotation-records/${policy.source_quotation_id}/endorsements`, {
+          method: 'POST',
+          body: JSON.stringify(requestBody),
+        });
+      } else {
+        throw new Error('This endorsement has no official policy or Closed Quotation source.');
+      }
+      const saved = response?.data;
+      if (!saved?.id || !saved.endorsement_number) throw new Error('The server did not return the saved endorsement record.');
+      const record = {
+        ...policy,
+        ...saved,
+        type: mode,
+        endorsement_no: saved.endorsement_number,
+        policy_number: polNo,
+        inception_date: inceptionDate,
+        expiry_date: expiryDate,
+        gross_premium: policy?.gross_premium || 0,
+        previous_sum_insured: policy?.sum_insured || 0,
+        new_sum_insured: details.new_sum_insured ?? policy?.sum_insured ?? 0,
+        effective_date: requestBody.effective_date,
+        issue_date: String(saved.issue_date || '').slice(0, 10),
+        description: requestBody.description,
+        currency_code: policy?.currency_code || 'IDR',
+        details: { ...details, currency_code: policy?.currency_code || 'IDR' },
+        calculation: saved.calculation,
+      };
+      window.__endorsementHistoryV2250[polNo] = [
+        ...(window.__endorsementHistoryV2250[polNo] || []),
+        record,
+      ];
+      let printError = null;
+      if (printWindow) {
+        try {
+          const signatureBundle = await fetchDocumentSignatureBundle({
+            doc_type: 'ENDORSEMENT',
+            doc_no: record.endorsement_no || record.endorsement_number,
+            policy_no: record.policy_number,
+            party_name: details.insured_name,
+            currency_code: record.currency_code,
+            total_amount: record.calculation?.net_delta || 0,
+            doc_year: record.issue_date,
+            version_no: 1,
+          });
+          printWindow.document.open();
+          printWindow.document.write(buildEndorsementPrintHtmlV2250(record, signatureBundle));
+          printWindow.document.close();
+        } catch (error) {
+          printError = error;
+          if (!printWindow.closed) printWindow.close();
+        }
+      }
+      close();
+      if (typeof onSaved === 'function') {
+        try {
+          await onSaved();
+          const actionTrigger = Array.from(document.querySelectorAll('.endorsement-action-select'))
+            .find((element) => element.getAttribute('aria-label') === `Endorsement action for ${polNo}`);
+          actionTrigger?.focus();
+        } catch (error) {
+          showToast(`Endorsement ${saved.endorsement_number} saved, but the registration list could not refresh: ${error.message}`, 'error');
+        }
+      }
+      if (printError) {
+        showToast(`Endorsement ${saved.endorsement_number} saved, but its print window could not be prepared: ${printError.message}`, 'error');
+      } else if (!printWindow) {
+        showToast(`Endorsement ${saved.endorsement_number} saved. Pop-ups were blocked; use Print in Quotation Registration.`);
+      } else {
+        showToast(`Endorsement ${saved.endorsement_number} saved and opened for printing.`);
+      }
+    } catch (error) {
+      if (printWindow && !printWindow.closed) printWindow.close();
+      errorEl.textContent = error.message || 'Endorsement could not be saved.';
+      showToast(`[${error.code || 'ERROR'}] ${error.message || 'Endorsement could not be saved.'}`, 'error');
+    } finally {
+      if (saveButton.isConnected) {
+        saveButton.disabled = false;
+        saveButton.innerHTML = 'Save &amp; Create Endorsement';
+      }
+    }
+  });
+}
+
+function endorsementDaysBetweenV2250(startDate, endDate) {
+  if (!startDate || !endDate) return 0;
+  const start = Date.parse(`${startDate}T00:00:00Z`);
+  const end = Date.parse(`${endDate}T00:00:00Z`);
+  return Number.isFinite(start) && Number.isFinite(end) ? Math.round((end - start) / 86400000) : 0;
+}
+// === END v2.25.0 ENDORSEMENT WORKFLOW ENGINE ===
+
+// === v2.25.5 ENDORSEMENT WORDING HELPER ===
+function normalizeEndorsementWordingV2255(payload = {}) {
+  return {
+    previous_wording: String(payload.previous_wording || '').trim(),
+    amended_wording: String(payload.amended_wording || '').trim(),
+  };
+}
+// === END v2.25.5 ENDORSEMENT WORDING HELPER ===

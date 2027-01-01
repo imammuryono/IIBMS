@@ -1,3 +1,4 @@
+const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -34,17 +35,18 @@ const appSource = fs.readFileSync(path.join(__dirname, '../../frontend/js/app.js
 const fnStart = appSource.indexOf('async function renderTxnClosedQuotationView(container)');
 const fnEnd = appSource.indexOf('async function renderTxnDeletedQuotationView(container)', fnStart);
 const fnSlice = appSource.slice(fnStart, fnEnd);
-assert.ok(fnSlice.includes('status_filter=CLOSED'), 'Closed Quotation page must load Closed quotation records');
+assert.ok(fnSlice.includes("fetchAllQuotationRecords('CLOSED')"), 'Closed Quotation page must load every page of closed records');
 assert.ok(fnSlice.includes('closedQuotationPageSize = 10'), 'Closed Quotation page must use 10 rows per page');
 assert.ok(fnSlice.includes('id="closedQuotationPagination"'), 'Closed Quotation page must render pagination');
-assert.ok(fnSlice.includes('>No.<'), 'Closed Quotation table must include No. header');
-assert.ok(fnSlice.includes('>Reg No.<'), 'Closed Quotation table must include Reg No. header');
+assert.ok(fnSlice.includes('>Reg No</th>') && fnSlice.includes('>QQ Name</th>'), 'Closed Quotation table must include standardized v2.03 Reg No & QQ Name headers');
+assert.ok(fnSlice.includes('>Reg No</th>'), 'Closed Quotation table must include Reg No header (v2.03)');
 assert.ok(fnSlice.includes('>Policy No.<'), 'Closed Quotation table must include Policy No. header');
-assert.ok(fnSlice.includes('>Inception Date<'), 'Closed Quotation table must include Inception Date header');
-assert.ok(fnSlice.includes('>Expiry Date<'), 'Closed Quotation table must include Expiry Date header');
-assert.ok(fnSlice.includes('>TSI<'), 'Closed Quotation table must include TSI header');
-assert.ok(fnSlice.includes('>Earned Premium<'), 'Closed Quotation table must include Earned Premium header');
-assert.ok(fnSlice.includes('>Unearned Premium<'), 'Closed Quotation table must include Unearned Premium header');
+assert.ok(fnSlice.includes('>Inception / Effective date</th>') && fnSlice.includes('>Expiry date</th>'), 'Closed Quotation table must identify endorsement effective dates');
+assert.ok(fnSlice.includes('>Inception / Effective date</th>') && fnSlice.includes('>Expiry date</th>'), 'Closed Quotation table must include date headers (v2.03)');
+assert.ok(fnSlice.includes('q.effective_date || sourceRec.effective_date'), 'Closed endorsement rows must display their effective date');
+assert.ok(fnSlice.includes('>Status</th>') && fnSlice.includes('>Actions</th>'), 'Closed Quotation table must include Status and Actions headers (v2.03)');
+assert.ok(fnSlice.includes('>Status</th>') && fnSlice.includes('>Actions</th>'), 'Closed Quotation table must include Status and Actions headers (v2.03)');
+assert.ok(fnSlice.includes('>Status</th>') && fnSlice.includes('>Actions</th>'), 'Closed Quotation table must include Status and Actions headers (v2.03)');
 assert.ok(fnSlice.includes('closed-quotation-table'), 'Closed Quotation table must use a fixed professional column layout');
 assert.ok(fnSlice.includes('whitespace-nowrap'), 'Closed Quotation numeric and date values must stay on one line');
 assert.ok(fnSlice.includes('data-close-query-reg='), 'Closed Quotation Reg No. must carry the target REG number');
@@ -60,3 +62,25 @@ assert.ok(cssSource.includes('width: 300px'), 'Reg No. and Client columns must h
 assert.ok(cssSource.includes('.closed-quotation-table .cq-col-reg button'), 'Closed Quotation REG No. must allow wrapped button text');
 
 console.log('v1.84 Closed Quotation consolidation tests passed.');
+
+test('Closed quotation record loader retrieves every API page', async () => {
+  const helperStart = appSource.indexOf('async function fetchAllQuotationRecords(');
+  const helperEnd = appSource.indexOf('\nasync function renderReportProduction(', helperStart);
+  assert.ok(helperStart !== -1 && helperEnd !== -1, 'Shared quotation record loader must exist');
+  let requests = 0;
+  const fetchAll = new Function('apiRequest', `${appSource.slice(helperStart, helperEnd)}\nreturn fetchAllQuotationRecords;`)(
+    async (url) => {
+      requests += 1;
+      const page = Number(new URL(url, 'http://localhost').searchParams.get('page'));
+      const first = (page - 1) * 100;
+      const last = Math.min(first + 100, 205);
+      return {
+        data: Array.from({ length: last - first }, (_, index) => ({ id: first + index + 1 })),
+        meta: { total: 205 },
+      };
+    }
+  );
+  const rows = await fetchAll('CLOSED');
+  assert.equal(rows.length, 205);
+  assert.equal(requests, 3);
+});

@@ -23,17 +23,19 @@ async function getDashboardSummary(companyId) {
     `SELECT COUNT(*) AS total
      FROM quotation_records
      WHERE company_id = ? AND is_active = 1
+       AND transaction_type = 'QUOTATION'
        AND LOWER(closing_status) = 'closed' AND LOWER(status) = 'closed'`,
     [companyId]
   );
   const [[quotActive]] = await pool.query(
-    'SELECT COUNT(*) AS total FROM quotation_records WHERE company_id = ? AND is_active = 1',
+    "SELECT COUNT(*) AS total FROM quotation_records WHERE company_id = ? AND is_active = 1 AND transaction_type = 'QUOTATION'",
     [companyId]
   );
   const [[quotPending]] = await pool.query(
     `SELECT COUNT(*) AS total
      FROM quotation_records
      WHERE company_id = ? AND is_active = 1
+       AND transaction_type = 'QUOTATION'
        AND NOT (LOWER(closing_status) = 'closed' AND LOWER(status) = 'closed')`,
     [companyId]
   );
@@ -43,6 +45,7 @@ async function getDashboardSummary(companyId) {
             COALESCE(SUM(tsi_amount), 0) AS total_sum_insured
      FROM quotation_records
      WHERE company_id = ? AND is_active = 1
+       AND transaction_type = 'QUOTATION'
        AND LOWER(closing_status) = 'closed' AND LOWER(status) = 'closed'`,
     [companyId]
   );
@@ -59,6 +62,7 @@ async function getDashboardSummary(companyId) {
     `SELECT COUNT(*) AS total
      FROM quotation_records
      WHERE company_id = ? AND is_active = 1
+       AND transaction_type = 'QUOTATION'
        AND (
          LOWER(status) IN ('lapse', 'lapsed')
          OR (expiry_date IS NOT NULL AND expiry_date <= DATE_ADD(CURDATE(), INTERVAL 45 DAY))
@@ -72,6 +76,7 @@ async function getDashboardSummary(companyId) {
      FROM quotation_records qr
      JOIN lines_of_business lob ON lob.id = qr.cob_id
      WHERE qr.company_id = ? AND qr.is_active = 1
+       AND qr.transaction_type = 'QUOTATION'
        AND LOWER(qr.closing_status) = 'closed' AND LOWER(qr.status) = 'closed'
      GROUP BY lob.id, lob.code, lob.name
      ORDER BY quotation_count DESC, lob.name ASC`,
@@ -83,6 +88,7 @@ async function getDashboardSummary(companyId) {
      FROM quotation_records qr
      LEFT JOIN customers c ON c.id = qr.marketing_id
      WHERE qr.company_id = ? AND qr.is_active = 1
+       AND qr.transaction_type = 'QUOTATION'
        AND LOWER(qr.closing_status) = 'closed' AND LOWER(qr.status) = 'closed'
      GROUP BY COALESCE(NULLIF(TRIM(c.name), ''), 'Unassigned')
      ORDER BY quotation_count DESC, name ASC`,
@@ -98,6 +104,7 @@ async function getDashboardSummary(companyId) {
      FROM quotation_records qr
      LEFT JOIN customers c ON c.id = qr.client_id
      WHERE qr.company_id = ? AND qr.is_active = 1
+       AND qr.transaction_type = 'QUOTATION'
               AND NOT (LOWER(qr.closing_status) = 'closed' AND LOWER(qr.status) = 'closed')
        AND qr.created_at >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)
      ORDER BY qr.created_at DESC, qr.id DESC
@@ -115,6 +122,7 @@ async function getDashboardSummary(companyId) {
      LEFT JOIN customers c ON c.id = qr.client_id
      LEFT JOIN lines_of_business lob ON lob.id = qr.cob_id
      WHERE qr.company_id = ? AND qr.is_active = 1
+       AND qr.transaction_type = 'QUOTATION'
        AND qr.policy_no IS NOT NULL AND qr.policy_no <> ''
        AND qr.expiry_date IS NOT NULL
        AND (
@@ -129,14 +137,26 @@ async function getDashboardSummary(companyId) {
     [companyId]
   );
   const [monthlyProduction] = await pool.query(
-    `SELECT DATE_FORMAT(inception_date, '%b') AS month_label,
-            MONTH(inception_date) AS month_num,
-            COALESCE(SUM(premium_amount), 0) AS total_premium
+    `SELECT DATE_FORMAT(
+              CASE WHEN transaction_type = 'ENDORSEMENT' THEN effective_date ELSE inception_date END,
+              '%b'
+            ) AS month_label,
+            MONTH(CASE WHEN transaction_type = 'ENDORSEMENT' THEN effective_date ELSE inception_date END) AS month_num,
+            COALESCE(SUM(
+              CASE WHEN transaction_type = 'ENDORSEMENT' THEN
+                COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(premium_details_json, '$.calculation.gross_delta')) AS DECIMAL(18,2)), 0)
+              ELSE premium_amount END
+            ), 0) AS total_premium
      FROM quotation_records
      WHERE company_id = ? AND is_active = 1
+       AND transaction_type IN ('QUOTATION', 'ENDORSEMENT')
        AND LOWER(closing_status) = 'closed' AND LOWER(status) = 'closed'
-       AND YEAR(inception_date) = YEAR(CURDATE())
-     GROUP BY MONTH(inception_date), DATE_FORMAT(inception_date, '%b')
+       AND YEAR(CASE WHEN transaction_type = 'ENDORSEMENT' THEN effective_date ELSE inception_date END) = YEAR(CURDATE())
+     GROUP BY MONTH(CASE WHEN transaction_type = 'ENDORSEMENT' THEN effective_date ELSE inception_date END),
+              DATE_FORMAT(
+                CASE WHEN transaction_type = 'ENDORSEMENT' THEN effective_date ELSE inception_date END,
+                '%b'
+              )
      ORDER BY month_num ASC`,
     [companyId]
   );
@@ -738,16 +758,59 @@ async function approvePlacement(companyId, approverId, placementId, notes = '') 
 
 async function listPolicies(companyId) {
   const [rows] = await pool.query(
-    `SELECT pol.*, c.name AS customer_name, lob.code AS lob_code, lob.name AS lob_name, plc.placement_number
+    `SELECT pol.*, c.name AS customer_name, lob.code AS lob_code, lob.name AS lob_name, plc.placement_number,
+            DATE_FORMAT(pol.inception_date, '%Y-%m-%d') AS inception_date_iso,
+            DATE_FORMAT(pol.expiry_date, '%Y-%m-%d') AS expiry_date_iso
      FROM policies pol
      JOIN customers c ON c.id = pol.customer_id
      JOIN lines_of_business lob ON lob.id = pol.lob_id
-     JOIN placements plc ON plc.id = pol.placement_id
+    LEFT JOIN placements plc ON plc.id = pol.placement_id
      WHERE pol.company_id = ?
      ORDER BY pol.id DESC`,
     [companyId]
   );
   return rows;
+}
+
+async function insertPolicyFromClosedQuotation(conn, companyId, userId, quotation, policyPayload) {
+  const policyNumber = String(policyPayload.policy_number || '').trim();
+  if (!policyNumber || !quotation.client_id || !quotation.cob_id) {
+    throw new AppError(422, 'ERR_INVALID_SOURCE_DATA', 'Closed Quotation belum memiliki nomor polis, insured, atau COB yang valid.');
+  }
+  let premiumDetails = {};
+  try { premiumDetails = JSON.parse(quotation.premium_details_json || '{}'); } catch {}
+  const tsiAmount = round2(quotation.tsi_amount ?? premiumDetails.sum_insured ?? 0);
+  const grossPremium = round2(policyPayload.gross_premium || quotation.premium_amount || premiumDetails.gross_premium || 0);
+
+  const [res] = await conn.query(
+    `INSERT INTO policies (company_id, policy_number, placement_id, customer_id, lob_id, currency_code, inception_date, expiry_date, sum_insured, gross_premium, status, created_by)
+     VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 'CLOSED', ?)`,
+    [
+      companyId,
+      policyNumber,
+      quotation.client_id,
+      quotation.cob_id,
+      quotation.currency_code || 'IDR',
+      policyPayload.inception_date,
+      policyPayload.expiry_date,
+      tsiAmount,
+      grossPremium,
+      userId,
+    ]
+  );
+
+  const created = { id: res.insertId, policy_number: policyNumber, placement_id: null, status: 'CLOSED' };
+  await recordAudit(conn, {
+    companyId,
+    userId,
+    module: 'underwriting',
+    action: 'CREATE_OFFICIAL_POLICY_FROM_CLOSED_QUOTATION',
+    entityType: 'policies',
+    entityId: res.insertId,
+    beforeData: null,
+    afterData: created,
+  });
+  return created;
 }
 
 async function createPolicy(companyId, userId, payload) {
@@ -771,45 +834,18 @@ async function createPolicy(companyId, userId, payload) {
       const [quotationRows] = await conn.query(
         `SELECT id, client_id, cob_id, currency_code, tsi_amount, premium_amount, premium_details_json
          FROM quotation_records
-         WHERE company_id = ? AND id = ? AND is_active = 1`,
+         WHERE company_id = ? AND id = ? AND is_active = 1 AND transaction_type = 'QUOTATION'`,
         [companyId, payload.source_quotation_id]
       );
       if (quotationRows.length === 0) {
         throw new AppError(404, 'ERR_NOT_FOUND', 'Closed quotation tidak ditemukan.');
       }
       const quotation = quotationRows[0];
-      let premiumDetails = {};
-      try { premiumDetails = JSON.parse(quotation.premium_details_json || '{}'); } catch {}
-      const tsiAmount = round2(quotation.tsi_amount ?? premiumDetails.sum_insured ?? 0);
-      const grossPremium = round2(gross_premium || quotation.premium_amount || premiumDetails.gross_premium || 0);
-
-      const [res] = await conn.query(
-        `INSERT INTO policies (company_id, policy_number, placement_id, customer_id, lob_id, currency_code, inception_date, expiry_date, sum_insured, gross_premium, status, created_by)
-         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 'CLOSED', ?)`,
-        [
-          companyId,
-          policy_number.trim(),
-          quotation.client_id,
-          quotation.cob_id,
-          quotation.currency_code || 'IDR',
-          inception_date,
-          expiry_date,
-          tsiAmount,
-          grossPremium,
-          userId,
-        ]
-      );
-
-      const created = { id: res.insertId, policy_number: policy_number.trim(), placement_id: null, status: 'CLOSED' };
-      await recordAudit(conn, {
-        companyId,
-        userId,
-        module: 'underwriting',
-        action: 'CREATE_OFFICIAL_POLICY_FROM_CLOSED_QUOTATION',
-        entityType: 'policies',
-        entityId: res.insertId,
-        beforeData: null,
-        afterData: created,
+      const created = await insertPolicyFromClosedQuotation(conn, companyId, userId, quotation, {
+        policy_number,
+        inception_date,
+        expiry_date,
+        gross_premium,
       });
       await conn.commit();
       return created;
@@ -864,54 +900,456 @@ async function createPolicy(companyId, userId, payload) {
   }
 }
 
-async function createEndorsement(companyId, userId, policyId, payload) {
-  const { effective_date, description, premium_delta, endorsement_type, financial_type } = payload;
-  if (!effective_date || !description) {
-    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'effective_date dan description endorsement wajib diisi.');
+function parseEndorsementPercent(value, fieldName) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
+    throw new AppError(422, 'ERR_VALIDATION_FAILED', `${fieldName} harus antara 0 dan 100.`);
   }
-  const normalizedType = String(endorsement_type || 'NON_FINANCIAL').trim().toUpperCase();
+  return parsed;
+}
+
+function parseEndorsementAmount(value, fieldName) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new AppError(422, 'ERR_VALIDATION_FAILED', `${fieldName} harus berupa angka nol atau lebih.`);
+  }
+  return parsed;
+}
+
+function parseEndorsementDate(value, fieldName) {
+  const text = String(value || '').trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  if (!match) throw new AppError(422, 'ERR_VALIDATION_FAILED', `${fieldName} tidak valid.`);
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  if (date.toISOString().slice(0, 10) !== text) {
+    throw new AppError(422, 'ERR_VALIDATION_FAILED', `${fieldName} tidak valid.`);
+  }
+  return text;
+}
+
+function endorsementDaysBetween(startDate, endDate) {
+  const start = Date.parse(`${startDate}T00:00:00Z`);
+  const end = Date.parse(`${endDate}T00:00:00Z`);
+  return Math.round((end - start) / 86400000);
+}
+
+function calculateEndorsementPremium(params) {
+  const details = params.details;
+  if (params.endorsementType === 'NON_FINANCIAL') {
+    return { grossDelta: 0, discountDelta: 0, netDelta: 0, policyFee: 0, stampDuty: 0 };
+  }
+
+  const discountPct = parseEndorsementPercent(details.discount_pct ?? 0, 'Discount');
+  if (params.financialType === 'PREMIUM_ADJUSTMENT') {
+    const newSumInsured = parseEndorsementAmount(details.new_sum_insured, 'Amended Sum Insured');
+    const annualRatePct = parseEndorsementPercent(details.rate_pct, 'Rate');
+    const prorataDays = Number(details.prorata_days);
+    if (!Number.isInteger(prorataDays) || prorataDays < 0 || prorataDays > 365) {
+      throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Pro-Rata Days harus antara 0 dan 365.');
+    }
+    const grossDelta = round2((newSumInsured - Number(params.policy.sum_insured)) * annualRatePct / 100 * prorataDays / 365);
+    const discountDelta = round2(grossDelta * discountPct / 100);
+    const policyFee = parseEndorsementAmount(details.policy_fee ?? 0, 'Policy Fee');
+    const stampDuty = parseEndorsementAmount(details.stamp_duty ?? 0, 'Stamp Duty');
+    return {
+      grossDelta,
+      discountDelta,
+      netDelta: round2(grossDelta - discountDelta + policyFee + stampDuty),
+      policyFee,
+      stampDuty,
+      newSumInsured,
+      prorataDays,
+      ratePct: annualRatePct,
+      discountPct,
+    };
+  }
+
+  const daysOnRisk = endorsementDaysBetween(params.policy.inception_date, params.effectiveDate);
+  const basis = String(details.refund_basis || 'PRO_RATA').trim().toUpperCase();
+  if (!['PRO_RATA', 'SHORT_PERIOD'].includes(basis)) {
+    throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Basis refund cancellation tidak valid.');
+  }
+  let earnedFraction;
+  if (basis === 'SHORT_PERIOD') {
+    const months = Math.max(1, Math.ceil(daysOnRisk / 30));
+    earnedFraction = months > 9 ? 1 : Math.min(1, (months + 1) / 12);
+  } else {
+    earnedFraction = Math.min(1, Math.max(0, daysOnRisk) / 365);
+  }
+  const grossDelta = round2(-Number(params.policy.gross_premium) * (1 - earnedFraction));
+  const discountDelta = round2(-Math.abs(grossDelta) * discountPct / 100);
+  return {
+    grossDelta,
+    discountDelta,
+    netDelta: round2(grossDelta - discountDelta),
+    policyFee: 0,
+    stampDuty: 0,
+    daysOnRisk,
+    refundBasis: basis,
+    discountPct,
+    earnedFraction,
+  };
+}
+
+function parseEndorsementJson(value, fallback, fieldName) {
+  if (!value) return fallback;
+  try {
+    const parsed = JSON.parse(value);
+    if (!parsed || typeof parsed !== 'object') throw new Error('Invalid JSON shape');
+    return parsed;
+  } catch {
+    throw new AppError(500, 'ERR_INVALID_SOURCE_DATA', `${fieldName} pada sumber quotation tidak valid.`);
+  }
+}
+
+function resolveEndorsementInsurers(placementShares, quotationRecord, defaultCommissionPct = 0) {
+  if (placementShares.length) {
+    return placementShares.map((share) => ({
+      insurer_id: Number(share.insurer_id),
+      insurer_name: share.insurer_name,
+      share_pct: Number(share.share_percentage),
+      commission_pct: Number(share.commission_rate),
+    }));
+  }
+  const quotationInsurers = parseEndorsementJson(quotationRecord?.insurers_json, [], 'Data insurer');
+  if (!Array.isArray(quotationInsurers)) {
+    throw new AppError(500, 'ERR_INVALID_SOURCE_DATA', 'Data insurer pada sumber quotation harus berupa daftar.');
+  }
+  return quotationInsurers.map((insurer) => ({
+    insurer_id: Number(insurer.insurer_id),
+    insurer_name: insurer.insurer_name || insurer.name || '',
+    share_pct: Number(insurer.share_pct ?? insurer.share_percentage ?? 0),
+    commission_pct: Number(insurer.brokerage_pct ?? insurer.commission_rate ?? insurer.commission_pct ?? defaultCommissionPct),
+  })).filter((insurer) => insurer.insurer_id > 0 && insurer.share_pct > 0);
+}
+
+function calculateEndorsementAccounting(params) {
+  const premiumBasis = round2(params.grossDelta - params.discountDelta);
+  const commissionAmount = round2(params.insurers.reduce((sum, insurer) => (
+    sum + premiumBasis * insurer.commission_pct / 100 * insurer.share_pct / 100
+  ), 0));
+  const pphPct = parseEndorsementPercent(params.pphPct, 'PPh');
+  const ppnPct = parseEndorsementPercent(params.ppnPct, 'PPN');
+  return {
+    premiumBasis,
+    commissionAmount,
+    taxAmount: round2(commissionAmount * (pphPct + ppnPct) / 100),
+    totalReceivable: round2(premiumBasis + params.policyFee + params.stampDuty),
+    netPayableInsurer: round2(premiumBasis - commissionAmount),
+  };
+}
+
+async function createEndorsement(companyId, userId, policyId, payload, sourceQuotationId = null) {
+  const details = payload.details && typeof payload.details === 'object' ? payload.details : {};
+  const endorsementType = String(payload.endorsement_type || '').trim().toUpperCase();
+  const financialType = endorsementType === 'CANCELLATION'
+    ? 'CANCELLATION'
+    : String(payload.financial_type || '').trim().toUpperCase();
+  const normalizedType = endorsementType === 'CANCELLATION' ? 'FINANCIAL' : endorsementType;
   if (!['NON_FINANCIAL', 'FINANCIAL'].includes(normalizedType)) {
     throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Jenis endorsement tidak valid.');
   }
-  const normalizedFinancialType = normalizedType === 'FINANCIAL'
-    ? String(financial_type || '').trim().toUpperCase()
-    : null;
-  if (normalizedType === 'FINANCIAL' && !['CANCELLATION', 'PREMIUM_ADJUSTMENT'].includes(normalizedFinancialType)) {
+  if (normalizedType === 'FINANCIAL' && !['CANCELLATION', 'PREMIUM_ADJUSTMENT'].includes(financialType)) {
     throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Jenis financial endorsement tidak valid.');
   }
+  const effectiveDate = parseEndorsementDate(payload.effective_date, 'Effective Date');
+  const description = String(payload.description || '').trim();
+  if (!description) throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Description endorsement wajib diisi.');
+  if (normalizedType === 'NON_FINANCIAL'
+    || (normalizedType === 'FINANCIAL' && financialType === 'PREMIUM_ADJUSTMENT')) {
+    if (!String(details.change_description || '').trim()
+      || !String(details.previous_wording || '').trim()
+      || !String(details.amended_wording || '').trim()) {
+      throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Description of Change, As Previously Stated, dan Amended to Read wajib diisi.');
+    }
+  }
+
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [pols] = await conn.query('SELECT * FROM policies WHERE company_id = ? AND id = ? FOR UPDATE', [companyId, policyId]);
-    if (pols.length === 0) throw new AppError(404, 'ERR_NOT_FOUND', 'Polis tidak ditemukan.');
+    let resolvedPolicyId = policyId ? Number(policyId) : null;
+    let sourceQuotation = null;
+    let policy = null;
+    if (sourceQuotationId !== null && sourceQuotationId !== undefined) {
+      const quotationId = Number(sourceQuotationId);
+      if (!Number.isSafeInteger(quotationId) || quotationId <= 0) {
+        throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Closed Quotation tidak valid.');
+      }
+      const [sourceRows] = await conn.query(
+        `SELECT qr.*,
+                DATE_FORMAT(qr.inception_date, '%Y-%m-%d') AS source_inception_date,
+                DATE_FORMAT(qr.expiry_date, '%Y-%m-%d') AS source_expiry_date
+         FROM quotation_records qr
+         WHERE qr.company_id = ? AND qr.id = ? AND qr.is_active = 1
+           AND qr.transaction_type = 'QUOTATION'
+           AND LOWER(qr.status) = 'closed' AND LOWER(qr.closing_status) = 'closed'
+         FOR UPDATE`,
+        [companyId, quotationId]
+      );
+      if (sourceRows.length === 0) {
+        throw new AppError(404, 'ERR_NOT_FOUND', 'Closed Quotation tidak ditemukan atau belum berstatus Closed.');
+      }
+      sourceQuotation = sourceRows[0];
+      const sourcePolicyNumber = String(sourceQuotation.policy_no || '').trim();
+      const inceptionDate = String(sourceQuotation.source_inception_date || sourceQuotation.inception_date || '').slice(0, 10);
+      const expiryDate = String(sourceQuotation.source_expiry_date || sourceQuotation.expiry_date || sourceQuotation.conversion_to || '').slice(0, 10);
+      if (!sourcePolicyNumber || !sourceQuotation.client_id || !sourceQuotation.cob_id) {
+        throw new AppError(422, 'ERR_INVALID_SOURCE_DATA', 'Closed Quotation belum memiliki nomor polis, insured, atau COB yang valid.');
+      }
+      parseEndorsementDate(inceptionDate, 'Inception Date');
+      parseEndorsementDate(expiryDate, 'Expiry Date');
+      if (expiryDate <= inceptionDate) {
+        throw new AppError(422, 'ERR_INVALID_SOURCE_DATA', 'Masa berlaku Closed Quotation tidak valid.');
+      }
+      const sourcePremium = parseEndorsementJson(sourceQuotation.premium_details_json, {}, 'Premium details');
+      policy = {
+        id: null,
+        policy_number: sourcePolicyNumber,
+        placement_id: null,
+        customer_id: sourceQuotation.client_id,
+        lob_id: sourceQuotation.cob_id,
+        currency_code: sourceQuotation.currency_code || 'IDR',
+        inception_date: inceptionDate,
+        expiry_date: expiryDate,
+        sum_insured: round2(sourceQuotation.tsi_amount ?? sourcePremium.sum_insured ?? 0),
+        gross_premium: round2(sourcePremium.gross_premium || sourceQuotation.premium_amount || 0),
+        status: 'CLOSED',
+      };
+      resolvedPolicyId = null;
+    } else {
+      if (!Number.isSafeInteger(resolvedPolicyId) || resolvedPolicyId <= 0) {
+        throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Polis resmi atau Closed Quotation yang valid diperlukan untuk endorsement.');
+      }
+      const [pols] = await conn.query(
+        `SELECT pol.*, c.name AS customer_name, lob.name AS lob_name,
+                DATE_FORMAT(pol.inception_date, '%Y-%m-%d') AS endorsement_inception_date,
+                DATE_FORMAT(pol.expiry_date, '%Y-%m-%d') AS endorsement_expiry_date
+         FROM policies pol
+         JOIN customers c ON c.id = pol.customer_id
+         JOIN lines_of_business lob ON lob.id = pol.lob_id
+         WHERE pol.company_id = ? AND pol.id = ? FOR UPDATE`,
+        [companyId, resolvedPolicyId]
+      );
+      if (pols.length === 0) throw new AppError(404, 'ERR_NOT_FOUND', 'Polis tidak ditemukan.');
+      policy = pols[0];
+      policy.inception_date = policy.endorsement_inception_date;
+      policy.expiry_date = policy.endorsement_expiry_date;
+    }
+    if (policy.status === 'CANCELLED') throw new AppError(409, 'ERR_INVALID_STATE', 'Polis yang sudah dibatalkan tidak dapat di-endorse kembali.');
+    if (effectiveDate < String(policy.inception_date).slice(0, 10) || effectiveDate > String(policy.expiry_date).slice(0, 10)) {
+      throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Effective Date harus berada dalam periode polis.');
+    }
+    const policyEndorsementPrefix = `${policy.policy_number}-END-`;
+    const [pendingEndorsements] = await conn.query(
+      `SELECT id FROM policy_endorsements
+       WHERE company_id = ? AND LEFT(endorsement_number, CHAR_LENGTH(?)) = ?
+         AND status = 'PENDING_INSURER'
+       LIMIT 1 FOR UPDATE`,
+      [companyId, policyEndorsementPrefix, policyEndorsementPrefix]
+    );
+    if (pendingEndorsements.length > 0) {
+      throw new AppError(409, 'ERR_ENDORSEMENT_PENDING', 'Polis ini masih memiliki endorsement yang menunggu pengembalian dari insurer.');
+    }
+    const [[issueDateRow]] = await conn.query("SELECT DATE_FORMAT(CURRENT_DATE, '%Y-%m-%d') AS issue_date");
 
-    const endNumber = await generateDocumentNumber(conn, companyId, 'ENDORSEMENT', 'END');
-    const delta = normalizedType === 'NON_FINANCIAL'
-      ? 0
-      : round2(premium_delta || 0);
-    if (normalizedType === 'FINANCIAL' && delta === 0) {
-      throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Nilai penyesuaian atau refund premi harus diisi.');
+    let quotation = sourceQuotation;
+    if (!quotation) {
+      const [quotationRows] = await conn.query(
+        `SELECT qr.*, lob.name AS cob_name
+         FROM quotation_records qr
+         LEFT JOIN lines_of_business lob ON lob.id = qr.cob_id
+         WHERE qr.company_id = ? AND qr.policy_no = ? AND qr.is_active = 1
+           AND qr.transaction_type = 'QUOTATION'
+         ORDER BY qr.id DESC LIMIT 1`,
+        [companyId, policy.policy_number]
+      );
+      quotation = quotationRows[0] || null;
     }
-    const newGross = round2(Number(pols[0].gross_premium) + delta);
+    const quotationPremium = parseEndorsementJson(quotation?.premium_details_json, {}, 'Premium details');
+    let insurers = [];
+    if (normalizedType === 'FINANCIAL') {
+      const [placementShares] = policy.placement_id
+        ? await conn.query(
+          `SELECT ps.insurer_id, ps.share_percentage, ps.commission_rate, ic.name AS insurer_name
+           FROM placement_shares ps
+           JOIN insurance_companies ic ON ic.id = ps.insurer_id
+           WHERE ps.placement_id = ? ORDER BY ps.is_leader DESC, ps.id ASC`,
+          [policy.placement_id]
+        )
+        : [[]];
+      insurers = resolveEndorsementInsurers(placementShares, quotation, Number(quotationPremium.brokerage_pct ?? 0));
+    }
+    const calculation = calculateEndorsementPremium({
+      policy,
+      details,
+      endorsementType: normalizedType,
+      financialType,
+      effectiveDate,
+    });
+    const grossDelta = calculation.grossDelta;
+    const newGross = round2(Number(policy.gross_premium) + grossDelta);
     if (!Number.isFinite(newGross) || newGross < 0) {
-      throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Refund or premium reduction cannot exceed gross premium.');
+      throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Refund atau pengurangan premi melebihi gross premium polis.');
     }
+    const newSumInsured = calculation.newSumInsured ?? Number(policy.sum_insured);
+    const accounting = normalizedType === 'FINANCIAL'
+      ? calculateEndorsementAccounting({
+        grossDelta,
+        discountDelta: calculation.discountDelta,
+        policyFee: calculation.policyFee,
+        stampDuty: calculation.stampDuty,
+        insurers,
+        pphPct: quotationPremium.pph_pct ?? 0,
+        ppnPct: quotationPremium.ppn_pct ?? 0,
+      })
+      : { premiumBasis: 0, commissionAmount: 0, taxAmount: 0, totalReceivable: 0, netPayableInsurer: 0 };
+    const { commissionAmount, taxAmount, totalReceivable, netPayableInsurer } = accounting;
+    const dueDate = (input, days) => {
+      const sourceDate = input ? parseEndorsementDate(input, 'Due Date') : effectiveDate;
+      const date = new Date(`${sourceDate}T00:00:00Z`);
+      if (!input) date.setUTCDate(date.getUTCDate() + days);
+      return date.toISOString().slice(0, 10);
+    };
+    const clientDueDate = dueDate(details.client_due_date, 15);
+    const insurerDueDate = dueDate(details.insurer_due_date, 30);
+    if (clientDueDate < effectiveDate || insurerDueDate < effectiveDate) {
+      throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Due Date tidak boleh lebih awal dari Effective Date.');
+    }
+
+    if (normalizedType === 'FINANCIAL' && netPayableInsurer !== 0 && !insurers.length) {
+      throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Data insurer/co-insurance pada quotation atau placement diperlukan untuk membuat ledger payable.');
+    }
+    if (insurers.some((insurer) => !Number.isFinite(insurer.share_pct) || insurer.share_pct <= 0 || insurer.share_pct > 100)) {
+      throw new AppError(422, 'ERR_INVALID_SOURCE_DATA', 'Persentase share insurer pada sumber quotation tidak valid.');
+    }
+    if (insurers.some((insurer) => !Number.isFinite(insurer.commission_pct) || insurer.commission_pct < 0 || insurer.commission_pct > 100)) {
+      throw new AppError(422, 'ERR_INVALID_SOURCE_DATA', 'Persentase commission insurer pada sumber quotation tidak valid.');
+    }
+    if (insurers.length && Math.abs(insurers.reduce((sum, insurer) => sum + insurer.share_pct, 0) - 100) >= 0.001) {
+      throw new AppError(422, 'ERR_INVALID_SOURCE_DATA', 'Total share insurer pada sumber quotation harus 100%.');
+    }
+
+    const endorsementPrefix = policyEndorsementPrefix;
+    const [existingEndorsements] = await conn.query(
+      `SELECT endorsement_number FROM policy_endorsements
+       WHERE company_id = ? AND LEFT(endorsement_number, CHAR_LENGTH(?)) = ? FOR UPDATE`,
+      [companyId, endorsementPrefix, endorsementPrefix]
+    );
+    const lastEndorsementSequence = existingEndorsements.reduce((max, row) => {
+      const suffix = String(row.endorsement_number || '').startsWith(endorsementPrefix)
+        ? Number(String(row.endorsement_number).slice(endorsementPrefix.length))
+        : 0;
+      return Number.isInteger(suffix) ? Math.max(max, suffix) : max;
+    }, 0);
+    const endNumber = `${endorsementPrefix}${String(lastEndorsementSequence + 1).padStart(2, '0')}`;
+    const detailsToSave = {
+      ...details,
+      issue_date: issueDateRow.issue_date,
+      client_due_date: clientDueDate,
+      insurer_due_date: insurerDueDate,
+      policy_snapshot: {
+        sum_insured: Number(policy.sum_insured),
+        gross_premium: Number(policy.gross_premium),
+      },
+      endorsement_insurers: insurers,
+      pph_pct: Number(quotationPremium.pph_pct ?? 0),
+      ppn_pct: Number(quotationPremium.ppn_pct ?? 0),
+      calculation: {
+        gross_delta: grossDelta,
+        discount_delta: calculation.discountDelta,
+        policy_fee: calculation.policyFee,
+        stamp_duty: calculation.stampDuty,
+        net_delta: calculation.netDelta,
+        premium_basis: accounting.premiumBasis,
+        commission_amount: commissionAmount,
+        tax_amount: taxAmount,
+        total_receivable: totalReceivable,
+        net_payable_insurer: netPayableInsurer,
+        new_sum_insured: newSumInsured,
+        prorata_days: calculation.prorataDays ?? null,
+        rate_pct: calculation.ratePct ?? null,
+        discount_pct: calculation.discountPct ?? null,
+        refund_basis: calculation.refundBasis ?? null,
+        days_on_risk: calculation.daysOnRisk ?? null,
+        earned_fraction: calculation.earnedFraction ?? null,
+      },
+    };
     const [res] = await conn.query(
-      `INSERT INTO policy_endorsements (company_id, policy_id, endorsement_number, effective_date, description, premium_delta, endorsement_type, financial_type, status, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'APPROVED', ?)`,
-      [companyId, policyId, endNumber, effective_date, description.trim(), delta, normalizedType, normalizedFinancialType, userId]
+      `INSERT INTO policy_endorsements
+       (company_id, policy_id, source_quotation_id, endorsement_number, effective_date, description, premium_delta, endorsement_type, financial_type, endorsement_details_json, status, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_INSURER', ?)`,
+      [companyId, resolvedPolicyId, sourceQuotation?.id || null, endNumber, effectiveDate, description, grossDelta, normalizedType, normalizedType === 'FINANCIAL' ? financialType : null, JSON.stringify(detailsToSave), userId]
+    );
+    const registrationNo = `END/${res.insertId}`;
+    const registrationPremiumDetails = {
+      ...quotationPremium,
+      sum_insured: newSumInsured,
+      gross_premium: newGross,
+      endorsement_type: normalizedType === 'FINANCIAL' ? financialType : normalizedType,
+      calculation: detailsToSave.calculation,
+    };
+    const [registrationResult] = await conn.query(
+      `INSERT INTO quotation_records
+       (company_id, reg_no, quotation_year, type_ins, cob_id, sub_cob_id, endors, client_id,
+        client_qq, address, marketing_id, agent_id, payment_type, inception_date, expiry_date,
+        currency_code, rate_pct, policy_no, effective_date, closing_status, status, premium_amount,
+        tsi_amount, rate_type, endors_nota, co_insurance, insurers_json, premium_details_json,
+        wording_clauses_json, transaction_type, endorsement_id, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, 'ENDORSEMENT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+        'Not Closed', 'Not Closed', ?, ?, ?, ?, ?, ?, ?, ?, 'ENDORSEMENT', ?, ?)`,
+      [
+        companyId,
+        registrationNo,
+        String(issueDateRow.issue_date).slice(0, 4),
+        quotation?.type_ins || 'GI',
+        quotation?.cob_id || policy.lob_id,
+        quotation?.sub_cob_id || null,
+        policy.customer_id,
+        details.client_qq || quotation?.client_qq || null,
+        details.correspondence_address || quotation?.address || null,
+        quotation?.marketing_id || null,
+        quotation?.agent_id || null,
+        quotation?.payment_type || 'Direct',
+        policy.inception_date,
+        policy.expiry_date,
+        policy.currency_code || 'IDR',
+        calculation.ratePct ?? quotation?.rate_pct ?? 0,
+        policy.policy_number,
+        effectiveDate,
+        calculation.netDelta,
+        newSumInsured,
+        quotation?.rate_type || 'Flat',
+        endNumber,
+        quotation?.co_insurance || 'No',
+        quotation?.insurers_json || JSON.stringify(insurers),
+        JSON.stringify(registrationPremiumDetails),
+        JSON.stringify({
+          endorsement_type: normalizedType,
+          previous_wording: details.previous_wording || '',
+          amended_wording: details.amended_wording || '',
+        }),
+        res.insertId,
+        userId,
+      ]
     );
 
-    if (normalizedFinancialType === 'CANCELLATION') {
-      await conn.query(
-        'UPDATE policies SET gross_premium = ?, status = ?, updated_by = ? WHERE id = ?',
-        [newGross, 'CANCELLED', userId, policyId]
-      );
-    } else {
-      await conn.query('UPDATE policies SET gross_premium = ?, updated_by = ? WHERE id = ?', [newGross, userId, policyId]);
-    }
-
-    const created = { id: res.insertId, endorsement_number: endNumber, policy_id: policyId, premium_delta: delta, updated_gross_premium: newGross };
+    const created = {
+      id: res.insertId,
+      endorsement_number: endNumber,
+      issue_date: issueDateRow.issue_date,
+      registration_id: registrationResult.insertId,
+      registration_no: registrationNo,
+      policy_id: resolvedPolicyId,
+      endorsement_type: normalizedType,
+      financial_type: normalizedType === 'FINANCIAL' ? financialType : null,
+      status: 'PENDING_INSURER',
+      premium_delta: grossDelta,
+      net_premium_delta: calculation.netDelta,
+      updated_gross_premium: newGross,
+      updated_sum_insured: newSumInsured,
+      billing_note: null,
+      calculation: detailsToSave.calculation,
+    };
     await recordAudit(conn, {
       companyId,
       userId,
@@ -924,6 +1362,463 @@ async function createEndorsement(companyId, userId, policyId, payload) {
     });
     await conn.commit();
     return created;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+async function createEndorsementFromQuotation(companyId, userId, quotationId, payload) {
+  return createEndorsement(companyId, userId, null, payload, quotationId);
+}
+
+async function updateEndorsement(companyId, userId, endorsementId, payload) {
+  const inputDetails = payload.details && typeof payload.details === 'object' && !Array.isArray(payload.details)
+    ? payload.details
+    : {};
+  const effectiveDate = parseEndorsementDate(payload.effective_date, 'Effective Date');
+  const description = String(payload.description || '').trim();
+  if (!description) throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Description endorsement wajib diisi.');
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.query(
+      `SELECT pe.id, pe.policy_id, pe.endorsement_number, pe.effective_date,
+              pe.description, pe.premium_delta, pe.endorsement_type, pe.financial_type,
+              pe.endorsement_details_json, pe.status,
+              pol.sum_insured AS current_sum_insured, pol.gross_premium AS current_gross_premium,
+              pol.status AS policy_status,
+              COALESCE(DATE_FORMAT(pol.inception_date, '%Y-%m-%d'), DATE_FORMAT(source_qr.inception_date, '%Y-%m-%d')) AS inception_date,
+              COALESCE(
+                DATE_FORMAT(pol.expiry_date, '%Y-%m-%d'),
+                DATE_FORMAT(source_qr.expiry_date, '%Y-%m-%d'),
+                DATE_FORMAT(source_qr.conversion_to, '%Y-%m-%d')
+              ) AS expiry_date,
+              qr.id AS registration_id, qr.status AS registration_status,
+              qr.closing_status AS registration_closing_status, qr.premium_details_json,
+              qr.wording_clauses_json, qr.rate_pct AS registration_rate_pct
+       FROM policy_endorsements pe
+       LEFT JOIN policies pol ON pol.id = pe.policy_id AND pol.company_id = pe.company_id
+       LEFT JOIN quotation_records source_qr
+         ON source_qr.id = pe.source_quotation_id AND source_qr.company_id = pe.company_id
+       JOIN quotation_records qr ON qr.endorsement_id = pe.id AND qr.company_id = pe.company_id
+       WHERE pe.company_id = ? AND pe.id = ? AND qr.is_active = 1
+       FOR UPDATE`,
+      [companyId, endorsementId]
+    );
+    if (rows.length === 0) throw new AppError(404, 'ERR_NOT_FOUND', 'Pendaftaran endorsement tidak ditemukan.');
+    const endorsement = rows[0];
+    if (endorsement.status !== 'PENDING_INSURER'
+      || endorsement.registration_status === 'Closed'
+      || (endorsement.registration_closing_status === 'Closed' && endorsement.registration_status !== 'Re Open')) {
+      throw new AppError(409, 'ERR_INVALID_STATE', 'Endorsement yang sudah diproses tidak dapat diubah.');
+    }
+    if (endorsement.policy_status === 'CANCELLED') {
+      throw new AppError(409, 'ERR_INVALID_STATE', 'Polis yang sudah dibatalkan tidak dapat di-endorse kembali.');
+    }
+
+    const endorsementType = String(endorsement.endorsement_type || '').toUpperCase();
+    const financialType = String(endorsement.financial_type || '').toUpperCase();
+    const requestedType = String(payload.endorsement_type || '').trim().toUpperCase();
+    const requestedFinancialType = String(payload.financial_type || financialType).trim().toUpperCase();
+    const requestedNormalizedType = requestedType === 'CANCELLATION' ? 'FINANCIAL' : requestedType;
+    if (requestedNormalizedType !== endorsementType
+      || (endorsementType === 'FINANCIAL' && requestedFinancialType !== financialType)) {
+      throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Jenis endorsement tidak dapat diubah.');
+    }
+
+    if (endorsementType === 'NON_FINANCIAL'
+      || (endorsementType === 'FINANCIAL' && financialType === 'PREMIUM_ADJUSTMENT')) {
+      if (!String(inputDetails.change_description || '').trim()
+        || !String(inputDetails.previous_wording || '').trim()
+        || !String(inputDetails.amended_wording || '').trim()) {
+        throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Description of Change, As Previously Stated, dan Amended to Read wajib diisi.');
+      }
+    }
+    if (effectiveDate < endorsement.inception_date || effectiveDate > endorsement.expiry_date) {
+      throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Effective Date harus berada dalam periode polis.');
+    }
+
+    const savedDetails = parseEndorsementJson(endorsement.endorsement_details_json, null, 'Endorsement details');
+    const snapshot = savedDetails?.policy_snapshot;
+    const snapshotSumInsured = Number(snapshot?.sum_insured);
+    const snapshotGrossPremium = Number(snapshot?.gross_premium);
+    const reopenedPolicyValues = savedDetails?.reopened_policy_values || snapshot;
+    const reopenedSumInsured = Number(reopenedPolicyValues?.sum_insured);
+    const reopenedGrossPremium = Number(reopenedPolicyValues?.gross_premium);
+    if (!Number.isFinite(snapshotSumInsured) || !Number.isFinite(snapshotGrossPremium)
+      || !Number.isFinite(reopenedSumInsured) || !Number.isFinite(reopenedGrossPremium)
+      || (endorsement.policy_id
+        && (round2(Number(endorsement.current_sum_insured)) !== round2(reopenedSumInsured)
+          || round2(Number(endorsement.current_gross_premium)) !== round2(reopenedGrossPremium)))) {
+      throw new AppError(409, 'ERR_POLICY_CHANGED', 'Nilai polis berubah setelah endorsement dibuat. Periksa kembali endorsement sebelum mengubahnya.');
+    }
+
+    const details = { ...savedDetails };
+    for (const key of [
+      'insured_name', 'client_qq', 'correspondence_address', 'cob_name', 'sub_cob_name',
+      'approval_stage', 'insurer_name', 'change_description', 'previous_wording',
+      'amended_wording', 'discount_pct', 'client_due_date', 'insurer_due_date',
+      'new_sum_insured', 'rate_pct', 'prorata_days', 'policy_fee', 'stamp_duty',
+      'refund_basis',
+    ]) {
+      if (inputDetails[key] !== undefined) details[key] = inputDetails[key];
+    }
+
+    const calculation = calculateEndorsementPremium({
+      policy: {
+        sum_insured: snapshotSumInsured,
+        gross_premium: snapshotGrossPremium,
+        inception_date: endorsement.inception_date,
+      },
+      details,
+      endorsementType,
+      financialType,
+      effectiveDate,
+    });
+    const grossDelta = calculation.grossDelta;
+    const newGross = round2(snapshotGrossPremium + grossDelta);
+    if (!Number.isFinite(newGross) || newGross < 0) {
+      throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Refund atau pengurangan premi melebihi gross premium polis.');
+    }
+    const newSumInsured = calculation.newSumInsured ?? snapshotSumInsured;
+    const insurers = Array.isArray(savedDetails.endorsement_insurers) ? savedDetails.endorsement_insurers : [];
+    const accounting = endorsementType === 'FINANCIAL'
+      ? calculateEndorsementAccounting({
+        grossDelta,
+        discountDelta: calculation.discountDelta,
+        policyFee: calculation.policyFee,
+        stampDuty: calculation.stampDuty,
+        insurers,
+        pphPct: savedDetails.pph_pct ?? 0,
+        ppnPct: savedDetails.ppn_pct ?? 0,
+      })
+      : { premiumBasis: 0, commissionAmount: 0, taxAmount: 0, totalReceivable: 0, netPayableInsurer: 0 };
+    const { commissionAmount, taxAmount, totalReceivable, netPayableInsurer } = accounting;
+    if (endorsementType === 'FINANCIAL' && netPayableInsurer !== 0 && !insurers.length) {
+      throw new AppError(422, 'ERR_INVALID_SOURCE_DATA', 'Data insurer/co-insurance pada endorsement tidak tersedia untuk ledger payable.');
+    }
+    if (insurers.some((insurer) => !Number.isFinite(Number(insurer.share_pct))
+      || Number(insurer.share_pct) <= 0 || Number(insurer.share_pct) > 100)) {
+      throw new AppError(422, 'ERR_INVALID_SOURCE_DATA', 'Persentase share insurer pada endorsement tidak valid.');
+    }
+    if (insurers.some((insurer) => !Number.isFinite(Number(insurer.commission_pct))
+      || Number(insurer.commission_pct) < 0 || Number(insurer.commission_pct) > 100)) {
+      throw new AppError(422, 'ERR_INVALID_SOURCE_DATA', 'Persentase commission insurer pada endorsement tidak valid.');
+    }
+    if (insurers.length && Math.abs(insurers.reduce((sum, insurer) => sum + Number(insurer.share_pct), 0) - 100) >= 0.001) {
+      throw new AppError(422, 'ERR_INVALID_SOURCE_DATA', 'Total share insurer pada endorsement harus 100%.');
+    }
+
+    const dueDate = (input, days) => {
+      const sourceDate = input ? parseEndorsementDate(input, 'Due Date') : effectiveDate;
+      const date = new Date(`${sourceDate}T00:00:00Z`);
+      if (!input) date.setUTCDate(date.getUTCDate() + days);
+      return date.toISOString().slice(0, 10);
+    };
+    const clientDueDate = dueDate(details.client_due_date, 15);
+    const insurerDueDate = dueDate(details.insurer_due_date, 30);
+    if (clientDueDate < effectiveDate || insurerDueDate < effectiveDate) {
+      throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Due Date tidak boleh lebih awal dari Effective Date.');
+    }
+
+    const calculationDetails = {
+      gross_delta: grossDelta,
+      discount_delta: calculation.discountDelta,
+      policy_fee: calculation.policyFee,
+      stamp_duty: calculation.stampDuty,
+      net_delta: calculation.netDelta,
+      premium_basis: accounting.premiumBasis,
+      commission_amount: commissionAmount,
+      tax_amount: taxAmount,
+      total_receivable: totalReceivable,
+      net_payable_insurer: netPayableInsurer,
+      new_sum_insured: newSumInsured,
+      prorata_days: calculation.prorataDays ?? null,
+      rate_pct: calculation.ratePct ?? null,
+      discount_pct: calculation.discountPct ?? null,
+      refund_basis: calculation.refundBasis ?? null,
+      days_on_risk: calculation.daysOnRisk ?? null,
+      earned_fraction: calculation.earnedFraction ?? null,
+    };
+    const detailsToSave = {
+      ...details,
+      client_due_date: clientDueDate,
+      insurer_due_date: insurerDueDate,
+      calculation: calculationDetails,
+    };
+    const registrationPremium = parseEndorsementJson(endorsement.premium_details_json, {}, 'Premium details');
+    const wordingClauses = parseEndorsementJson(endorsement.wording_clauses_json, {}, 'Wording clauses');
+    const registrationPremiumDetails = {
+      ...registrationPremium,
+      sum_insured: newSumInsured,
+      gross_premium: newGross,
+      endorsement_type: endorsementType === 'FINANCIAL' ? financialType : endorsementType,
+      calculation: calculationDetails,
+    };
+    const registrationWording = {
+      ...wordingClauses,
+      endorsement_type: endorsementType,
+      previous_wording: details.previous_wording || '',
+      amended_wording: details.amended_wording || '',
+    };
+
+    await conn.query(
+      `UPDATE policy_endorsements
+       SET effective_date = ?, description = ?, premium_delta = ?, endorsement_details_json = ?
+       WHERE company_id = ? AND id = ?`,
+      [effectiveDate, description, grossDelta, JSON.stringify(detailsToSave), companyId, endorsementId]
+    );
+    await conn.query(
+      `UPDATE quotation_records
+       SET effective_date = ?, client_qq = ?, address = ?, rate_pct = ?, premium_amount = ?, tsi_amount = ?,
+           premium_details_json = ?, wording_clauses_json = ?, updated_by = ?, version_no = version_no + 1
+       WHERE company_id = ? AND id = ?`,
+      [
+        effectiveDate,
+        details.client_qq || null,
+        details.correspondence_address || null,
+        calculation.ratePct ?? endorsement.registration_rate_pct,
+        calculation.netDelta,
+        newSumInsured,
+        JSON.stringify(registrationPremiumDetails),
+        JSON.stringify(registrationWording),
+        userId,
+        companyId,
+        endorsement.registration_id,
+      ]
+    );
+    const updated = {
+      id: Number(endorsement.id),
+      endorsement_number: endorsement.endorsement_number,
+      issue_date: details.issue_date,
+      registration_id: Number(endorsement.registration_id),
+      status: endorsement.status,
+      calculation: calculationDetails,
+    };
+    await recordAudit(conn, {
+      companyId,
+      userId,
+      module: 'underwriting',
+      action: 'UPDATE_ENDORSEMENT',
+      entityType: 'policy_endorsements',
+      entityId: endorsement.id,
+      transactionRef: endorsement.endorsement_number,
+      beforeData: {
+        effective_date: endorsement.effective_date,
+        description: endorsement.description,
+        premium_delta: endorsement.premium_delta,
+        endorsement_details: savedDetails,
+      },
+      afterData: updated,
+    });
+    await conn.commit();
+    return updated;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+async function closeEndorsement(companyId, userId, endorsementId) {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.query(
+      `SELECT pe.id, pe.policy_id, pe.source_quotation_id, pe.endorsement_number, pe.effective_date,
+              pe.endorsement_type, pe.financial_type, pe.endorsement_details_json, pe.status,
+              COALESCE(pol.customer_id, source_qr.client_id) AS customer_id,
+              pol.status AS policy_status, pol.sum_insured AS current_sum_insured,
+              pol.gross_premium AS current_gross_premium,
+              COALESCE(pol.currency_code, source_qr.currency_code, 'IDR') AS currency_code,
+              COALESCE(DATE_FORMAT(pol.inception_date, '%Y-%m-%d'), DATE_FORMAT(source_qr.inception_date, '%Y-%m-%d')) AS inception_date,
+              qr.id AS registration_id, qr.reg_no AS registration_no,
+              qr.status AS registration_status, qr.closing_status AS registration_closing_status
+       FROM policy_endorsements pe
+       LEFT JOIN policies pol ON pol.id = pe.policy_id AND pol.company_id = pe.company_id
+       LEFT JOIN quotation_records source_qr
+         ON source_qr.id = pe.source_quotation_id AND source_qr.company_id = pe.company_id
+       JOIN quotation_records qr ON qr.endorsement_id = pe.id AND qr.company_id = pe.company_id
+       WHERE pe.company_id = ? AND pe.id = ? AND qr.is_active = 1
+       FOR UPDATE`,
+      [companyId, endorsementId]
+    );
+    if (rows.length === 0) throw new AppError(404, 'ERR_NOT_FOUND', 'Pendaftaran endorsement tidak ditemukan.');
+    const endorsement = rows[0];
+    if (endorsement.status !== 'PENDING_INSURER'
+      || endorsement.registration_status === 'Closed'
+      || (endorsement.registration_closing_status === 'Closed' && endorsement.registration_status !== 'Re Open')) {
+      throw new AppError(409, 'ERR_INVALID_STATE', 'Endorsement ini tidak lagi menunggu pengembalian dari insurer.');
+    }
+    if (endorsement.policy_status === 'CANCELLED') {
+      throw new AppError(409, 'ERR_INVALID_STATE', 'Polis sudah dibatalkan sebelum endorsement dapat ditutup.');
+    }
+
+    const details = parseEndorsementJson(endorsement.endorsement_details_json, null, 'Endorsement details');
+    const snapshot = details?.policy_snapshot;
+    if (!snapshot || !details.calculation) {
+      throw new AppError(500, 'ERR_INVALID_SOURCE_DATA', 'Data dasar perhitungan endorsement tidak lengkap.');
+    }
+    const snapshotSumInsured = Number(snapshot.sum_insured);
+    const snapshotGrossPremium = Number(snapshot.gross_premium);
+    const reopenedPolicyValues = details.reopened_policy_values || snapshot;
+    const reopenedSumInsured = Number(reopenedPolicyValues.sum_insured);
+    const reopenedGrossPremium = Number(reopenedPolicyValues.gross_premium);
+    if (!Number.isFinite(snapshotSumInsured) || !Number.isFinite(snapshotGrossPremium)
+      || !Number.isFinite(reopenedSumInsured) || !Number.isFinite(reopenedGrossPremium)
+      || (endorsement.policy_id
+        && (round2(Number(endorsement.current_sum_insured)) !== round2(reopenedSumInsured)
+          || round2(Number(endorsement.current_gross_premium)) !== round2(reopenedGrossPremium)))) {
+      throw new AppError(409, 'ERR_POLICY_CHANGED', 'Nilai polis berubah setelah endorsement dibuat. Periksa kembali endorsement sebelum closing.');
+    }
+
+    const endorsementType = String(endorsement.endorsement_type || '').toUpperCase();
+    const financialType = String(endorsement.financial_type || '').toUpperCase();
+    const effectiveDate = String(endorsement.effective_date).slice(0, 10);
+    const calculation = calculateEndorsementPremium({
+      policy: {
+        sum_insured: snapshotSumInsured,
+        gross_premium: snapshotGrossPremium,
+        inception_date: endorsement.inception_date,
+      },
+      details,
+      endorsementType,
+      financialType,
+      effectiveDate,
+    });
+    const grossDelta = calculation.grossDelta;
+    const newGross = round2(snapshotGrossPremium + grossDelta);
+    if (!Number.isFinite(newGross) || newGross < 0) {
+      throw new AppError(422, 'ERR_VALIDATION_FAILED', 'Refund atau pengurangan premi melebihi gross premium polis.');
+    }
+    const newSumInsured = calculation.newSumInsured ?? snapshotSumInsured;
+    const insurers = Array.isArray(details.endorsement_insurers) ? details.endorsement_insurers : [];
+    const accounting = endorsementType === 'FINANCIAL'
+      ? calculateEndorsementAccounting({
+        grossDelta,
+        discountDelta: calculation.discountDelta,
+        policyFee: calculation.policyFee,
+        stampDuty: calculation.stampDuty,
+        insurers,
+        pphPct: details.pph_pct,
+        ppnPct: details.ppn_pct,
+      })
+      : { premiumBasis: 0, commissionAmount: 0, taxAmount: 0, totalReceivable: 0, netPayableInsurer: 0 };
+    const { commissionAmount, taxAmount, totalReceivable, netPayableInsurer } = accounting;
+    const dueDate = (input, days) => {
+      const sourceDate = input ? parseEndorsementDate(input, 'Due Date') : effectiveDate;
+      const date = new Date(`${sourceDate}T00:00:00Z`);
+      if (!input) date.setUTCDate(date.getUTCDate() + days);
+      return date.toISOString().slice(0, 10);
+    };
+    const clientDueDate = dueDate(details.client_due_date, 15);
+    const insurerDueDate = dueDate(details.insurer_due_date, 30);
+    const [[issueDateRow]] = await conn.query("SELECT DATE_FORMAT(CURRENT_DATE, '%Y-%m-%d') AS issue_date");
+
+    if (endorsementType === 'FINANCIAL') {
+      if (netPayableInsurer !== 0 && insurers.length === 0) {
+        throw new AppError(422, 'ERR_INVALID_SOURCE_DATA', 'Data insurer/co-insurance pada endorsement tidak tersedia untuk ledger payable.');
+      }
+      if (insurers.some((insurer) => !Number.isFinite(Number(insurer.share_pct))
+        || Number(insurer.share_pct) <= 0 || Number(insurer.share_pct) > 100)) {
+        throw new AppError(422, 'ERR_INVALID_SOURCE_DATA', 'Persentase share insurer pada endorsement tidak valid.');
+      }
+      if (insurers.length && Math.abs(insurers.reduce((sum, insurer) => sum + Number(insurer.share_pct), 0) - 100) >= 0.001) {
+        throw new AppError(422, 'ERR_INVALID_SOURCE_DATA', 'Total share insurer pada endorsement harus 100%.');
+      }
+      if (insurers.some((insurer) => !Number.isFinite(Number(insurer.commission_pct))
+        || Number(insurer.commission_pct) < 0 || Number(insurer.commission_pct) > 100)) {
+        throw new AppError(422, 'ERR_INVALID_SOURCE_DATA', 'Persentase commission insurer pada endorsement tidak valid.');
+      }
+    }
+
+    let billingNote = null;
+    if (endorsementType === 'FINANCIAL' && (totalReceivable !== 0 || netPayableInsurer !== 0)) {
+      const directionAmount = totalReceivable !== 0 ? totalReceivable : netPayableInsurer;
+      const noteType = directionAmount > 0 ? 'DN' : 'CN';
+      const noteNumber = await generateDocumentNumber(
+        conn,
+        companyId,
+        noteType === 'DN' ? 'DEBIT_NOTE' : 'CREDIT_NOTE',
+        noteType
+      );
+      const [noteResult] = await conn.query(
+        `INSERT INTO debit_credit_notes
+         (company_id, note_number, note_type, policy_id, endorsement_id, currency_code, issue_date, due_date, gross_premium, admin_policy_fee, commission_amount, tax_amount, total_receivable, net_payable_insurer, status, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ISSUED', ?)`,
+        [
+          companyId, noteNumber, noteType, endorsement.policy_id, endorsement.id, endorsement.currency_code,
+          issueDateRow.issue_date, clientDueDate, grossDelta, calculation.policyFee + calculation.stampDuty,
+          commissionAmount, taxAmount, totalReceivable, netPayableInsurer, userId,
+        ]
+      );
+      billingNote = { id: noteResult.insertId, note_number: noteNumber, note_type: noteType };
+      if (totalReceivable !== 0) {
+        await conn.query(
+          `INSERT INTO premium_receivables
+           (company_id, dn_cn_id, customer_id, due_date, billed_amount, paid_amount, outstanding_amount, status)
+           VALUES (?, ?, ?, ?, ?, 0, ?, 'OPEN')`,
+          [companyId, noteResult.insertId, endorsement.customer_id, clientDueDate, totalReceivable, totalReceivable]
+        );
+      }
+      if (netPayableInsurer !== 0) {
+        let allocated = 0;
+        for (let index = 0; index < insurers.length; index += 1) {
+          const insurer = insurers[index];
+          const amount = index === insurers.length - 1
+            ? round2(netPayableInsurer - allocated)
+            : round2(netPayableInsurer * Number(insurer.share_pct) / 100);
+          allocated = round2(allocated + amount);
+          await conn.query(
+            `INSERT INTO premium_payables
+             (company_id, dn_cn_id, insurer_id, share_percentage, due_date, payable_amount, remitted_amount, outstanding_amount, status)
+             VALUES (?, ?, ?, ?, ?, ?, 0, ?, 'OPEN')`,
+            [companyId, noteResult.insertId, insurer.insurer_id, insurer.share_pct, insurerDueDate, amount, amount]
+          );
+        }
+      }
+    }
+
+    await conn.query(
+      `UPDATE policy_endorsements SET status = 'APPROVED' WHERE company_id = ? AND id = ?`,
+      [companyId, endorsement.id]
+    );
+    await conn.query(
+      `UPDATE quotation_records
+       SET closing_status = 'Closed', status = 'Closed', closed_by = ?, closed_at = NOW(),
+           updated_by = ?, version_no = version_no + 1
+       WHERE company_id = ? AND id = ?`,
+      [userId, userId, companyId, endorsement.registration_id]
+    );
+    const closed = {
+      id: Number(endorsement.id),
+      endorsement_number: endorsement.endorsement_number,
+      registration_id: Number(endorsement.registration_id),
+      registration_no: endorsement.registration_no,
+      status: 'APPROVED',
+      closing_status: 'Closed',
+      updated_gross_premium: newGross,
+      updated_sum_insured: newSumInsured,
+      billing_note: billingNote,
+    };
+    await recordAudit(conn, {
+      companyId,
+      userId,
+      module: 'underwriting',
+      action: 'CLOSE_ENDORSEMENT',
+      entityType: 'policy_endorsements',
+      entityId: endorsement.id,
+      transactionRef: endorsement.endorsement_number,
+      beforeData: { status: endorsement.status },
+      afterData: closed,
+    });
+    await conn.commit();
+    return closed;
   } catch (err) {
     await conn.rollback();
     throw err;
@@ -1028,6 +1923,11 @@ module.exports = {
   listPolicies,
   createPolicy,
   createEndorsement,
+  createEndorsementFromQuotation,
+  updateEndorsement,
+  closeEndorsement,
+  calculateEndorsementPremium,
+  calculateEndorsementAccounting,
   uploadDocument,
   getDocumentForDownload,
 };

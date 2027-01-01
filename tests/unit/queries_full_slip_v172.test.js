@@ -27,7 +27,7 @@ test('Queries View modal and Closed Quotation Slip History render complete Quota
 
   const histStart = code.indexOf('function openHistoricalSlipWindow(rec, stageMode)');
   const histEnd = code.indexOf('function openQuotationReadOnlyModal(rec)', histStart);
-  assert.ok(code.slice(histStart, histEnd).includes('buildFullSlipDocumentHtml(rec, stageMode)'), 'openHistoricalSlipWindow must use buildFullSlipDocumentHtml');
+  assert.ok(code.slice(histStart, histEnd).includes('buildFullSlipDocumentHtml(rec, stageMode'), 'openHistoricalSlipWindow must use buildFullSlipDocumentHtml');
 
   const roStart = code.indexOf('function openQuotationReadOnlyModal(rec)');
   const roEnd = code.indexOf('async function renderTxnQueriesView(container)', roStart);

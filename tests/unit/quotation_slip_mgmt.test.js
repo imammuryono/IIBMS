@@ -33,3 +33,30 @@ test('validateQuotationRecordPayload preserves quotation_late and status fields'
   assert.equal(clean.quotation_late, '5 hari (Open)');
   assert.equal(clean.status, 'Not Closed');
 });
+
+test('validateQuotationRecordPayload persists a valid manual co-insurance discount total and rejects amounts above gross premium', () => {
+  const payload = {
+    type_ins: 'GI',
+    cob: '1',
+    sub_cob: '1',
+    client: '1',
+    effective_date: '2026-12-13',
+    co_insurance: 'Yes',
+    premium_num: 1000,
+    premium_details: {
+      gross_premium: 1000,
+      discount_amount: 125,
+      discount_amount_override: 1,
+    },
+  };
+  const clean = validateQuotationRecordPayload(payload);
+  assert.equal(clean.premium_details.discount_amount, 125);
+  assert.equal(clean.premium_details.discount_amount_override, 1);
+  assert.throws(
+    () => validateQuotationRecordPayload({
+      ...payload,
+      premium_details: { ...payload.premium_details, discount_amount: 1001 },
+    }),
+    (err) => err.code === 'ERR_INVALID_DISCOUNT_AMOUNT'
+  );
+});

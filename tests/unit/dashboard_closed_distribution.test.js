@@ -15,7 +15,9 @@ test('Dashboard closed quotation distribution uses COB and marketing totals', ()
   assert.ok(serviceSource.includes('SUM(tsi_amount)'), 'TSI total must come from quotation records');
   assert.ok(serviceSource.includes('LOWER(qr.closing_status) = \'closed\' AND LOWER(qr.status) = \'closed\''), 'Distribution must filter closed quotations');
   assert.ok(serviceSource.includes('FROM quotation_records qr\n+     LEFT JOIN customers c ON c.id = qr.marketing_id'.replace(/\n\+/g, '\n')), 'Marketing distribution must join the marketing customer record');
-  assert.ok(serviceSource.includes('WHERE company_id = ? AND is_active = 1\n+       AND LOWER(closing_status) = \'closed\' AND LOWER(status) = \'closed\'\n+       AND YEAR(inception_date)'.replace(/\n\+/g, '\n')), 'Monthly production must use closed quotations');
+  assert.ok(serviceSource.includes("transaction_type IN ('QUOTATION', 'ENDORSEMENT')"), 'Monthly production must include closed endorsements');
+  assert.ok(serviceSource.includes("$.calculation.gross_delta"), 'Monthly production must count only the endorsement gross adjustment');
+  assert.ok(serviceSource.includes("CASE WHEN transaction_type = 'ENDORSEMENT' THEN effective_date ELSE inception_date END"), 'Endorsements must use their effective date for production month');
 });
 
 test('Company Profile and risk detail do not reference renewal placement variables outside their scope', () => {

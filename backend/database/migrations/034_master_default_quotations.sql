@@ -1,0 +1,25 @@
+-- Migration 034: Master Default Quotation per COB & Sub COB (v2.28.0)
+CREATE TABLE IF NOT EXISTS master_default_quotations (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  company_id BIGINT UNSIGNED NOT NULL DEFAULT 1,
+  lob_id BIGINT UNSIGNED NOT NULL,
+  sub_lob_id BIGINT UNSIGNED NOT NULL,
+  file_name VARCHAR(255) NULL,
+  file_mime VARCHAR(150) NULL,
+  file_path VARCHAR(500) NULL,
+  document_html LONGTEXT NULL,
+  territorial_limit TEXT NULL,
+  extended_coverage LONGTEXT NULL,
+  additional_clauses LONGTEXT NULL,
+  exclude_perils LONGTEXT NULL,
+  deductible LONGTEXT NULL,
+  version_no INT NOT NULL DEFAULT 1,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_by BIGINT UNSIGNED NULL,
+  updated_by BIGINT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_mdq_company_lob_sub (company_id, lob_id, sub_lob_id),
+  KEY idx_mdq_lob_sub (lob_id, sub_lob_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

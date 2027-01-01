@@ -1,0 +1,425 @@
+async function renderReportProduction(container) {
+  const [dashboardRes, closedRes, lookupsRes] = await Promise.all([
+    apiRequest('/underwriting/dashboard').catch(() => ({ data: {} })),
+    apiRequest('/master/quotation-records?page=1&limit=100&status_filter=CLOSED&_ts=' + Date.now(), { cache: 'no-store' }).catch(() => ({ data: [] })),
+    (Array.isArray(lookups?.customers) ? Promise.resolve({ data: lookups }) : apiRequest('/master/lookups').catch(() => ({ data: {} }))),
+  ]);
+  const data = dashboardRes.data || {};
+  const closedRecords = (closedRes.data || []).filter((rec) =>
+    String(rec.status || '').toLowerCase() === 'closed'
+    && String(rec.closing_status || '').toLowerCase() === 'closed'
+  );
+  if (lookupsRes?.data?.customers) {
+    lookups = { ...lookups, ...lookupsRes.data };
+  }
+
+  const isMonthlyReport = activeView === 'report_production';
+
+  const formatDatePart = (value) => value ? String(value).slice(0, 10) : '-';
+  const resolveGrossPremium = (rec) => Number(
+    rec.premium_details?.gross_premium ?? rec.premium_amount ?? 0
+  );
+  const resolveTsi = (rec) => Number(rec.tsi_amount ?? rec.premium_details?.sum_insured ?? 0);
+  const resolveBrokerage = (rec) => {
+    const gross = resolveGrossPremium(rec);
+    const pct = Number(rec.premium_details?.brokerage_pct ?? 0);
+    return gross * pct / 100;
+  };
+  const resolvePph = (rec) => {
+    const gross = resolveGrossPremium(rec);
+    const pct = Number(rec.premium_details?.pph_pct ?? 2);
+    return gross * pct / 100;
+  };
+  const resolveDiscount = (rec) => {
+    const gross = resolveGrossPremium(rec);
+    const pd = rec.premium_details || {};
+    if (pd.discount_amount !== undefined && pd.discount_amount !== null) return Number(pd.discount_amount || 0);
+    return gross * Number(pd.discount_pct ?? 0) / 100;
+  };
+  const resolvePpn = (rec) => {
+    const gross = resolveGrossPremium(rec);
+    const pct = Number(rec.premium_details?.ppn_pct ?? 2.2);
+    return gross * pct / 100;
+  };
+  const resolveAgentCommission = (rec) => {
+    const pd = rec.premium_details || {};
+    return Number(pd.agent_commission ?? pd.agent_commission_amount ?? rec.agent_commission ?? 0);
+  };
+  const resolveNetBrokerage = (rec) =>
+    resolveBrokerage(rec) - resolvePph(rec) - resolveAgentCommission(rec);
+  const resolveClientName = (rec) => {
+    const base = String(rec.client_name || '-').trim() || '-';
+    const qq = String(rec.client_qq || '').trim();
+    return qq && qq !== '-' ? `${base} QQ ${qq}` : base;
+  };
+  const resolveMarketingName = (rec) => {
+    const found = (lookups.customers || []).find((c) =>
+      String(c.id) === String(rec.marketing_id)
+    );
+    return found?.name || '-';
+  };
+  const resolveAgentName = (rec) => {
+    const found = (lookups.customers || []).find((c) =>
+      String(c.id) === String(rec.agent_id)
+      && String(c.category || '').toLowerCase() === 'agent'
+    );
+    return found?.name || '-';
+  };
+
+  const years = Array.from(new Set(closedRecords.map((rec) =>
+    String(rec.effective_date || rec.closed_at || rec.inception_date || '').slice(0, 4)
+  ).filter((year) => /^\d{4}$/.test(year)))).sort((a, b) => b.localeCompare(a));
+  const currentYear = new Date().getFullYear().toString();
+  if (!years.includes(currentYear)) years.unshift(currentYear);
+  const reportYear = document.getElementById('reportProductionYear')?.value || currentYear;
+  const marketingOptions = Array.from(new Set(closedRecords.map(resolveMarketingName).filter((name) => name && name !== '-'))).sort();
+  const agentOptions = Array.from(new Set(closedRecords.map(resolveAgentName).filter((name) => name && name !== '-'))).sort();
+  const reportMarketing = document.getElementById('reportProductionMarketing')?.value || '';
+  const reportAgent = document.getElementById('reportProductionAgent')?.value || '';
+  const reportRenewal = document.getElementById('reportProductionRenewal')?.value || '';
+  let yearRecords = closedRecords.filter((rec) =>
+    String(rec.effective_date || rec.closed_at || rec.inception_date || '').startsWith(reportYear)
+  );
+  const applyReportFilters = (records) => {
+    let filtered = records;
+    if (reportMarketing) {
+      filtered = filtered.filter((rec) => resolveMarketingName(rec) === reportMarketing);
+    }
+    if (reportAgent) {
+      filtered = filtered.filter((rec) => resolveAgentName(rec) === reportAgent);
+    }
+    if (reportRenewal === 'Renewal') {
+      filtered = filtered.filter((rec) => /^\d{2}$/.test(String(rec.endors || '').trim()) && Number(String(rec.endors).trim()) >= 1);
+    } else if (reportRenewal === 'New Business') {
+      filtered = filtered.filter((rec) => String(rec.endors || '').trim() === '' || String(rec.endors || '').trim() === '00');
+    }
+    return filtered;
+  };
+  yearRecords = applyReportFilters(yearRecords);
+  const previousYear = Number(reportYear) - 1;
+  let previousYearRecords = closedRecords.filter((rec) =>
+    String(rec.effective_date || rec.closed_at || rec.inception_date || '').startsWith(String(previousYear))
+  );
+  previousYearRecords = applyReportFilters(previousYearRecords);
+  const formatAchievementPercent = (current, previous) =>
+    previous > 0 ? `${((current / previous) * 100).toFixed(2)}%` : 'N/A';
+  const formatComparisonCells = (current, previous, currencyCode = 'IDR') => `
+    <td class="py-2.5 px-2 text-right font-mono whitespace-nowrap border-l border-gray-200">${formatCurrency(current, currencyCode)}</td>
+    <td class="py-2.5 px-2 text-right font-mono whitespace-nowrap">${formatCurrency(previous, currencyCode)}</td>
+    <td class="py-2.5 px-2 text-right font-mono whitespace-nowrap border-r border-gray-200">${formatAchievementPercent(current, previous)}</td>
+  `;
+  const formatComparison = (current, previous, currencyCode = 'IDR') =>
+    `<span>${formatCurrency(current, currencyCode)}</span><span class="text-slate-400 mx-1">:</span><span>${formatCurrency(previous, currencyCode)}</span>`;
+
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const monthlyRows = months.map((month, monthIndex) => {
+    const rows = yearRecords.filter((rec) => {
+      const dateText = String(rec.effective_date || rec.closed_at || rec.inception_date || '');
+      return dateText && Number(dateText.slice(5, 7)) === monthIndex + 1;
+    });
+    const previousRows = previousYearRecords.filter((rec) => {
+      const dateText = String(rec.effective_date || rec.closed_at || rec.inception_date || '');
+      return dateText && Number(dateText.slice(5, 7)) === monthIndex + 1;
+    });
+    return {
+      month,
+      count: rows.length,
+      premium: rows.reduce((sum, rec) => sum + resolveGrossPremium(rec), 0),
+      brokerage: rows.reduce((sum, rec) => sum + resolveBrokerage(rec), 0),
+      discount: rows.reduce((sum, rec) => sum + resolveDiscount(rec), 0),
+      pph: rows.reduce((sum, rec) => sum + resolvePph(rec), 0),
+      ppn: rows.reduce((sum, rec) => sum + resolvePpn(rec), 0),
+      agentCommission: rows.reduce((sum, rec) => sum + resolveAgentCommission(rec), 0),
+      netBrokerage: rows.reduce((sum, rec) => sum + resolveNetBrokerage(rec), 0),
+      previous: {
+        count: previousRows.length,
+        premium: previousRows.reduce((sum, rec) => sum + resolveGrossPremium(rec), 0),
+        brokerage: previousRows.reduce((sum, rec) => sum + resolveBrokerage(rec), 0),
+        discount: previousRows.reduce((sum, rec) => sum + resolveDiscount(rec), 0),
+        pph: previousRows.reduce((sum, rec) => sum + resolvePph(rec), 0),
+        ppn: previousRows.reduce((sum, rec) => sum + resolvePpn(rec), 0),
+        agentCommission: previousRows.reduce((sum, rec) => sum + resolveAgentCommission(rec), 0),
+        netBrokerage: previousRows.reduce((sum, rec) => sum + resolveNetBrokerage(rec), 0),
+      },
+    };
+  });
+  const grandTotal = monthlyRows.reduce((acc, row) => ({
+    count: acc.count + row.count,
+    premium: acc.premium + row.premium,
+    brokerage: acc.brokerage + row.brokerage,
+    discount: acc.discount + row.discount,
+    pph: acc.pph + row.pph,
+    ppn: acc.ppn + row.ppn,
+    agentCommission: acc.agentCommission + row.agentCommission,
+    netBrokerage: acc.netBrokerage + row.netBrokerage,
+  }), { count: 0, premium: 0, brokerage: 0, discount: 0, pph: 0, ppn: 0, agentCommission: 0, netBrokerage: 0 });
+  const previousGrandTotal = {
+    count: previousYearRecords.length,
+    premium: previousYearRecords.reduce((sum, rec) => sum + resolveGrossPremium(rec), 0),
+    brokerage: previousYearRecords.reduce((sum, rec) => sum + resolveBrokerage(rec), 0),
+    discount: previousYearRecords.reduce((sum, rec) => sum + resolveDiscount(rec), 0),
+    pph: previousYearRecords.reduce((sum, rec) => sum + resolvePph(rec), 0),
+    ppn: previousYearRecords.reduce((sum, rec) => sum + resolvePpn(rec), 0),
+    agentCommission: previousYearRecords.reduce((sum, rec) => sum + resolveAgentCommission(rec), 0),
+    netBrokerage: previousYearRecords.reduce((sum, rec) => sum + resolveNetBrokerage(rec), 0),
+  };
+  const closedPolicyPortfolioPageSize = 10;
+  const closedPolicyPortfolioTotalPages = Math.max(1, Math.ceil(yearRecords.length / closedPolicyPortfolioPageSize));
+  closedPolicyPortfolioPage = Math.min(closedPolicyPortfolioPage, closedPolicyPortfolioTotalPages);
+  const closedPolicyPortfolioPageRows = yearRecords.slice(
+    (closedPolicyPortfolioPage - 1) * closedPolicyPortfolioPageSize,
+    closedPolicyPortfolioPage * closedPolicyPortfolioPageSize
+  );
+
+  const reportHeaderTitle = isMonthlyReport ? 'Monthly Report' : 'Production &amp; Portfolio Summary Report';
+  const monthlyTableTitle = isMonthlyReport ? 'Monthly Report' : 'Monthly Closed Policy Production';
+  const closedTableTitle = isMonthlyReport ? 'Monthly Closed Policy' : 'Closed Policy Portfolio';
+
+  const monthlySummaryTableHtml = isMonthlyReport ? `
+        <div class="table-responsive border rounded-lg">
+          <table class="min-w-full divide-y divide-gray-200 text-xs">
+            <thead class="bg-gray-50">
+              <tr>
+                <th class="py-2.5 px-3 text-left font-bold text-slate-700 uppercase">Month</th>
+                <th class="py-2.5 px-3 text-right font-bold text-slate-700 uppercase whitespace-nowrap">Premium</th>
+                <th class="py-2.5 px-3 text-right font-bold text-slate-700 uppercase whitespace-nowrap">Brokerage</th>
+                <th class="py-2.5 px-3 text-right font-bold text-slate-700 uppercase whitespace-nowrap">Discount</th>
+                <th class="py-2.5 px-3 text-right font-bold text-slate-700 uppercase whitespace-nowrap">PPh 2%</th>
+                <th class="py-2.5 px-3 text-right font-bold text-slate-700 uppercase whitespace-nowrap">PPN 2.2%</th>
+                <th class="py-2.5 px-3 text-right font-bold text-slate-700 uppercase whitespace-nowrap">Agent Commission</th>
+                <th class="py-2.5 px-3 text-right font-bold text-slate-700 uppercase whitespace-nowrap">Net Brokerage</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 bg-white">
+              ${monthlyRows.map((row) => `
+                <tr class="hover:bg-slate-50">
+                  <td class="py-2.5 px-3 font-semibold">${row.month}</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(row.premium)}</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(row.brokerage)}</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(row.discount)}</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(row.pph)}</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(row.ppn)}</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(row.agentCommission)}</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(row.netBrokerage)}</td>
+                </tr>
+              `).join('')}
+              <tr class="bg-slate-100 font-bold">
+                <td class="py-3 px-3">Grand Total</td>
+                <td class="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(grandTotal.premium)}</td>
+                <td class="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(grandTotal.brokerage)}</td>
+                <td class="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(grandTotal.discount)}</td>
+                <td class="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(grandTotal.pph)}</td>
+                <td class="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(grandTotal.ppn)}</td>
+                <td class="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(grandTotal.agentCommission)}</td>
+                <td class="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">${formatCurrency(grandTotal.netBrokerage)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+  ` : `
+        <div class="table-responsive border rounded-lg">
+          <table class="min-w-[2600px] divide-y divide-gray-200 text-[11px]">
+            <thead class="bg-gray-50">
+              <tr>
+                <th rowspan="2" class="py-2 px-3 text-left font-bold text-slate-700 uppercase border-r border-gray-300">Month</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-x border-gray-300">Premium</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-x border-gray-300">Brokerage</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-x border-gray-300">Discount</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-x border-gray-300">PPh 2%</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-x border-gray-300">PPN 2.2%</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-x border-gray-300">Agent Commission</th>
+                <th colspan="3" class="py-2 px-2 text-center font-bold text-slate-700 uppercase border-l border-gray-300">Net Brokerage</th>
+              </tr>
+              <tr>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+                <th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-l border-gray-300">${reportYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600">${previousYear}</th><th class="py-1.5 px-2 text-right font-semibold text-slate-600 border-r border-gray-300">%</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 bg-white">
+              ${monthlyRows.map((row) => `
+                <tr class="hover:bg-slate-50">
+                  <td class="py-2.5 px-3 font-semibold border-r border-gray-200">${row.month}</td>
+                  ${formatComparisonCells(row.premium, row.previous.premium)}
+                  ${formatComparisonCells(row.brokerage, row.previous.brokerage)}
+                  ${formatComparisonCells(row.discount, row.previous.discount)}
+                  ${formatComparisonCells(row.pph, row.previous.pph)}
+                  ${formatComparisonCells(row.ppn, row.previous.ppn)}
+                  ${formatComparisonCells(row.agentCommission, row.previous.agentCommission)}
+                  ${formatComparisonCells(row.netBrokerage, row.previous.netBrokerage)}
+                </tr>
+              `).join('')}
+              <tr class="bg-slate-100 font-bold">
+                <td class="py-3 px-3 border-r border-gray-300">Grand Total</td>
+                ${formatComparisonCells(grandTotal.premium, previousGrandTotal.premium)}
+                ${formatComparisonCells(grandTotal.brokerage, previousGrandTotal.brokerage)}
+                ${formatComparisonCells(grandTotal.discount, previousGrandTotal.discount)}
+                ${formatComparisonCells(grandTotal.pph, previousGrandTotal.pph)}
+                ${formatComparisonCells(grandTotal.ppn, previousGrandTotal.ppn)}
+                ${formatComparisonCells(grandTotal.agentCommission, previousGrandTotal.agentCommission)}
+                ${formatComparisonCells(grandTotal.netBrokerage, previousGrandTotal.netBrokerage)}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+  `;
+
+  const closedPolicyFooterHtml = isMonthlyReport ? `
+              <tr>
+                <td colspan="7" class="py-3 px-4 text-left whitespace-nowrap">Grand Total (${reportYear})</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.premium)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.brokerage)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.discount)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.pph)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.ppn)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.agentCommission)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatCurrency(grandTotal.netBrokerage)}</td>
+              </tr>
+  ` : `
+              <tr>
+                <td colspan="7" class="py-3 px-4 text-left whitespace-nowrap">Comparison (${reportYear} : ${previousYear})</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatComparison(grandTotal.premium, previousGrandTotal.premium)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatComparison(grandTotal.brokerage, previousGrandTotal.brokerage)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatComparison(grandTotal.discount, previousGrandTotal.discount)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatComparison(grandTotal.pph, previousGrandTotal.pph)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatComparison(grandTotal.ppn, previousGrandTotal.ppn)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatComparison(grandTotal.agentCommission, previousGrandTotal.agentCommission)}</td>
+                <td class="py-3 px-4 text-right font-mono whitespace-nowrap">${formatComparison(grandTotal.netBrokerage, previousGrandTotal.netBrokerage)}</td>
+              </tr>
+  `;
+
+  const insuredHeaderClass = isMonthlyReport
+    ? 'py-3 px-4 text-left font-bold text-gray-600 uppercase min-w-[240px] max-w-[320px]'
+    : 'py-3 px-4 text-left font-bold text-gray-600 uppercase';
+  const insuredCellClass = isMonthlyReport
+    ? 'py-2.5 px-4 min-w-[240px] max-w-[320px] whitespace-normal break-words leading-snug align-top'
+    : 'py-2.5 px-4';
+  const rowCellAlignClass = isMonthlyReport ? ' align-top' : '';
+
+  container.innerHTML = `
+    <div class="bg-white rounded-xl shadow p-6">
+      <div class="flex flex-wrap justify-between items-center gap-3 mb-5">
+        <div>
+          <h2 class="text-lg font-bold text-gray-800 mb-1"><i class="fas fa-chart-line text-blue-600 mr-2"></i>${reportHeaderTitle}</h2>
+          <p class="text-xs text-gray-500">Closed policy production report.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-1.5">
+            <label class="text-xs font-semibold text-slate-600" for="reportProductionYear">Year</label>
+            <select id="reportProductionYear" class="form-input py-1.5 text-xs w-28">
+              ${years.map((year) => `<option value="${year}" ${year === reportYear ? 'selected' : ''}>${year}</option>`).join('')}
+            </select>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <label class="text-xs font-semibold text-slate-600" for="reportProductionMarketing">Marketing</label>
+            <select id="reportProductionMarketing" class="form-input py-1.5 text-xs w-40">
+              <option value="">All Marketing</option>
+              ${marketingOptions.map((name) => `<option value="${escapeHtml(name)}" ${name === reportMarketing ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <label class="text-xs font-semibold text-slate-600" for="reportProductionAgent">Agent</label>
+            <select id="reportProductionAgent" class="form-input py-1.5 text-xs w-40">
+              <option value="">All Agents</option>
+              ${agentOptions.map((name) => `<option value="${escapeHtml(name)}" ${name === reportAgent ? 'selected' : ''}>${escapeHtml(name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <label class="text-xs font-semibold text-slate-600" for="reportProductionRenewal">Type</label>
+            <select id="reportProductionRenewal" class="form-input py-1.5 text-xs w-36">
+              ${['', 'Renewal', 'New Business'].map((option) =>
+                `<option value="${option}" ${option === reportRenewal ? 'selected' : ''}>${option || 'All Types'}</option>`
+              ).join('')}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="mb-6">
+        <h3 class="text-sm font-bold text-slate-700 mb-2">${monthlyTableTitle}</h3>
+        ${monthlySummaryTableHtml}
+      </div>
+
+      <div>
+        <h3 class="text-sm font-bold text-slate-700 mb-2">${closedTableTitle}</h3>
+        <div class="table-responsive border rounded-lg">
+          <table class="min-w-[2100px] divide-y divide-gray-200 text-xs">
+            <thead class="bg-gray-50">
+              <tr>
+                <th class="py-3 px-4 text-center font-bold text-gray-600 uppercase whitespace-nowrap w-12">No.</th>
+                <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase whitespace-nowrap">Policy No.</th>
+                <th class="${insuredHeaderClass}">Insured</th>
+                <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase whitespace-nowrap">Marketing</th>
+                <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase whitespace-nowrap">Inception</th>
+                <th class="py-3 px-4 text-left font-bold text-gray-600 uppercase whitespace-nowrap">Expiry</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">TSI</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">Premium</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">Brokerage</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">Discount</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">PPh 2%</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">PPN 2.2%</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">Agent Commission</th>
+                <th class="py-3 px-4 text-right font-bold text-gray-600 uppercase whitespace-nowrap">Net Brokerage</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 bg-white">
+              ${closedPolicyPortfolioPageRows.length === 0 ? `<tr><td colspan="14" class="py-6 text-center text-gray-400">No closed policies found for ${reportYear}.</td></tr>` : closedPolicyPortfolioPageRows.map((rec, index) => `
+                <tr class="hover:bg-slate-50">
+                  <td class="py-2.5 px-4 text-center text-slate-500 tabular-nums${rowCellAlignClass}">${(closedPolicyPortfolioPage - 1) * closedPolicyPortfolioPageSize + index + 1}</td>
+                  <td class="py-2.5 px-4 font-mono font-bold text-blue-900 whitespace-nowrap${rowCellAlignClass}">${escapeHtml(rec.policy_no || '-')}</td>
+                  <td class="${insuredCellClass}">${escapeHtml(resolveClientName(rec))}</td>
+                  <td class="py-2.5 px-4 whitespace-nowrap${rowCellAlignClass}">${escapeHtml(resolveMarketingName(rec))}</td>
+                  <td class="py-2.5 px-4 font-mono whitespace-nowrap${rowCellAlignClass}">${formatDatePart(rec.inception_date)}</td>
+                  <td class="py-2.5 px-4 font-mono whitespace-nowrap${rowCellAlignClass}">${formatDatePart(rec.expiry_date || rec.conversion_to)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap${rowCellAlignClass}">${formatCurrency(resolveTsi(rec), rec.currency_code)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap${rowCellAlignClass}">${formatCurrency(resolveGrossPremium(rec), rec.currency_code)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap${rowCellAlignClass}">${formatCurrency(resolveBrokerage(rec), rec.currency_code)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap${rowCellAlignClass}">${formatCurrency(resolveDiscount(rec), rec.currency_code)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap${rowCellAlignClass}">${formatCurrency(resolvePph(rec), rec.currency_code)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap${rowCellAlignClass}">${formatCurrency(resolvePpn(rec), rec.currency_code)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap${rowCellAlignClass}">${formatCurrency(resolveAgentCommission(rec), rec.currency_code)}</td>
+                  <td class="py-2.5 px-4 text-right font-mono whitespace-nowrap${rowCellAlignClass}">${formatCurrency(resolveNetBrokerage(rec), rec.currency_code)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+            <tfoot class="bg-slate-100 border-t font-bold">
+              ${closedPolicyFooterHtml}
+            </tfoot>
+          </table>
+        </div>
+        <div id="closedPolicyPortfolioPagination" class="px-4 py-3 border-t flex items-center justify-between gap-3 bg-slate-50 text-xs">
+          <span>Showing ${yearRecords.length === 0 ? 0 : (closedPolicyPortfolioPage - 1) * closedPolicyPortfolioPageSize + 1}-${Math.min(closedPolicyPortfolioPage * closedPolicyPortfolioPageSize, yearRecords.length)} of ${yearRecords.length} records</span>
+          <div class="flex items-center gap-2">
+            <button type="button" id="closedPolicyPortfolioPrev" ${closedPolicyPortfolioPage <= 1 ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Previous</button>
+            <span>Page ${closedPolicyPortfolioPage} of ${closedPolicyPortfolioTotalPages}</span>
+            <button type="button" id="closedPolicyPortfolioNext" ${closedPolicyPortfolioPage >= closedPolicyPortfolioTotalPages ? 'disabled' : ''} class="btn-secondary px-3 py-1.5 text-xs disabled:opacity-40">Next</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  ['reportProductionYear', 'reportProductionMarketing', 'reportProductionAgent', 'reportProductionRenewal'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('change', () => {
+      closedPolicyPortfolioPage = 1;
+      renderReportProduction(container);
+    });
+  });
+
+  document.getElementById('closedPolicyPortfolioPrev')?.addEventListener('click', () => {
+    if (closedPolicyPortfolioPage > 1) {
+      closedPolicyPortfolioPage -= 1;
+      renderReportProduction(container);
+    }
+  });
+  document.getElementById('closedPolicyPortfolioNext')?.addEventListener('click', () => {
+    if (closedPolicyPortfolioPage < closedPolicyPortfolioTotalPages) {
+      closedPolicyPortfolioPage += 1;
+      renderReportProduction(container);
+    }
+  });
+}

@@ -1,0 +1,13 @@
+diff --git a/tests/unit/construction_classes_ui.test.js b/tests/unit/construction_classes_ui.test.js
+--- a/tests/unit/construction_classes_ui.test.js
++++ b/tests/unit/construction_classes_ui.test.js
+@@ -6,7 +6,7 @@ const test = require('node:test');
+ test('Construction Classes page uses English labels and numbered rows', () => {
+   const appJs = fs.readFileSync(path.join(process.cwd(), 'frontend', 'js', 'app.js'), 'utf8');
+   const hasExpectedLabel =
+-    appJs.includes("label: 'Construction Classes'") ||
++    appJs.includes("label: 'Class Constructions'") ||
++    appJs.includes("label: 'Construction Classes'") ||
+     appJs.includes('Class Constructions');
+   assert.ok(hasExpectedLabel, 'Menu label must use Construction Classes');
+ });

@@ -14,11 +14,11 @@ test('TOP_MENUS matches all 8 top-level menus and submenus from menu NavBar.txt'
     'File', 'Sign In', 'Sign Out',
     'Master', 'Company Profile', 'Partners and Customers', 'Partners - Insurance Companies',
     'Class of Business & Sub Class of Business', 'Vehicle Brands & Type',
-    'Currency', 'Occupations', 'Construction Classes', 'Coverage', 'Object Group', 'Commissions', 'Production Target',
+    'Currency', 'Occupations', 'Class Constructions', 'Coverage', 'Default Quotation', 'Object Group', 'Commissions', 'Production Target',
     'Transactions', 'Queries', 'Registration Quotation', 'Renewal Quotation', 'Endorsement',
     'Closed Quotation', 'Deleted Quotation', 'Rollback', 'invoice',
     'Report', 'Monthly Production', 'Year To date Production', 'Source Business Production',
-    'Renewal Reminder', 'Renewal Notice', 'Earned - unearned Premium',
+    'Renewal Reminder', 'Renewal Notice',
     'Compliance', 'eReporting', 'Sipo', 'Sprint', 'Apolo', 'Sipesat', 'Sigap', 'Siap Apari', 'Sipelaku', 'GoAML', 'KUMHAM',
     'Administrations', 'User Management', 'Change Password',
     'Utilities', 'Log on Local', 'Upload on Local',
@@ -31,4 +31,8 @@ test('TOP_MENUS matches all 8 top-level menus and submenus from menu NavBar.txt'
       `Missing menu label in TOP_MENUS: ${label}`
     );
   }
+
+  assert.ok(!topMenusBlock.includes(`label: 'Construction Classes'`), 'Legacy menu label Construction Classes should be replaced');
+  assert.ok(!topMenusBlock.includes(`label: 'Earned - unearned Premium'`), 'Unrequested report menu should not be shown');
+  assert.ok(code.includes(`activeView === 'master_default_quotation'`), 'Missing handler for Default Quotation view');
 });

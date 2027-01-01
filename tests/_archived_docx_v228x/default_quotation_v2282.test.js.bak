@@ -1,0 +1,24 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const routePath = path.resolve(process.cwd(), 'backend', 'modules', 'master', 'default_quotation.routes.js');
+const appJsPath = path.resolve(process.cwd(), 'frontend', 'js', 'app.js');
+
+test('v2.28.2 Backend .docx parser preserves rich Word formatting and supports ?refresh=1 reload from original file', () => {
+  const routeCode = fs.readFileSync(routePath, 'utf8');
+  assert.match(routeCode, /function renderRunXmlToHtml\(runXml\)/);
+  assert.match(routeCode, /function renderParagraphXmlToHtml\(pXml, insideTable = false\)/);
+  assert.match(routeCode, /function tableHasVisibleBorders\(tblXml\)/);
+  assert.match(routeCode, /const forceRefresh = String\(req\.query\.refresh \|\| ''\) === '1';/);
+});
+
+test('v2.28.2 Frontend Document View & Editor uses fixed 650px scrollable A4 canvas, full Word toolbar, and Reload from Original button', () => {
+  const appJs = fs.readFileSync(appJsPath, 'utf8');
+  assert.match(appJs, /id="dqDocumentCanvasV2282" class="bg-slate-200\/80 p-5 h-\[650px\] overflow-y-auto"/);
+  assert.match(appJs, /id="btnReloadOriginalDocV2282"/);
+  assert.match(appJs, /data-doc-cmd="justifyCenter"/);
+  assert.match(appJs, /data-doc-cmd="indent"/);
+  assert.match(appJs, /openDefaultQuotationIntoEditor = async \(dqId, forceRefresh = false\)/);
+});

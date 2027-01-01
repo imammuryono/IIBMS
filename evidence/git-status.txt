@@ -1,0 +1,12 @@
+## main...origin/main
+ M backend/modules/auth/auth.repository.js
+ M backend/modules/auth/auth.service.js
+ M backend/modules/master/master.controller.js
+ M backend/modules/master/master.routes.js
+ M backend/modules/master/master.service.js
+ M frontend/js/app.js
+ M tests/unit/navbar_structure.test.js
+?? database/migrations/030_create_user_module_menu_access.sql
+?? docs/SOT/IIBMS_Organizational_Charter_Job_Descriptions_Gemini_Master_Prompts_v1.0.docx
+?? evidence/
+?? tests/unit/user_management_rbac.test.js

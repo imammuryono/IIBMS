@@ -127,6 +127,38 @@ async function postEndorsement(req, res, next) {
   }
 }
 
+async function postQuotationEndorsement(req, res, next) {
+  try {
+    const data = await uwService.createEndorsementFromQuotation(
+      req.user.company_id,
+      req.user.id,
+      req.params.id,
+      req.body
+    );
+    return sendSuccess(res, { statusCode: 201, message: 'Endorsement berhasil diterbitkan', data });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function putEndorsement(req, res, next) {
+  try {
+    const data = await uwService.updateEndorsement(req.user.company_id, req.user.id, req.params.id, req.body);
+    return sendSuccess(res, { message: 'Endorsement berhasil diperbarui', data });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function postCloseEndorsement(req, res, next) {
+  try {
+    const data = await uwService.closeEndorsement(req.user.company_id, req.user.id, req.params.id);
+    return sendSuccess(res, { message: 'Endorsement berhasil ditutup setelah diterima dari insurer', data });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function uploadDocument(req, res, next) {
   try {
     const data = await uwService.uploadDocument(req.user.company_id, req.user.id, {
@@ -165,6 +197,9 @@ module.exports = {
   getPolicies,
   postPolicy,
   postEndorsement,
+  postQuotationEndorsement,
+  putEndorsement,
+  postCloseEndorsement,
   uploadDocument,
   downloadDocument,
 };

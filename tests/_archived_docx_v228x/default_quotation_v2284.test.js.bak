@@ -1,0 +1,24 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const routePath = path.resolve(process.cwd(), 'backend', 'modules', 'master', 'default_quotation.routes.js');
+const appJsPath = path.resolve(process.cwd(), 'frontend', 'js', 'app.js');
+
+test('v2.28.4 Backend integrates mammoth .docx renderer with automatic XML fallback', () => {
+  const routeCode = fs.readFileSync(routePath, 'utf8');
+  assert.match(routeCode, /mammothLib = require\('mammoth'\)/);
+  assert.match(routeCode, /mammothLib\.convertToHtml\(\{ buffer: buf \}\)/);
+  assert.match(routeCode, /function polishMammothHtml\(rawHtml\)/);
+  assert.match(routeCode, /function parseDocxBufferFallback\(buf\)/);
+});
+
+test('v2.28.4 Frontend Document View & Editor provides Edit Mode + Exact Word Preview (docx-preview) toggle', () => {
+  const appJs = fs.readFileSync(appJsPath, 'utf8');
+  assert.match(appJs, /id="btnDqModeEditV2284"/);
+  assert.match(appJs, /id="btnDqModeExactV2284"/);
+  assert.match(appJs, /id="dqDocxPreviewPaneV2284"/);
+  assert.match(appJs, /ensureDocxPreviewLibV2284/);
+  assert.match(appJs, /docxLib\.renderAsync/);
+});
